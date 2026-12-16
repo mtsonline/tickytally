@@ -169,6 +169,8 @@ function listStatus(l) {
   return l.closes_at ? t('list.open_until', { date: fmtDate(l.closes_at) }) : t('list.open');
 }
 
+const listState = (l) => (!l.published && l.publish_at ? 'scheduled' : l.closed || l.expired ? 'closed' : 'open');
+
 const confirmedBadge = () => h('span', { class: 'badge ok' }, t('review.all_confirmed'));
 
 // ------------------------------------------------------------ home
@@ -180,7 +182,7 @@ async function home() {
   const isMine = (l) => l.mine || l.role === 'manage' || l.role === 'read';
   const mine = lists.filter(isMine), other = lists.filter(l => !isMine(l));
   const section = (title, items, empty) => {
-    const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase() } },
+    const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase(), state: listState(l), confirmed: l.confirmed ? '1' : '' } },
       h('a', { href: `#/l/${l.id}` }, l.title),
       h('p', { class: 'muted' }, [
         listStatus(l), ' · ', t('list.entries_n', { n: l.entry_count }),
@@ -191,13 +193,19 @@ async function home() {
       items.length ? ul : h('p', { class: 'muted' }, empty));
   };
   const status = h('p', { role: 'status', class: 'sr-only' });
-  filter.addEventListener('input', () => {
-    const q = filter.value.trim().toLowerCase();
+  const stateSel = h('select', {}, ['', 'open', 'closed', 'scheduled', 'confirmed'].map(v => h('option', { value: v }, t('filter.state_' + (v || 'all')))));
+  const apply = () => {
+    const q = filter.value.trim().toLowerCase(), want = stateSel.value;
     let n = 0;
-    for (const li of main().querySelectorAll('.cards li')) { const show = li.dataset.title.includes(q); li.hidden = !show; n += show; }
+    for (const li of main().querySelectorAll('.cards li')) {
+      const show = li.dataset.title.includes(q) && (!want || (want === 'confirmed' ? li.dataset.confirmed === '1' : li.dataset.state === want));
+      li.hidden = !show; n += show;
+    }
     status.textContent = t('filter.count', { n });
-  });
-  page(t('home.title'), field(t('filter.label'), filter), status,
+  };
+  filter.addEventListener('input', apply);
+  stateSel.addEventListener('change', apply);
+  page(t('home.title'), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
     state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
     section(t('home.other'), other, t('home.other_empty')));
 }
@@ -302,16 +310,81 @@ function entriesTable(list, entries, reload) {
   const heading = h('h2', {}, showWho ? t('entries.all') : t('entries.mine'));
   if (!entries.length) return h('section', {}, heading, h('p', { class: 'muted' }, t('entries.none')));
   const capId = uid('cap');
-  const table = h('table', { 'aria-labelledby': capId },
-    h('thead', {}, h('tr', {}, showWho ? h('th', { scope: 'col' }, t('entries.who')) : null, list.columns.map(c => h('th', { scope: 'col' }, c.label)), h('th', { scope: 'col' }, t('entries.actions')))),
-    h('tbody', {}, entries.map((e, i) => h('tr', {},
-      showWho ? h('th', { scope: 'row' }, e.name || t('entries.no_name'), list.can_read && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
-      list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
-      h('td', {}, (e.mine && list.can_enter) || list.can_manage ? h('div', { class: 'row-actions' },
-        h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n: i + 1 }), onclick: () => showList(list.id, e) }, t('edit')),
-        h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n: i + 1 }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : '')))));
   heading.id = capId;
-  return h('section', {}, heading, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, table));
+  // view settings per list stay on this device
+  const key = `tt-view-${list.id}`;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* ignore */ }
+  const st = { q: '', sort: saved.sort || '', dir: saved.dir === 'desc' ? 'desc' : 'asc', view: saved.view === 'cards' ? 'cards' : 'table' };
+  const save = () => { try { localStorage.setItem(key, JSON.stringify({ sort: st.sort, dir: st.dir, view: st.view })); } catch { /* ignore */ } };
+  const rows = entries.map((e, i) => ({ e, n: i + 1 }));
+  const who = (e) => e.name || t('entries.no_name');
+  const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de', { numeric: true, sensitivity: 'base' });
+  const sortVal = (e, id) => (id === '_who' ? who(e) : e.values[id]);
+  const cmp = (a, b) => {
+    const x = sortVal(a.e, st.sort), y = sortVal(b.e, st.sort);
+    const ex = x === undefined || x === null || x === '', ey = y === undefined || y === null || y === '';
+    if (ex || ey) return ex === ey ? a.n - b.n : (ex ? 1 : -1); // empty values always last
+    const r = typeof x === 'number' && typeof y === 'number' ? x - y : typeof x === 'boolean' ? Number(x) - Number(y) : coll.compare(String(x), String(y));
+    return (st.dir === 'desc' ? -r : r) || a.n - b.n;
+  };
+  const text = (e) => [showWho ? who(e) : '', list.can_read ? e.email || '' : '', ...list.columns.map(c => valueText(c, e.values[c.id]))].join(' ').toLowerCase();
+  const actions = (e, n) => (e.mine && list.can_enter) || list.can_manage ? h('div', { class: 'row-actions' },
+    h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n }), onclick: () => showList(list.id, e) }, t('edit')),
+    h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : null;
+  const cols = [...(showWho ? [{ id: '_who', label: t('entries.who') }] : []), ...list.columns];
+
+  const search = h('input', { type: 'search', autocomplete: 'off' });
+  const count = h('p', { role: 'status', class: 'muted' });
+  const viewName = uid('view');
+  const views = ['table', 'cards'].map(v => h('input', { type: 'radio', name: viewName, value: v, checked: st.view === v }));
+  const box = h('div', {});
+  const sortSel = h('select', {}, h('option', { value: '' }, t('sort.entered')), cols.map(c => h('option', { value: c.id, selected: st.sort === c.id }, c.label)));
+  const dirSel = h('select', {}, ['asc', 'desc'].map(d => h('option', { value: d, selected: st.dir === d }, t('sort.' + d))));
+  const setSort = () => { st.sort = sortSel.value; st.dir = dirSel.value; save(); draw(true); };
+  sortSel.addEventListener('change', setSort);
+  dirSel.addEventListener('change', setSort);
+
+  const sortButton = (c) => {
+    const on = st.sort === c.id;
+    return h('button', { type: 'button', class: 'sort', onclick: () => {
+      if (st.sort === c.id) st.dir = st.dir === 'asc' ? 'desc' : 'asc'; else { st.sort = c.id; st.dir = 'asc'; }
+      sortSel.value = st.sort; dirSel.value = st.dir;
+      save(); draw(true);
+      box.querySelector(`button.sort[data-col="${CSS.escape(c.id)}"]`)?.focus();
+      announce(t(st.dir === 'asc' ? 'sort.done_asc' : 'sort.done_desc', { col: c.label }));
+    }, dataset: { col: c.id } }, c.label, h('span', { 'aria-hidden': 'true' }, on ? (st.dir === 'asc' ? ' ▲' : ' ▼') : ''));
+  };
+
+  function draw(quiet) {
+    const shown = rows.filter(r => !st.q || text(r.e).includes(st.q));
+    if (st.sort && cols.some(c => c.id === st.sort)) shown.sort(cmp);
+    count.textContent = quiet && shown.length === rows.length ? '' : t('entries.shown', { n: shown.length, of: rows.length });
+    if (!shown.length) return box.replaceChildren(h('p', { class: 'muted' }, t('entries.none_match')));
+    if (st.view === 'cards') {
+      return box.replaceChildren(h('ul', { class: 'cards entries', 'aria-labelledby': capId }, shown.map(({ e, n }) => h('li', {},
+        h('h3', {}, showWho ? who(e) : t('entries.entry_n', { n })),
+        showWho && list.can_read && e.email ? h('p', { class: 'muted' }, e.email) : null,
+        h('dl', {}, list.columns.map(c => [h('dt', {}, c.label), h('dd', {}, valueText(c, e.values[c.id]) || '–')])),
+        actions(e, n)))));
+    }
+    box.replaceChildren(h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
+      h('thead', {}, h('tr', {}, cols.map(c => h('th', { scope: 'col', 'aria-sort': st.sort === c.id ? (st.dir === 'asc' ? 'ascending' : 'descending') : null }, sortButton(c))),
+        h('th', { scope: 'col' }, t('entries.actions')))),
+      h('tbody', {}, shown.map(({ e, n }) => h('tr', {},
+        showWho ? h('th', { scope: 'row' }, who(e), list.can_read && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
+        list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
+        h('td', {}, actions(e, n) || '')))))));
+  }
+
+  let timer;
+  search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value.trim().toLowerCase(); draw(); }, 200); });
+  views.forEach(r => r.addEventListener('change', () => { st.view = r.value; save(); draw(true); }));
+  draw(true);
+  const tools = rows.length > 1 ? h('div', { class: 'entry-tools' }, field(t('entries.filter'), search, { help: t('entries.filter_help') }),
+    h('fieldset', { class: 'inline' }, h('legend', {}, t('view.legend')), views.map(r => field(t('view.' + r.value), r))),
+    h('div', { class: 'inline-fields' }, field(t('sort.by'), sortSel), field(t('sort.dir'), dirSel))) : null;
+  return h('section', {}, heading, tools, count, box);
 }
 
 function confirmDialog(title, text, okLabel, action) {
