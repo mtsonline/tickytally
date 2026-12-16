@@ -17,6 +17,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Benutzer, Gruppen und Rechte** (global, für Personen oder Gruppen), Sperren von Konten.
 - **Rollen pro Liste:** Gruppen können eine Liste mitverwalten oder alle Einträge einsehen und exportieren.
   Rollen ändern und die Liste löschen darf nur, wem sie gehört (oder die Verwaltung).
+- **Einträge durchsuchen, sortieren** (Spaltenköpfe oder Auswahlfeld) und als **Tabelle oder Karten** ansehen;
+  die Ansicht merkt sich das Gerät pro Liste. Die Übersicht filtert nach Status (offen, geschlossen, geplant, alles bestätigt).
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.

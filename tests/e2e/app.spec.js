@@ -214,3 +214,37 @@ test('roles per list: a group co-manages', async ({ page }) => {
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await expect(page.getByRole('combobox', { name: 'Chor' })).toHaveValue('manage');
 });
+
+test('entries: search, sort and card view', async ({ page }) => {
+  await loginByMail(page, 'bea@example.com');
+  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await page.getByLabel('Titel').fill('Fahrgemeinschaft');
+  await page.getByLabel('Höchstens Einträge pro Person').fill('5');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  for (const name of ['Berta', 'Carla', 'Anton']) {
+    await page.getByLabel('Name').fill(name);
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByRole('cell', { name })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Name' }).click();
+  await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page.getByRole('button', { name: 'Name' })).toBeFocused();
+  await expect(page.locator('tbody tr').first()).toContainText('Anton');
+  await page.getByLabel('Reihenfolge', { exact: true }).selectOption('desc');
+  await expect(page.locator('tbody tr').first()).toContainText('Carla');
+  await page.getByLabel('Einträge durchsuchen').fill('anto');
+  await expect(page.getByRole('status').filter({ hasText: '1 von 3 Einträgen' })).toBeVisible();
+  await page.getByLabel('Karten').check();
+  await expect(page.getByRole('heading', { level: 3 })).toHaveCount(1);
+  await checkA11y(page, 'entries as cards');
+  await page.reload();
+  await expect(page.getByLabel('Karten')).toBeChecked(); // the view stays on this device
+
+  await page.getByRole('link', { name: 'Listen' }).click();
+  await page.getByLabel('Status').selectOption({ label: 'alles bestätigt' });
+  await expect(page.getByRole('status').filter({ hasText: '1 Treffer' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Probenplan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Fahrgemeinschaft' })).toBeHidden();
+  await checkA11y(page, 'home with status filter');
+});
