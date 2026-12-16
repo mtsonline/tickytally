@@ -89,7 +89,7 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool}, sender: sender}, nil
+	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender}, nil
 }
 
 func serve(ctx context.Context) error {
@@ -98,6 +98,22 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	go a.sender.Run(ctx)
+	go func() { // reminders before lists close
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			if n, err := a.lists.SendReminders(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("reminders", "err", err)
+			} else if n > 0 {
+				a.sender.Wake()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

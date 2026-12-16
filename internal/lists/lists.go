@@ -22,10 +22,11 @@ import (
 )
 
 const (
-	maxColumns = 30
-	maxOptions = 50
-	maxText    = 1000
-	maxEntries = 10000
+	maxColumns   = 30
+	maxOptions   = 50
+	maxText      = 1000
+	maxEntries   = 10000
+	maxReminders = 3
 )
 
 type Column struct {
@@ -51,13 +52,19 @@ type List struct {
 	AllowGuests   bool           `json:"allow_guests"`
 	EntriesPublic bool           `json:"entries_public"`
 	Closed        bool           `json:"closed"`
+	PublishAt     *time.Time     `json:"publish_at"`
+	ClosesAt      *time.Time     `json:"closes_at"`
+	Reminders     []int          `json:"reminders"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	// for the caller
-	CanManage  bool `json:"can_manage"`
-	CanEnter   bool `json:"can_enter"`
-	EntryCount int  `json:"entry_count"`
-	MyEntries  int  `json:"my_entries"`
+	Expired    bool   `json:"expired"`   // closes_at has passed
+	Published  bool   `json:"published"` // publish_at has passed (or is not set)
+	Review     Review `json:"review"`
+	CanManage  bool   `json:"can_manage"`
+	CanEnter   bool   `json:"can_enter"`
+	EntryCount int    `json:"entry_count"`
+	MyEntries  int    `json:"my_entries"`
 	deleted    bool
 }
 
@@ -73,7 +80,19 @@ type Input struct {
 	AllowGuests   bool           `json:"allow_guests"`
 	EntriesPublic bool           `json:"entries_public"`
 	Closed        bool           `json:"closed"`
+	PublishAt     *time.Time     `json:"publish_at"`
+	ClosesAt      *time.Time     `json:"closes_at"`
+	Reminders     []int          `json:"reminders"` // minutes before closes_at
 }
+
+// Review counts the review requests of a list and their confirmations.
+type Review struct {
+	Requested int `json:"requested"`
+	Confirmed int `json:"confirmed"`
+}
+
+// Done reports a list whose requested reviews are all confirmed.
+func (r Review) Done() bool { return r.Requested > 0 && r.Confirmed == r.Requested }
 
 type Entry struct {
 	ID        int64          `json:"id"`
@@ -86,7 +105,11 @@ type Entry struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 }
 
-type Service struct{ Pool *pgxpool.Pool }
+// Service is the list engine. BaseURL is the public address for links in mails.
+type Service struct {
+	Pool    *pgxpool.Pool
+	BaseURL string
+}
 
 func publicID() string {
 	b := make([]byte, 12)
@@ -164,6 +187,22 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 	if in.AllowGuests && in.Visibility != "public" {
 		return apperr.BadRequest("err.guests_public")
 	}
+	if in.PublishAt != nil && in.ClosesAt != nil && !in.PublishAt.Before(*in.ClosesAt) {
+		return apperr.BadRequest("err.schedule")
+	}
+	if len(in.Reminders) > maxReminders || (len(in.Reminders) > 0 && in.ClosesAt == nil) {
+		return apperr.BadRequest("err.reminders")
+	}
+	seenRem := map[int]bool{}
+	for _, m := range in.Reminders {
+		if m < 1 || m > 60*24*60 || seenRem[m] {
+			return apperr.BadRequest("err.reminders")
+		}
+		seenRem[m] = true
+	}
+	if in.Reminders == nil {
+		in.Reminders = []int{}
+	}
 	s, err := plugin.Settings(def, in.Settings)
 	if err != nil {
 		return apperr.BadRequest("err.setting")
@@ -189,9 +228,14 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		var id int64
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
-		if err := tx.QueryRow(ctx, `INSERT INTO lists (public_id, type, owner_id, title, description, columns, settings, visibility, allow_guests, entries_public, closed)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, pid, in.Type, p.UserID, in.Title, in.Description, cols, set,
-			in.Visibility, in.AllowGuests, in.EntriesPublic, in.Closed).Scan(&id); err != nil {
+		rem, _ := json.Marshal(in.Reminders)
+		if err := tx.QueryRow(ctx, `INSERT INTO lists (public_id, type, owner_id, title, description, columns, settings, visibility, allow_guests, entries_public, closed,
+			publish_at, closes_at, reminders)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, pid, in.Type, p.UserID, in.Title, in.Description, cols, set,
+			in.Visibility, in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem).Scan(&id); err != nil {
+			return err
+		}
+		if err := resetReminders(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
@@ -219,12 +263,18 @@ func setGroups(ctx context.Context, tx pgx.Tx, id int64, groups []int64) error {
 
 const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,''), u.email), l.title, l.description, l.columns, l.settings,
 	l.visibility, l.allow_guests, l.entries_public, l.closed, l.created_at, l.updated_at, l.deleted_at IS NOT NULL,
-	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}')`
+	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
+	l.publish_at, l.closes_at, l.reminders,
+	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL)`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
-		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs)
+		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Review.Requested, &l.Review.Confirmed)
+	now := time.Now()
+	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
+	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
 	return l, err
 }
 
@@ -236,7 +286,13 @@ func (l *List) canView(p *auth.Principal) bool {
 	if l.deleted {
 		return false
 	}
-	if l.canManage(p) || l.Visibility == "public" {
+	if l.canManage(p) {
+		return true
+	}
+	if !l.Published {
+		return false
+	}
+	if l.Visibility == "public" {
 		return true
 	}
 	if p == nil || p.Guest() {
@@ -256,7 +312,7 @@ func (l *List) canView(p *auth.Principal) bool {
 }
 
 func (l *List) canEnter(p *auth.Principal) bool {
-	return p != nil && !l.Closed && l.canView(p) && (!p.Guest() || l.AllowGuests)
+	return p != nil && !l.Closed && !l.Expired && l.canView(p) && (!p.Guest() || l.AllowGuests)
 }
 
 func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid string, lock bool) (*List, error) {
@@ -324,9 +380,13 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		}
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
+		rem, _ := json.Marshal(in.Reminders)
 		if _, err := tx.Exec(ctx, `UPDATE lists SET title=$2, description=$3, columns=$4, settings=$5, visibility=$6, allow_guests=$7,
-			entries_public=$8, closed=$9, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
-			in.AllowGuests, in.EntriesPublic, in.Closed); err != nil {
+			entries_public=$8, closed=$9, publish_at=$10, closes_at=$11, reminders=$12, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
+			in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem); err != nil {
+			return err
+		}
+		if err := resetReminders(ctx, tx, l.ID); err != nil {
 			return err
 		}
 		if err := setGroups(ctx, tx, l.ID, in.GroupIDs); err != nil {
@@ -355,16 +415,20 @@ func (s *Service) Delete(ctx context.Context, p *auth.Principal, pid string) err
 
 // Summary is a list in an overview.
 type Summary struct {
-	ID         string    `json:"id"`
-	Type       string    `json:"type"`
-	Title      string    `json:"title"`
-	Owner      string    `json:"owner"`
-	Visibility string    `json:"visibility"`
-	Closed     bool      `json:"closed"`
-	Mine       bool      `json:"mine"`
-	EntryCount int       `json:"entry_count"`
-	MyEntries  int       `json:"my_entries"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string     `json:"id"`
+	Type       string     `json:"type"`
+	Title      string     `json:"title"`
+	Owner      string     `json:"owner"`
+	Visibility string     `json:"visibility"`
+	Closed     bool       `json:"closed"`
+	Expired    bool       `json:"expired"`
+	Published  bool       `json:"published"`
+	Confirmed  bool       `json:"confirmed"` // all requested reviews are confirmed
+	ClosesAt   *time.Time `json:"closes_at"`
+	Mine       bool       `json:"mine"`
+	EntryCount int        `json:"entry_count"`
+	MyEntries  int        `json:"my_entries"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // Overview returns the lists of the caller: own ones, ones with own
@@ -407,7 +471,8 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 			}
 		}
 		out = append(out, Summary{ID: l.PublicID, Type: l.Type, Title: l.Title, Owner: l.OwnerName, Visibility: l.Visibility,
-			Closed: l.Closed, Mine: l.OwnerID == p.UserID, UpdatedAt: l.UpdatedAt})
+			Closed: l.Closed, Expired: l.Expired, Published: l.Published, Confirmed: l.Review.Done(), ClosesAt: l.ClosesAt,
+			Mine: l.OwnerID == p.UserID, UpdatedAt: l.UpdatedAt})
 		ids = append(ids, l.ID)
 	}
 	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
@@ -521,7 +586,7 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, v
 			return err
 		}
 		if !l.CanEnter {
-			if l.Closed {
+			if l.Closed || l.Expired {
 				return apperr.Conflict("err.closed")
 			}
 			return apperr.Forbidden("err.forbidden")
@@ -570,7 +635,7 @@ func (s *Service) entryForChange(ctx context.Context, tx pgx.Tx, p *auth.Princip
 		return nil, nil, err
 	}
 	if !l.CanManage && (owner != p.UserID || !l.CanEnter) {
-		if owner == p.UserID && l.Closed {
+		if owner == p.UserID && (l.Closed || l.Expired) {
 			return nil, nil, apperr.Conflict("err.closed")
 		}
 		return nil, nil, apperr.Forbidden("err.forbidden")
@@ -586,21 +651,14 @@ func (s *Service) UpdateEntry(ctx context.Context, p *auth.Principal, pid string
 		if err != nil {
 			return err
 		}
-		v, err := checkValues(l.Columns, values)
+		merged, err := mergeValues(l.Columns, old, values)
 		if err != nil {
 			return err
 		}
-		merged := map[string]any{}
-		for k, x := range old {
-			if !hasCol(l.Columns, k) {
-				merged[k] = x
-			}
+		if err := writeEntry(ctx, tx, eid, merged); err != nil {
+			return err
 		}
-		for k, x := range v {
-			merged[k] = x
-		}
-		data, _ := json.Marshal(merged)
-		if _, err := tx.Exec(ctx, `UPDATE entries SET "values"=$2, updated_at=now() WHERE id=$1`, eid, data); err != nil {
+		if err := resetReview(ctx, tx, eid); err != nil {
 			return err
 		}
 		return audit.Log(ctx, tx, p.UserID, "entry.update", "entry", eid, old, merged)
@@ -612,6 +670,9 @@ func (s *Service) DeleteEntry(ctx context.Context, p *auth.Principal, pid string
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		_, old, err := s.entryForChange(ctx, tx, p, pid, eid)
 		if err != nil {
+			return err
+		}
+		if err := resetReview(ctx, tx, eid); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM entries WHERE id=$1`, eid); err != nil {
@@ -682,4 +743,47 @@ func (s *Service) Missing(l *List, entries []Entry) []map[string]any {
 		}
 	}
 	return out
+}
+
+// resetReminders forgets sent reminders after a change of the schedule and
+// marks those whose time has already passed, so no late reminder goes out.
+func resetReminders(ctx context.Context, tx pgx.Tx, id int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM list_reminders_sent WHERE list_id=$1`, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO list_reminders_sent (list_id, minutes)
+		SELECT l.id, m::int FROM lists l, jsonb_array_elements_text(l.reminders) m
+		WHERE l.id=$1 AND l.closes_at - make_interval(mins => m::int) <= now()`, id)
+	return err
+}
+
+// mergeValues checks new values and keeps those of removed columns.
+func mergeValues(cols []Column, old, values map[string]any) (map[string]any, error) {
+	v, err := checkValues(cols, values)
+	if err != nil {
+		return nil, err
+	}
+	merged := map[string]any{}
+	for k, x := range old {
+		if !hasCol(cols, k) {
+			merged[k] = x
+		}
+	}
+	for k, x := range v {
+		merged[k] = x
+	}
+	return merged, nil
+}
+
+func writeEntry(ctx context.Context, tx pgx.Tx, eid int64, values map[string]any) error {
+	data, _ := json.Marshal(values)
+	_, err := tx.Exec(ctx, `UPDATE entries SET "values"=$2, updated_at=now() WHERE id=$1`, eid, data)
+	return err
+}
+
+// resetReview: a changed entry needs a new confirmation of its person.
+func resetReview(ctx context.Context, tx pgx.Tx, eid int64) error {
+	_, err := tx.Exec(ctx, `UPDATE reviews r SET confirmed_at=NULL FROM entries e
+		WHERE e.id=$1 AND r.list_id=e.list_id AND r.user_id=e.user_id`, eid)
+	return err
 }
