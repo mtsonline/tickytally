@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, checkA11y } from './helpers.js';
+import { loginByMail, loginLink, mailLink, checkA11y } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -148,4 +148,57 @@ test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ pag
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(overflow, `horizontal scrolling on ${name}`).toBe(false);
   }
+});
+
+test('schedule, review link and "all correct"', async ({ page, browser }) => {
+  await loginByMail(page, 'bea@example.com');
+  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await page.getByLabel('Titel').fill('Probenplan');
+  const d = new Date(Date.now() + 10 * 86400e3), p = (n) => String(n).padStart(2, '0');
+  await page.getByLabel('Läuft ab am').fill(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T18:00`);
+  const r1 = page.getByRole('group', { name: 'Erinnerung 1' });
+  await r1.getByLabel('Wie lange vorher').fill('2');
+  await r1.getByLabel('Einheit').selectOption({ label: 'Tage' });
+  await checkA11y(page, 'list editor with schedule');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Probenplan' })).toBeVisible();
+  await expect(page.getByText(/offen bis/)).toBeVisible();
+  await page.getByLabel('Name').fill('Bea');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('cell', { name: 'Bea' }).first()).toBeVisible();
+
+  // the editor shows the saved reminder again as 2 days
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await expect(r1.getByLabel('Wie lange vorher')).toHaveValue('2');
+  await expect(r1.getByLabel('Einheit')).toHaveValue('1440');
+  await page.getByRole('link', { name: 'Abbrechen' }).click();
+
+  // request the review: the mail carries a personal link
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Überprüfung an alle senden' }).click();
+  await checkA11y(page, 'review dialog');
+  await page.getByRole('dialog').getByRole('button', { name: 'Senden' }).click();
+  await expect(page.getByRole('row', { name: /noch offen/ })).toBeVisible();
+  await checkA11y(page, 'list view with review status');
+  const token = await mailLink('bea@example.com', t0, /#\/review\/([\w-]+)/);
+
+  // the link works without login, the entry can still be changed
+  const other = await (await browser.newContext({ locale: 'de-AT' })).newPage();
+  await other.goto('/#/review/' + token);
+  await expect(other.getByRole('heading', { level: 1, name: '„Probenplan“ prüfen' })).toBeVisible();
+  await checkA11y(other, 'review page');
+  await other.getByRole('button', { name: 'Eintrag 1 bearbeiten' }).click();
+  await expect(other.getByLabel('Name')).toBeFocused();
+  await other.getByLabel('Name').fill('Bea B.');
+  await other.getByRole('button', { name: 'Speichern' }).click();
+  await expect(other.getByRole('cell', { name: 'Bea B.' })).toBeVisible();
+  await other.getByRole('button', { name: 'Alles korrekt' }).click();
+  await expect(other.getByText(/bestätigt am/)).toBeVisible();
+  await checkA11y(other, 'review page confirmed');
+
+  // the manager sees the confirmation in the overview
+  await page.getByRole('link', { name: 'Listen' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Probenplan' }).getByText('alles bestätigt')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkA11y(page, 'home with confirmed badge, dark');
 });

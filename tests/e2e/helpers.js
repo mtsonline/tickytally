@@ -6,7 +6,10 @@ import { expect } from '@playwright/test';
 const MAILDIR = process.env.TT_E2E_MAILDIR || '/tmp/tt-e2e-mail';
 
 /** Waits for the newest login link mailed to an address (the outbox sends in the background). */
-export async function loginLink(email, after = 0) {
+export const loginLink = (email, after = 0) => mailLink(email, after, /#\/login\/([\w-]+)/);
+
+/** Waits for the newest mail to an address with a link matching re and returns its first group. */
+export async function mailLink(email, after, re) {
   for (let i = 0; i < 100; i++) {
     let files = [];
     try { files = readdirSync(MAILDIR).filter(f => f.endsWith('.eml')).sort(); } catch {}
@@ -17,12 +20,12 @@ export async function loginLink(email, after = 0) {
       const head = raw.slice(0, cut), body = raw.slice(cut + 4);
       if (!head.includes(`To: <${email}>`)) continue;
       const text = body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-      const m = text.match(/#\/login\/([\w-]+)/);
+      const m = text.match(re);
       if (m) return m[1];
     }
     await new Promise(r => setTimeout(r, 200));
   }
-  throw new Error('no login link for ' + email);
+  throw new Error(`no link ${re} for ${email}`);
 }
 
 /** Logs in by e-mail link through the user interface. */

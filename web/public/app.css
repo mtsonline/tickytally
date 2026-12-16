@@ -49,6 +49,8 @@ section { margin-block: 1.5rem; }
 .description { white-space: pre-line; }
 .notice { background: var(--warn-bg); color: var(--text); border-left: 4px solid var(--warn); padding: .75rem 1rem; border-radius: 6px; }
 .success { color: var(--ok); font-weight: 600; }
+.badge { display: inline-block; border: 1.5px solid currentColor; border-radius: 999px; padding: .1rem .6rem; font-weight: 650; font-size: .95rem; }
+.badge.ok { color: var(--ok); }
 .form-error { color: var(--danger); font-weight: 650; }
 .update { background: var(--accent-soft); padding: .5rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; justify-content: center; }
 
@@ -74,6 +76,7 @@ input[type=checkbox], input[type=radio] { width: 1.6rem; height: 1.6rem; accent-
 .error { margin: 0; color: var(--danger); font-weight: 600; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem 1rem; margin-block: 1rem; }
 legend { font-weight: 700; padding: 0 .25rem; }
+fieldset.inline { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: flex-end; }
 .checklist { max-height: 18rem; overflow: auto; }
 
 .cards { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }

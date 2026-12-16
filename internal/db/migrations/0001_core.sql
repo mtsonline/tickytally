@@ -107,6 +107,9 @@ CREATE TABLE lists (
   allow_guests boolean NOT NULL DEFAULT false,
   entries_public boolean NOT NULL DEFAULT false, -- Teilnehmende sehen die Einträge anderer
   closed       boolean NOT NULL DEFAULT false,
+  publish_at   timestamptz,               -- vorher nur für Ersteller und Verwaltung sichtbar
+  closes_at    timestamptz,               -- danach keine Einträge oder Änderungen mehr
+  reminders    jsonb NOT NULL DEFAULT '[]', -- Minuten vor closes_at, zu denen erinnert wird
   created_at   timestamptz NOT NULL DEFAULT now(),
   updated_at   timestamptz NOT NULL DEFAULT now(),
   deleted_at   timestamptz
@@ -129,6 +132,27 @@ CREATE TABLE entries (
 );
 CREATE INDEX entries_list ON entries (list_id, id);
 CREATE INDEX entries_user ON entries (user_id);
+
+-- Welche Erinnerungen schon verschickt (oder beim Speichern schon vorbei) sind.
+CREATE TABLE list_reminders_sent (
+  list_id bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
+  minutes int NOT NULL,
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (list_id, minutes)
+);
+
+-- Review: die Person bestätigt ihre Einträge über einen Link („alles korrekt“).
+CREATE TABLE reviews (
+  id           bigserial PRIMARY KEY,
+  list_id      bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
+  user_id      bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+  token_hash   bytea NOT NULL UNIQUE,
+  requested_by bigint NOT NULL REFERENCES users,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  expires_at   timestamptz NOT NULL,
+  confirmed_at timestamptz,
+  UNIQUE (list_id, user_id)
+);
 
 -- Unveränderliches Änderungsprotokoll.
 CREATE TABLE audit_log (

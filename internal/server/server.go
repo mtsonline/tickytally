@@ -83,6 +83,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/lists/{id}/entries/{eid}", s.user(s.updateEntry))
 	h("DELETE /api/v1/lists/{id}/entries/{eid}", s.user(s.deleteEntry))
 	h("GET /api/v1/lists/{id}/export.csv", s.user(s.exportCSV))
+	h("GET /api/v1/lists/{id}/reviews", s.user(s.listReviews))
+	h("POST /api/v1/lists/{id}/reviews", s.user(s.requestReview))
+	h("GET /api/v1/reviews/{token}", s.limited(s.review))
+	h("PUT /api/v1/reviews/{token}/entries/{eid}", s.limited(s.reviewUpdate))
+	h("POST /api/v1/reviews/{token}/confirm", s.limited(s.reviewConfirm))
 	h("GET /api/v1/users", s.user(s.users))
 	h("POST /api/v1/users", s.user(s.saveUser))
 	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
@@ -214,7 +219,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	e := apperr.As(err)
 	if e.Code == "internal" {
-		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		slog.Error("request failed", "method", r.Method, "route", r.Pattern, "err", err) // pattern: no tokens in the log
 	}
 	_ = writeJSON(w, e.Status, map[string]any{"error": map[string]string{"code": e.Code, "message": e.Message}})
 }
@@ -611,6 +616,68 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, p *auth.Pri
 		return err
 	}
 	if err := s.Auth.DeleteGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) listReviews(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Lists.Get(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if !l.CanManage {
+		return apperr.Forbidden("err.forbidden")
+	}
+	rs, err := s.Lists.Reviews(r.Context(), l)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, rs)
+}
+
+func (s *Server) requestReview(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		UserID int64 `json:"user_id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	n, err := s.Lists.RequestReview(r.Context(), p, r.PathValue("id"), in.UserID)
+	if err != nil {
+		return err
+	}
+	s.Wake()
+	return writeJSON(w, 200, map[string]int{"requested": n})
+}
+
+func (s *Server) review(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.Lists.Review(r.Context(), r.PathValue("token"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) reviewUpdate(w http.ResponseWriter, r *http.Request) error {
+	eid, err := pathID(r, "eid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Values map[string]any `json:"values"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.ReviewUpdate(r.Context(), r.PathValue("token"), eid, in.Values); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) reviewConfirm(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Lists.ReviewConfirm(r.Context(), r.PathValue("token")); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

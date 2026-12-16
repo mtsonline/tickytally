@@ -36,6 +36,7 @@ type env struct {
 	srv    *httptest.Server
 	pool   *pgxpool.Pool
 	auth   *auth.Service
+	lists  *lists.Service
 	sender *mail.Sender
 	mails  string
 }
@@ -80,7 +81,8 @@ func newEnv(t *testing.T, registration bool) *env {
 	if e.auth, err = auth.New(pool, e.sender, base, registration); err != nil {
 		t.Fatal(err)
 	}
-	s := &server.Server{Auth: e.auth, Lists: &lists.Service{Pool: pool}, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}}
+	e.lists = &lists.Service{Pool: pool, BaseURL: base.String()}
+	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}}
 	e.srv.Config.Handler = s.Handler()
 	e.srv.Start()
 	t.Cleanup(e.srv.Close)
@@ -163,6 +165,25 @@ func (e *env) lastLink(email string) string {
 		}
 	}
 	return token
+}
+
+// mailsTo sends the outbox and returns the decoded bodies of all mails to an address.
+func (e *env) mailsTo(email string) []string {
+	e.t.Helper()
+	if _, err := e.sender.SendDue(context.Background()); err != nil {
+		e.t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(e.mails, "*.eml"))
+	var out []string
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		head, body, _ := strings.Cut(string(b), "\r\n\r\n")
+		if strings.Contains(head, "To: <"+email+">") {
+			dec, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
+			out = append(out, string(dec))
+		}
+	}
+	return out
 }
 
 // login logs a client in by e-mail link.
@@ -520,4 +541,167 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	if len(routes) < 30 {
 		t.Fatalf("only %d routes found", len(routes))
 	}
+}
+
+func TestSchedule(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	future := time.Now().Add(48 * time.Hour).UTC()
+	past := time.Now().Add(-time.Minute).UTC()
+	var later, expired struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"publish_at": future}), &later, 201)
+	a.must("POST", "/lists", signupList(map[string]any{"closes_at": future, "publish_at": future}), nil, 400) // publish must be before close
+	a.must("POST", "/lists", signupList(map[string]any{"reminders": []int{60}}), nil, 400)                    // reminders need closes_at
+	a.must("POST", "/lists", signupList(map[string]any{"closes_at": future, "reminders": []int{60, 60}}), nil, 400)
+	a.must("POST", "/lists", signupList(map[string]any{"closes_at": past}), &expired, 201)
+	u := e.client()
+	u.login("u@example.com")
+	u.must("GET", "/lists/"+later.ID, nil, nil, 404) // not yet published
+	var l lists.List
+	a.must("GET", "/lists/"+later.ID, nil, &l, 200)
+	if l.Published {
+		t.Fatal("published too early")
+	}
+	u.must("GET", "/lists/"+expired.ID, nil, &l, 200)
+	if !l.Expired || l.CanEnter {
+		t.Fatalf("expired list: %+v", l)
+	}
+	u.must("POST", "/lists/"+expired.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "x"}}, nil, 409)
+}
+
+func TestReminders(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var g struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &g, 200)
+	closes := time.Now().Add(3 * time.Hour).UTC()
+	var created struct{ ID string }
+	// 24 h before: already passed when saving -> never sent; 2 h and 30 min: still ahead
+	a.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{g.ID}, "closes_at": closes, "reminders": []int{1440, 120, 30}}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+
+	member, entered := e.client(), e.client()
+	member.login("member@example.com")
+	entered.login("entered@example.com")
+	outsider := e.client()
+	outsider.login("outsider@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	for _, x := range users {
+		if x.Email == "member@example.com" || x.Email == "entered@example.com" {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": []int64{g.ID}}, nil, 200)
+		}
+	}
+	entered.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "E"}}, nil, 201)
+
+	// the 24 h reminder was already past when the list was saved: it is never sent
+	var n int
+	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM list_reminders_sent WHERE minutes=1440`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("past reminder not marked: %d", n)
+	}
+	if sent, _ := e.lists.SendReminders(context.Background()); sent != 0 {
+		t.Fatalf("reminder sent too early: %d", sent)
+	}
+	// time passes: the 2 h reminder becomes due, the 30 min one not yet
+	if _, err := e.pool.Exec(context.Background(), `UPDATE lists SET closes_at = now() + interval '90 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := e.lists.SendReminders(context.Background())
+	if err != nil || sent != 2 {
+		t.Fatalf("reminders: %d %v", sent, err)
+	}
+	if again, _ := e.lists.SendReminders(context.Background()); again != 0 {
+		t.Fatalf("reminder sent twice: %d", again)
+	}
+	reminders := func(to string) (out []string) {
+		for _, m := range e.mailsTo(to) {
+			if strings.Contains(m, "schließt am") {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	m := reminders("member@example.com")
+	if len(m) != 1 || !strings.Contains(m[0], "noch nicht") || !strings.Contains(m[0], "/#/l/"+created.ID) {
+		t.Fatalf("member mail: %q", m)
+	}
+	if m := reminders("entered@example.com"); len(m) != 1 || !strings.Contains(m[0], "prüfen und ändern") {
+		t.Fatalf("entered mail: %q", m)
+	}
+	if m := reminders("outsider@example.com"); len(m) != 0 {
+		t.Fatalf("outsider got %d mails", len(m))
+	}
+}
+
+var reviewRe = regexp.MustCompile(`#/review/([\w-]+)`)
+
+func TestReview(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(nil), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var ae, be struct{ ID int64 }
+	anna.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna"}}, &ae, 201)
+	bert.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Bert"}}, &be, 201)
+
+	anna.must("POST", "/lists/"+created.ID+"/reviews", map[string]any{}, nil, 403)
+	var req struct{ Requested int }
+	a.must("POST", "/lists/"+created.ID+"/reviews", map[string]any{}, &req, 200)
+	if req.Requested != 2 {
+		t.Fatalf("requested %d", req.Requested)
+	}
+	token := func(email string) string {
+		ms := e.mailsTo(email)
+		m := reviewRe.FindStringSubmatch(ms[len(ms)-1])
+		if m == nil {
+			t.Fatalf("no review link for %s", email)
+		}
+		return m[1]
+	}
+	at := token("anna@example.com")
+	anon := e.client() // the link works without login
+	var v lists.ReviewView
+	anon.must("GET", "/reviews/"+at, nil, &v, 200)
+	if len(v.Entries) != 1 || v.Entries[0].Values[l.Columns[0].ID] != "Anna" || v.ConfirmedAt != nil {
+		t.Fatalf("review view: %+v", v)
+	}
+	// Anna's link cannot touch Bert's entry
+	anon.must("PUT", fmt.Sprintf("/reviews/%s/entries/%d", at, be.ID), map[string]any{"values": map[string]any{l.Columns[0].ID: "x"}}, nil, 404)
+	anon.must("PUT", fmt.Sprintf("/reviews/%s/entries/%d", at, ae.ID), map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna M."}}, nil, 200)
+	anon.must("POST", "/reviews/"+at+"/confirm", nil, nil, 200)
+	anon.must("GET", "/reviews/wrong-token", nil, nil, 404)
+
+	var rs []lists.ReviewStatus
+	a.must("GET", "/lists/"+created.ID+"/reviews", nil, &rs, 200)
+	confirmed := 0
+	for _, r := range rs {
+		if r.ConfirmedAt != nil {
+			confirmed++
+		}
+	}
+	if len(rs) != 2 || confirmed != 1 {
+		t.Fatalf("review status: %+v", rs)
+	}
+	anon.must("POST", "/reviews/"+token("bert@example.com")+"/confirm", nil, nil, 200)
+	var ov []lists.Summary
+	a.must("GET", "/lists", nil, &ov, 200)
+	if len(ov) != 1 || !ov[0].Confirmed {
+		t.Fatalf("list not shown as confirmed: %+v", ov)
+	}
+	// a later change by the person needs a new confirmation
+	anna.must("PUT", fmt.Sprintf("/lists/%s/entries/%d", created.ID, ae.ID), map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna"}}, nil, 200)
+	a.must("GET", "/lists", nil, &ov, 200)
+	if ov[0].Confirmed {
+		t.Fatal("still confirmed after a change")
+	}
+	// a new request replaces the old link
+	a.must("POST", "/lists/"+created.ID+"/reviews", map[string]any{"user_id": 0}, nil, 200)
+	anon.must("GET", "/reviews/"+at, nil, nil, 404)
 }

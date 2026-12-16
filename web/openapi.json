@@ -988,6 +988,190 @@
      }
     }
    }
+  },
+  "/lists/{id}/reviews": {
+   "get": {
+    "operationId": "listReviews",
+    "summary": "Review requests and confirmations (manager)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/ReviewStatus"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "requestReview",
+    "summary": "Mail review links to everyone with entries or to one person (manager)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "requested": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/reviews/{token}": {
+   "get": {
+    "operationId": "getReview",
+    "summary": "Own entries via review link",
+    "security": [],
+    "parameters": [
+     {
+      "name": "token",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Review link token; works without login, rate limited"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReviewView"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/reviews/{token}/entries/{eid}": {
+   "put": {
+    "operationId": "reviewUpdateEntry",
+    "summary": "Change an own entry via review link (resets the confirmation)",
+    "security": [],
+    "parameters": [
+     {
+      "name": "token",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Review link token; works without login, rate limited"
+     },
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntryInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/reviews/{token}/confirm": {
+   "post": {
+    "operationId": "reviewConfirm",
+    "summary": "Confirm: all entries are correct",
+    "security": [],
+    "parameters": [
+     {
+      "name": "token",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Review link token; works without login, rate limited"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -1332,6 +1516,32 @@
      },
      "closed": {
       "type": "boolean"
+     },
+     "publish_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "list stays hidden for participants until then"
+     },
+     "closes_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "no new entries or changes after this time"
+     },
+     "reminders": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 86400
+      },
+      "description": "reminder mails, minutes before closes_at"
      }
     }
    },
@@ -1368,6 +1578,15 @@
        },
        "my_entries": {
         "type": "integer"
+       },
+       "expired": {
+        "type": "boolean"
+       },
+       "published": {
+        "type": "boolean"
+       },
+       "review": {
+        "$ref": "#/components/schemas/ReviewCount"
        }
       }
      }
@@ -1405,6 +1624,23 @@
      },
      "updated_at": {
       "type": "string",
+      "format": "date-time"
+     },
+     "expired": {
+      "type": "boolean"
+     },
+     "published": {
+      "type": "boolean"
+     },
+     "confirmed": {
+      "type": "boolean",
+      "description": "all requested reviews are confirmed"
+     },
+     "closes_at": {
+      "type": [
+       "string",
+       "null"
+      ],
       "format": "date-time"
      }
     }
@@ -1602,6 +1838,75 @@
       "items": {
        "type": "string"
       }
+     }
+    }
+   },
+   "ReviewCount": {
+    "type": "object",
+    "properties": {
+     "requested": {
+      "type": "integer"
+     },
+     "confirmed": {
+      "type": "integer"
+     }
+    }
+   },
+   "ReviewStatus": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "requested_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "confirmed_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    }
+   },
+   "ReviewRequest": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "integer",
+      "description": "0 or missing: everyone with entries"
+     }
+    }
+   },
+   "ReviewView": {
+    "type": "object",
+    "properties": {
+     "list": {
+      "$ref": "#/components/schemas/List"
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Entry"
+      }
+     },
+     "name": {
+      "type": "string"
+     },
+     "confirmed_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
      }
     }
    }
