@@ -1,0 +1,256 @@
+// Package plugin is the registry: every plugin brings a manifest
+// (plugin.json, checked against manifest.schema.json) and registers what it
+// adds. Nothing that is not declared in a manifest is accepted.
+package plugin
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+//go:embed manifest.schema.json
+var schemaJSON []byte
+
+type Text struct {
+	De string `json:"de"`
+	En string `json:"en"`
+}
+
+type Permission struct {
+	Key     string `json:"key"`
+	Label   Text   `json:"label"`
+	Default bool   `json:"default,omitempty"`
+}
+
+type Setting struct {
+	Key     string `json:"key"`
+	Type    string `json:"type"`
+	Label   Text   `json:"label"`
+	Help    *Text  `json:"help,omitempty"`
+	Min     *int   `json:"min,omitempty"`
+	Max     *int   `json:"max,omitempty"`
+	Default any    `json:"default"`
+}
+
+type ListTypeDef struct {
+	ID          string    `json:"id"`
+	Label       Text      `json:"label"`
+	Description *Text     `json:"description,omitempty"`
+	CreatePerm  string    `json:"create_perm"`
+	Settings    []Setting `json:"settings,omitempty"`
+}
+
+type Manifest struct {
+	ID          string        `json:"id"`
+	Name        Text          `json:"name"`
+	Version     string        `json:"version"`
+	Kinds       []string      `json:"kinds"`
+	Permissions []Permission  `json:"permissions,omitempty"`
+	ListTypes   []ListTypeDef `json:"list_types,omitempty"`
+}
+
+// EntryCheck is what a list type sees when someone adds an entry.
+type EntryCheck struct {
+	Settings    map[string]any
+	UserEntries int // entries of this person before the new one
+	AllEntries  int // entries of the list before the new one
+}
+
+// ListType is the behaviour of a list type; the engine does the rest.
+type ListType interface {
+	// BeforeAdd may refuse a new entry (return an *apperr.Error).
+	BeforeAdd(ctx context.Context, tx pgx.Tx, c EntryCheck) error
+}
+
+// Plugin is one registered plugin.
+type Plugin struct {
+	Manifest   Manifest
+	Migrations fs.FS // optional: own tables
+	Types      map[string]ListType
+}
+
+var (
+	mu       sync.RWMutex
+	plugins  = map[string]*Plugin{}
+	perms    = map[string]Permission{}
+	types    = map[string]ListTypeDef{}
+	impls    = map[string]ListType{}
+	compiled *jsonschema.Schema
+)
+
+func schema() *jsonschema.Schema {
+	if compiled == nil {
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
+		if err != nil {
+			panic(err)
+		}
+		c := jsonschema.NewCompiler()
+		if err := c.AddResource("manifest.schema.json", doc); err != nil {
+			panic(err)
+		}
+		compiled = c.MustCompile("manifest.schema.json")
+	}
+	return compiled
+}
+
+// Parse checks a manifest against the schema and the registry rules.
+func Parse(raw []byte) (Manifest, error) {
+	var m Manifest
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return m, err
+	}
+	if err := schema().Validate(doc); err != nil {
+		return m, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return m, err
+	}
+	own := map[string]bool{}
+	for _, p := range m.Permissions {
+		if !strings.HasPrefix(p.Key, m.ID+".") {
+			return m, fmt.Errorf("permission %s must start with %s.", p.Key, m.ID)
+		}
+		own[p.Key] = true
+	}
+	for _, t := range m.ListTypes {
+		if !own[t.CreatePerm] {
+			return m, fmt.Errorf("list type %s: create_perm %s is not declared by the plugin", t.ID, t.CreatePerm)
+		}
+		for _, s := range t.Settings {
+			if err := checkSettingDef(s); err != nil {
+				return m, fmt.Errorf("list type %s: %w", t.ID, err)
+			}
+		}
+	}
+	return m, nil
+}
+
+func checkSettingDef(s Setting) error {
+	switch s.Type {
+	case "integer":
+		d, ok := s.Default.(float64)
+		if !ok || s.Min == nil || s.Max == nil || *s.Min > *s.Max || d < float64(*s.Min) || d > float64(*s.Max) || d != float64(int(d)) {
+			return fmt.Errorf("setting %s: integer needs min <= default <= max", s.Key)
+		}
+	case "boolean":
+		if _, ok := s.Default.(bool); !ok {
+			return fmt.Errorf("setting %s: default must be a boolean", s.Key)
+		}
+	}
+	return nil
+}
+
+// Register adds a plugin; it panics on an invalid manifest, so a broken
+// plugin stops the program at start (and fails the tests), never later.
+func Register(raw []byte, migrations fs.FS, impl map[string]ListType) {
+	m, err := Parse(raw)
+	if err != nil {
+		panic(fmt.Sprintf("plugin manifest: %v", err))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if _, dup := plugins[m.ID]; dup {
+		panic("plugin registered twice: " + m.ID)
+	}
+	for _, p := range m.Permissions {
+		perms[p.Key] = p
+	}
+	for _, t := range m.ListTypes {
+		if _, dup := types[t.ID]; dup {
+			panic("list type registered twice: " + t.ID)
+		}
+		if impl[t.ID] == nil {
+			panic("list type without implementation: " + t.ID)
+		}
+		types[t.ID] = t
+		impls[t.ID] = impl[t.ID]
+	}
+	plugins[m.ID] = &Plugin{Manifest: m, Migrations: migrations, Types: impl}
+}
+
+// Permission returns a declared permission.
+func PermissionDef(key string) (Permission, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	p, ok := perms[key]
+	return p, ok
+}
+
+// Permissions lists all declared permissions, sorted by key.
+func Permissions() []Permission {
+	mu.RLock()
+	defer mu.RUnlock()
+	out := make([]Permission, 0, len(perms))
+	for _, p := range perms {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// Type returns a list type with its behaviour.
+func Type(id string) (ListTypeDef, ListType, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	t, ok := types[id]
+	return t, impls[id], ok
+}
+
+// Manifests lists all registered plugins, sorted by id.
+func All() []*Plugin {
+	mu.RLock()
+	defer mu.RUnlock()
+	out := make([]*Plugin, 0, len(plugins))
+	for _, p := range plugins {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.ID < out[j].Manifest.ID })
+	return out
+}
+
+// Settings checks list settings against the definitions and fills defaults.
+func Settings(def ListTypeDef, in map[string]any) (map[string]any, error) {
+	out := map[string]any{}
+	known := map[string]bool{}
+	for _, s := range def.Settings {
+		known[s.Key] = true
+		v, ok := in[s.Key]
+		if !ok || v == nil {
+			out[s.Key] = s.Default
+			continue
+		}
+		switch s.Type {
+		case "integer":
+			f, ok := v.(float64)
+			if !ok || f != float64(int(f)) || f < float64(*s.Min) || f > float64(*s.Max) {
+				return nil, fmt.Errorf("%s", s.Key)
+			}
+			out[s.Key] = f
+		case "boolean":
+			b, ok := v.(bool)
+			if !ok {
+				return nil, fmt.Errorf("%s", s.Key)
+			}
+			out[s.Key] = b
+		}
+	}
+	for k := range in {
+		if !known[k] {
+			return nil, fmt.Errorf("%s", k)
+		}
+	}
+	return out, nil
+}

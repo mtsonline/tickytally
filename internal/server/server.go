@@ -1,0 +1,617 @@
+// Package server is the HTTP API (/api/v1) and serves the frontend.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mtsonline/tickytally/internal/apperr"
+	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/lists"
+	"github.com/mtsonline/tickytally/internal/plugin"
+)
+
+const (
+	cookieName = "tt_session"
+	csrfHeader = "X-Requested-With"
+	csrfValue  = "tickytally"
+	maxBody    = 1 << 20
+)
+
+type Server struct {
+	Auth       *auth.Service
+	Lists      *lists.Service
+	Web        fs.FS
+	OpenAPI    []byte
+	Version    string
+	TrustProxy bool
+	Wake       func() // mail sender
+	limiter    *limiter
+}
+
+type ctxKey struct{}
+
+func principal(r *http.Request) *auth.Principal {
+	p, _ := r.Context().Value(ctxKey{}).(*auth.Principal)
+	return p
+}
+
+// Handler builds the routes.
+func (s *Server) Handler() http.Handler {
+	s.limiter = newLimiter(30, time.Minute)
+	m := http.NewServeMux()
+	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) error) {
+		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if err := fn(w, r); err != nil {
+				writeErr(w, r, err)
+			}
+		})
+	}
+	h("GET /api/v1/site", s.site)
+	h("GET /api/v1/me", s.me)
+	h("PUT /api/v1/me", s.updateMe)
+	h("POST /api/v1/auth/link", s.limited(s.requestLink))
+	h("POST /api/v1/auth/link/consume", s.limited(s.consumeLink))
+	h("POST /api/v1/auth/logout", s.logout)
+	h("POST /api/v1/auth/passkey/begin", s.limited(s.passkeyLoginBegin))
+	h("POST /api/v1/auth/passkey/finish", s.limited(s.passkeyLoginFinish))
+	h("GET /api/v1/me/passkeys", s.user(s.passkeys))
+	h("POST /api/v1/me/passkeys/begin", s.user(s.passkeyRegisterBegin))
+	h("POST /api/v1/me/passkeys/finish", s.user(s.passkeyRegisterFinish))
+	h("DELETE /api/v1/me/passkeys/{id}", s.user(s.deletePasskey))
+	h("GET /api/v1/me/apikeys", s.user(s.apiKeys))
+	h("POST /api/v1/me/apikeys", s.user(s.newAPIKey))
+	h("DELETE /api/v1/me/apikeys/{id}", s.user(s.deleteAPIKey))
+	h("GET /api/v1/lists", s.user(s.listOverview))
+	h("POST /api/v1/lists", s.user(s.createList))
+	h("GET /api/v1/lists/{id}", s.getList)
+	h("PUT /api/v1/lists/{id}", s.user(s.updateList))
+	h("DELETE /api/v1/lists/{id}", s.user(s.deleteList))
+	h("GET /api/v1/lists/{id}/entries", s.entries)
+	h("POST /api/v1/lists/{id}/entries", s.user(s.addEntry))
+	h("PUT /api/v1/lists/{id}/entries/{eid}", s.user(s.updateEntry))
+	h("DELETE /api/v1/lists/{id}/entries/{eid}", s.user(s.deleteEntry))
+	h("GET /api/v1/lists/{id}/export.csv", s.user(s.exportCSV))
+	h("GET /api/v1/users", s.user(s.users))
+	h("POST /api/v1/users", s.user(s.saveUser))
+	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
+	h("GET /api/v1/groups", s.user(s.groups))
+	h("POST /api/v1/groups", s.user(s.saveGroup))
+	h("PUT /api/v1/groups/{gid}", s.user(s.saveGroup))
+	h("DELETE /api/v1/groups/{gid}", s.user(s.deleteGroup))
+	m.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(s.OpenAPI)
+	})
+	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, r, apperr.NotFound("err.not_found")) })
+	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") })
+	m.Handle("/", s.static())
+	return s.wrap(m)
+}
+
+// wrap sets security headers, limits the body, authenticates and checks CSRF.
+func (s *Server) wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "no-referrer")
+		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		hd.Set("Cross-Origin-Opener-Policy", "same-origin")
+		hd.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if s.Auth.BaseURL.Scheme == "https" {
+			hd.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		safe := r.Method == http.MethodGet || r.Method == http.MethodHead
+		var p *auth.Principal
+		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			var err error
+			if p, err = s.Auth.FromAPIKey(r.Context(), bearer); err != nil {
+				writeErr(w, r, apperr.Unauthorized("err.api_key"))
+				return
+			}
+		} else {
+			// Cookie or no login: writes need the CSRF header (a cross-site
+			// form cannot set it) and, when sent, a matching Origin.
+			if !safe && strings.HasPrefix(r.URL.Path, "/api/") {
+				if r.Header.Get(csrfHeader) != csrfValue || !s.sameOrigin(r) {
+					writeErr(w, r, apperr.Forbidden("err.csrf"))
+					return
+				}
+			}
+			if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
+				p, _ = s.Auth.FromSession(r.Context(), c.Value)
+			}
+		}
+		if p != nil {
+			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, p))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Scheme == s.Auth.BaseURL.Scheme && u.Host == s.Auth.BaseURL.Host
+}
+
+func (s *Server) static() http.Handler {
+	files := http.FileServerFS(s.Web)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// Always ask the server (ETag makes it cheap): updates arrive at once.
+		w.Header().Set("Cache-Control", "no-cache")
+		if r.URL.Path == "/sw.js" {
+			w.Header().Set("Cache-Control", "no-cache, no-store")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// user requires a login.
+func (s *Server) user(fn func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		p := principal(r)
+		if p == nil {
+			return apperr.Unauthorized("err.login_needed")
+		}
+		return fn(w, r, p)
+	}
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.TrustProxy {
+		if f := r.Header.Get("X-Forwarded-For"); f != "" {
+			parts := strings.Split(f, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// limited applies the per-address limit for login requests.
+func (s *Server) limited(fn func(w http.ResponseWriter, r *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if !s.limiter.allow(s.clientIP(r)) {
+			w.Header().Set("Retry-After", "60")
+			return apperr.RateLimited("err.rate_limited")
+		}
+		return fn(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	return json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, r *http.Request, err error) {
+	e := apperr.As(err)
+	if e.Code == "internal" {
+		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	}
+	_ = writeJSON(w, e.Status, map[string]any{"error": map[string]string{"code": e.Code, "message": e.Message}})
+}
+
+func readJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return apperr.BadRequest("err.too_large")
+		}
+		return apperr.BadRequest("err.json")
+	}
+	return nil
+}
+
+func pathID(r *http.Request, name string) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, apperr.NotFound("err.not_found")
+	}
+	return id, nil
+}
+
+// limiter is a fixed-window counter per key (in memory, per instance).
+type limiter struct {
+	mu     sync.Mutex
+	n      int
+	window time.Duration
+	start  time.Time
+	counts map[string]int
+}
+
+func newLimiter(n int, window time.Duration) *limiter {
+	return &limiter{n: n, window: window, start: time.Now(), counts: map[string]int{}}
+}
+
+func (l *limiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.start) > l.window {
+		l.start, l.counts = time.Now(), map[string]int{}
+	}
+	l.counts[key]++
+	return l.counts[key] <= l.n
+}
+
+// --- handlers ---
+
+func (s *Server) site(w http.ResponseWriter, r *http.Request) error {
+	types := []plugin.ListTypeDef{}
+	for _, p := range plugin.All() {
+		types = append(types, p.Manifest.ListTypes...)
+	}
+	return writeJSON(w, 200, map[string]any{
+		"version": s.Version, "registration": s.Auth.Registration,
+		"list_types": types, "permissions": plugin.Permissions(),
+	})
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
+	p := principal(r)
+	if p == nil {
+		return writeJSON(w, 200, map[string]any{"user": nil})
+	}
+	return writeJSON(w, 200, map[string]any{"user": p, "perms": p.Perms(), "admin": p.Admin()})
+}
+
+func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) error {
+	p := principal(r)
+	if p == nil {
+		return apperr.Unauthorized("err.login_needed")
+	}
+	var in struct{ Name, Lang string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Auth.UpdateProfile(r.Context(), p, in.Name, in.Lang); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) requestLink(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Email, Next, Lang string
+		List              string `json:"list"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	guestOK := false
+	if in.List != "" {
+		if l, err := s.Lists.Get(r.Context(), nil, in.List); err == nil && l.AllowGuests && !l.Closed {
+			guestOK = true
+		}
+	}
+	if err := s.Auth.RequestLink(r.Context(), in.Email, in.Next, in.Lang, guestOK); err != nil {
+		return err
+	}
+	s.Wake()
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) setSession(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: s.Auth.BaseURL.Scheme == "https", MaxAge: int(auth.SessionTTL.Seconds()),
+	})
+}
+
+func (s *Server) consumeLink(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ Token string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	token, next, err := s.Auth.ConsumeLink(r.Context(), in.Token)
+	if err != nil {
+		return err
+	}
+	s.setSession(w, token)
+	return writeJSON(w, 200, map[string]string{"next": next})
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
+	if c, err := r.Cookie(cookieName); err == nil {
+		_ = s.Auth.Logout(r.Context(), c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) error {
+	opts, ch, err := s.Auth.PasskeyLoginBegin(r.Context())
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]any{"options": opts, "challenge": ch})
+}
+
+func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) error {
+	token, err := s.Auth.PasskeyLoginFinish(r.Context(), r.Header.Get("X-Challenge"), r)
+	if err != nil {
+		return err
+	}
+	s.setSession(w, token)
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) passkeys(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Auth.Passkeys(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) passkeyRegisterBegin(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	opts, ch, err := s.Auth.PasskeyRegisterBegin(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]any{"options": opts, "challenge": ch})
+}
+
+func (s *Server) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	name, _ := url.QueryUnescape(r.Header.Get("X-Passkey-Name"))
+	if err := s.Auth.PasskeyRegisterFinish(r.Context(), p, r.Header.Get("X-Challenge"), name, r); err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]bool{"ok": true})
+}
+
+func (s *Server) deletePasskey(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Auth.DeletePasskey(r.Context(), p, r.PathValue("id")); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Auth.APIKeys(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) newAPIKey(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct{ Name string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, token, err := s.Auth.NewAPIKey(r.Context(), p, in.Name)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]any{"id": id, "token": token})
+}
+
+func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := s.Auth.DeleteAPIKey(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) listOverview(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Lists.Overview(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) createList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in lists.Input
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, err := s.Lists.Create(r.Context(), p, in)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]string{"id": id})
+}
+
+func (s *Server) getList(w http.ResponseWriter, r *http.Request) error {
+	l, err := s.Lists.Get(r.Context(), principal(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) updateList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in lists.Input
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Update(r.Context(), p, r.PathValue("id"), in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Lists.Delete(r.Context(), p, r.PathValue("id")); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) entries(w http.ResponseWriter, r *http.Request) error {
+	l, es, err := s.Lists.Entries(r.Context(), principal(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]any{"list": l, "entries": es, "missing": s.Lists.Missing(l, es)})
+}
+
+func (s *Server) addEntry(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Values map[string]any `json:"values"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, err := s.Lists.AddEntry(r.Context(), p, r.PathValue("id"), in.Values)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]int64{"id": id})
+}
+
+func (s *Server) updateEntry(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	eid, err := pathID(r, "eid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Values map[string]any `json:"values"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.UpdateEntry(r.Context(), p, r.PathValue("id"), eid, in.Values); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	eid, err := pathID(r, "eid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteEntry(r.Context(), p, r.PathValue("id"), eid); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	q := r.URL.Query()
+	var cols []string
+	if c := q.Get("columns"); c != "" {
+		cols = strings.Split(c, ",")
+	}
+	sep := ','
+	if q.Get("sep") == "semicolon" {
+		sep = ';'
+	}
+	lang := "de"
+	if q.Get("lang") == "en" {
+		lang = "en"
+	}
+	var buf strings.Builder
+	if _, err := s.Lists.ExportCSV(r.Context(), p, r.PathValue("id"), cols, q.Get("meta") == "1", sep, lang, &buf); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="tickytally-`+r.PathValue("id")+`.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, err := io.WriteString(w, buf.String())
+	return err
+}
+
+func (s *Server) users(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Auth.Users(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) saveUser(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var id int64
+	if r.PathValue("uid") != "" {
+		var err error
+		if id, err = pathID(r, "uid"); err != nil {
+			return err
+		}
+	}
+	var in auth.UserInput
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, err := s.Auth.SaveUser(r.Context(), p, id, in)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) groups(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Auth.Groups(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var id int64
+	if r.PathValue("gid") != "" {
+		var err error
+		if id, err = pathID(r, "gid"); err != nil {
+			return err
+		}
+	}
+	var in struct {
+		Name  string   `json:"name"`
+		Perms []string `json:"perms"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, err := s.Auth.SaveGroup(r.Context(), p, id, in.Name, in.Perms)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "gid")
+	if err != nil {
+		return err
+	}
+	if err := s.Auth.DeleteGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}

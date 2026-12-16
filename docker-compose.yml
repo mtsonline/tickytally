@@ -1,0 +1,40 @@
+# Betrieb: docker compose up -d   (Einstellungen in .env, Vorlage .env.example)
+# HTTPS kommt von einem vorgeschalteten Reverse Proxy (z. B. Caddy, nginx), der auf 127.0.0.1:8080 weiterleitet.
+services:
+  db:
+    image: postgres:19
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tickytally
+      POSTGRES_DB: tickytally
+      POSTGRES_PASSWORD: ${TT_DB_PASSWORD:?TT_DB_PASSWORD fehlt in .env}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tickytally -d tickytally"]
+      interval: 10s
+      retries: 10
+
+  app:
+    image: ghcr.io/mtsonline/tickytally:${TT_IMAGE_TAG:-latest}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TT_DATABASE_URL: postgres://tickytally:${TT_DB_PASSWORD}@db:5432/tickytally?sslmode=disable
+      TT_BASE_URL: ${TT_BASE_URL:?TT_BASE_URL fehlt in .env}
+      TT_SMTP_URL: ${TT_SMTP_URL:?TT_SMTP_URL fehlt in .env}
+      TT_MAIL_FROM: ${TT_MAIL_FROM:?TT_MAIL_FROM fehlt in .env}
+      TT_REGISTRATION: ${TT_REGISTRATION:-closed}
+      TT_TRUST_PROXY: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  db:

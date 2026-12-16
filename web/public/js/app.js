@@ -1,0 +1,573 @@
+// Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js';
+import { get, post, put, del, ApiError } from './api.js';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js';
+import * as passkey from './passkey.js';
+
+export const APP_VERSION = '1';
+
+const state = { me: null, perms: [], admin: false, site: null };
+const main = () => document.getElementById('main');
+
+// ------------------------------------------------------------ start
+
+async function start() {
+  const pref = (navigator.language || 'de').startsWith('de') ? 'de' : 'en';
+  await loadLang(localStorage.getItem('tt-lang') || pref);
+  state.site = await get('/site');
+  await refreshMe();
+  window.addEventListener('hashchange', route);
+  registerSW();
+  route();
+}
+
+async function refreshMe() {
+  const r = await get('/me');
+  state.me = r.user;
+  state.perms = r.perms || [];
+  state.admin = !!r.admin;
+  if (state.me && state.me.lang !== lang) {
+    localStorage.setItem('tt-lang', state.me.lang);
+    await loadLang(state.me.lang);
+  }
+  renderChrome();
+}
+
+function renderChrome() {
+  document.querySelector('.skip-link').textContent = t('skip');
+  const nav = document.getElementById('nav');
+  const links = [['#/', t('nav.lists')]];
+  if (state.me && state.me.kind !== 'guest') {
+    for (const lt of state.site.list_types) if (state.perms.includes(lt.create_perm)) links.push([`#/new/${lt.id}`, t('nav.new', { type: tx(lt.label) })]);
+    links.push(['#/profile', t('nav.profile')]);
+    if (state.admin) links.push(['#/admin', t('nav.admin')]);
+  }
+  const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
+  if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
+  nav.setAttribute('aria-label', t('nav.label'));
+  nav.replaceChildren(ul);
+  markCurrent();
+}
+
+function markCurrent() {
+  const cur = location.hash || '#/';
+  for (const a of document.querySelectorAll('#nav a')) {
+    if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
+
+async function logout() {
+  await post('/auth/logout');
+  await refreshMe();
+  announce(t('logged_out'));
+  if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
+}
+
+// ------------------------------------------------------------ router
+
+const routes = [
+  [/^#?\/?$/, home],
+  [/^#\/login\/([\w-]+)$/, loginLink],
+  [/^#\/new\/([a-z0-9_]+)$/, (type) => editList(null, type)],
+  [/^#\/l\/([\w-]+)$/, showList],
+  [/^#\/l\/([\w-]+)\/edit$/, (id) => editList(id)],
+  [/^#\/profile$/, profile],
+  [/^#\/admin$/, adminView],
+];
+
+async function route() {
+  markCurrent();
+  const hash = location.hash || '#/';
+  for (const [re, fn] of routes) {
+    const m = hash.match(re);
+    if (m) {
+      try { await fn(...m.slice(1)); } catch (e) { showError(e); }
+      return;
+    }
+  }
+  page(t('notfound.title'), h('p', {}, t('notfound.text')));
+}
+
+/** Replaces the main area, sets the title and moves the focus to the heading. */
+function page(title, ...content) {
+  document.title = `${title} – Tickytally`;
+  const h1 = h('h1', { tabindex: '-1' }, title);
+  main().replaceChildren(h1, ...content);
+  h1.focus();
+}
+
+function showError(e) {
+  if (e instanceof ApiError && e.status === 401) return loginView();
+  const msg = e instanceof ApiError ? errText(e) : t('err.internal');
+  if (!(e instanceof ApiError)) console.error(e);
+  page(t('error.title'), h('p', { role: 'alert' }, msg));
+}
+
+/** Error box in a form (role=alert is read at once). */
+function formError(box, e, columns) {
+  box.textContent = e ? (e instanceof ApiError ? errText(e, columns) : t('err.internal')) : '';
+  box.hidden = !e;
+  if (e && !(e instanceof ApiError)) console.error(e);
+}
+
+const errBox = () => h('p', { class: 'form-error', role: 'alert', hidden: true });
+
+// ------------------------------------------------------------ login
+
+function loginForm({ list, next } = {}) {
+  const email = h('input', { type: 'email', autocomplete: 'email', name: 'email' });
+  const err = errBox();
+  const done = h('p', { role: 'status', class: 'success' });
+  const form = h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    setFieldError(email, email.value.trim() && email.checkValidity() ? '' : t('err.email'));
+    if (!email.value.trim() || !email.checkValidity()) return email.focus();
+    try {
+      await post('/auth/link', { email: email.value.trim(), next: next || location.hash.slice(1) || '/', lang, list: list || '' });
+      formError(err, null);
+      done.textContent = t('login.sent');
+    } catch (e) { formError(err, e); }
+  } },
+  h('h2', {}, t('login.mail_heading')),
+  field(t('login.email'), email, { required: true, help: t('login.email_help') }),
+  err, h('button', { class: 'btn primary', type: 'submit' }, t('login.send')), done);
+  const parts = [form];
+  if (passkey.supported() && !list) {
+    const perr = errBox();
+    parts.push(h('div', { class: 'card' }, h('h2', {}, t('login.passkey_heading')), h('p', {}, t('login.passkey_text')), perr,
+      h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try { await passkey.login(); await refreshMe(); announce(t('logged_in')); route(); } catch (e) { formError(perr, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
+      } }, t('login.passkey'))));
+  }
+  return parts;
+}
+
+function loginView() {
+  page(t('login.title'), h('p', {}, t('login.intro')), ...loginForm());
+}
+
+async function loginLink(token) {
+  const err = errBox();
+  page(t('login.title'), h('p', {}, t('login.confirm_text')), err,
+    h('button', { class: 'btn primary', onclick: async () => {
+      try {
+        const r = await post('/auth/link/consume', { token });
+        await refreshMe();
+        announce(t('logged_in'));
+        location.hash = '#' + (r.next || '/');
+      } catch (e) { formError(err, e); }
+    } }, t('login.confirm')));
+}
+
+// ------------------------------------------------------------ home
+
+async function home() {
+  if (!state.me) return loginView();
+  const lists = await get('/lists');
+  const filter = h('input', { type: 'search', autocomplete: 'off' });
+  const mine = lists.filter(l => l.mine), other = lists.filter(l => !l.mine);
+  const section = (title, items, empty) => {
+    const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase() } },
+      h('a', { href: `#/l/${l.id}` }, l.title),
+      h('p', { class: 'muted' }, [
+        l.closed ? t('list.closed') : t('list.open'), ' · ', t('list.entries_n', { n: l.entry_count }),
+        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })]]))));
+    return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
+      items.length ? ul : h('p', { class: 'muted' }, empty));
+  };
+  const status = h('p', { role: 'status', class: 'sr-only' });
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    let n = 0;
+    for (const li of main().querySelectorAll('.cards li')) { const show = li.dataset.title.includes(q); li.hidden = !show; n += show; }
+    status.textContent = t('filter.count', { n });
+  });
+  page(t('home.title'), field(t('filter.label'), filter), status,
+    state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
+    section(t('home.other'), other, t('home.other_empty')));
+}
+
+// ------------------------------------------------------------ list view
+
+function valueText(c, v) {
+  if (v === undefined || v === null || v === '') return '';
+  if (c.type === 'checkbox') return v ? t('yes') : t('no');
+  if (c.type === 'number') return Number(v).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
+  if (c.type === 'date') return new Date(v + 'T00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium' });
+  return String(v);
+}
+
+function inputFor(c, value) {
+  let el;
+  switch (c.type) {
+    case 'checkbox': el = h('input', { type: 'checkbox', checked: !!value }); break;
+    case 'select': el = h('select', {}, h('option', { value: '' }, t('select.choose')), c.options.map(o => h('option', { value: o, selected: o === value }, o))); break;
+    case 'number': el = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: value ?? '' }); break;
+    case 'date': el = h('input', { type: 'date', value: value ?? '' }); break;
+    case 'email': el = h('input', { type: 'email', autocomplete: 'email', value: value ?? '' }); break;
+    default: el = h('input', { type: 'text', maxlength: '1000', value: value ?? '' });
+  }
+  el.dataset.col = c.id;
+  return el;
+}
+
+function readValues(inputs, columns) {
+  const v = {};
+  for (const el of inputs) {
+    const c = columns.find(x => x.id === el.dataset.col);
+    if (c.type === 'checkbox') v[c.id] = el.checked;
+    else if (c.type === 'number') { if (el.value !== '') v[c.id] = Number(el.value); }
+    else if (el.value.trim() !== '') v[c.id] = el.value.trim();
+  }
+  return v;
+}
+
+function entryForm(list, entry, onDone) {
+  const inputs = list.columns.map(c => inputFor(c, entry ? entry.values[c.id] : undefined));
+  const err = errBox();
+  return h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    inputs.forEach(i => setFieldError(i, ''));
+    try {
+      const values = readValues(inputs, list.columns);
+      if (entry) await put(`/lists/${list.id}/entries/${entry.id}`, { values });
+      else await post(`/lists/${list.id}/entries`, { values });
+      announce(entry ? t('entry.saved') : t('entry.added'));
+      onDone();
+    } catch (e) {
+      formError(err, e, list.columns);
+      const col = String(e.message || '').split(':')[1];
+      const bad = inputs.find(i => i.dataset.col === col);
+      if (bad) { setFieldError(bad, errText(e, list.columns)); bad.focus(); } else err.focus?.();
+    }
+  } },
+  h('h2', {}, entry ? t('entry.edit') : t('entry.add')),
+  list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required })),
+  err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
+    entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
+}
+
+async function showList(id, editEntry) {
+  const { list, entries, missing } = await get(`/lists/${id}/entries`);
+  const info = h('p', { class: 'muted' }, [
+    list.closed ? t('list.closed') : t('list.open'), ' · ', t('list.by', { owner: list.owner }),
+    ' · ', t('list.entries_n', { n: list.entry_count }),
+    list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
+  const parts = [info];
+  if (list.description) parts.push(h('p', { class: 'description' }, list.description));
+  if (list.can_manage) {
+    parts.push(h('div', { class: 'actions' },
+      h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')),
+      h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')),
+      h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete'))));
+  }
+  const reload = () => showList(id);
+  const max = list.settings.per_user_max || 0;
+  if (!state.me) {
+    parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
+  } else if (editEntry) {
+    parts.push(entryForm(list, editEntry, reload));
+  } else if (list.can_enter && (!max || list.my_entries < max) && !(list.settings.capacity && list.entry_count >= list.settings.capacity)) {
+    parts.push(entryForm(list, null, reload));
+  } else if (list.can_enter) {
+    parts.push(h('p', { class: 'notice' }, list.my_entries >= max && max ? t('entry.max_reached', { n: max }) : t('err.full')));
+  }
+  parts.push(entriesTable(list, entries, reload));
+  if (missing && missing.length) {
+    parts.push(h('section', {}, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
+  }
+  page(list.title, ...parts);
+  // editing an entry: the focus goes to its first field, not to the heading
+  if (editEntry) main().querySelector('form input, form select')?.focus();
+}
+
+function entriesTable(list, entries, reload) {
+  const showWho = list.can_manage || list.entries_public;
+  const heading = h('h2', {}, list.can_manage || list.entries_public ? t('entries.all') : t('entries.mine'));
+  if (!entries.length) return h('section', {}, heading, h('p', { class: 'muted' }, t('entries.none')));
+  const capId = uid('cap');
+  const table = h('table', { 'aria-labelledby': capId },
+    h('thead', {}, h('tr', {}, showWho ? h('th', { scope: 'col' }, t('entries.who')) : null, list.columns.map(c => h('th', { scope: 'col' }, c.label)), h('th', { scope: 'col' }, t('entries.actions')))),
+    h('tbody', {}, entries.map((e, i) => h('tr', {},
+      showWho ? h('th', { scope: 'row' }, e.name || t('entries.no_name'), list.can_manage && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
+      list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
+      h('td', {}, (e.mine && list.can_enter) || list.can_manage ? h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n: i + 1 }), onclick: () => showList(list.id, e) }, t('edit')),
+        h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n: i + 1 }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : '')))));
+  heading.id = capId;
+  return h('section', {}, heading, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, table));
+}
+
+function confirmDialog(title, text, okLabel, action) {
+  const err = errBox();
+  const dlg = dialog(title, [h('p', {}, text), err], [
+    h('button', { class: 'btn danger', onclick: async () => { try { await action(); dlg.close(); } catch (e) { formError(err, e); } } }, okLabel),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+}
+
+function deleteEntry(list, e, reload) {
+  confirmDialog(t('entry.delete_title'), t('entry.delete_text'), t('delete'), async () => {
+    await del(`/lists/${list.id}/entries/${e.id}`);
+    announce(t('entry.deleted'));
+    reload();
+  });
+}
+
+function deleteList(list) {
+  confirmDialog(t('list.delete_title'), t('list.delete_text', { title: list.title }), t('delete'), async () => {
+    await del(`/lists/${list.id}`);
+    announce(t('list.deleted'));
+    location.hash = '#/';
+  });
+}
+
+function exportDialog(list) {
+  const boxes = list.columns.map(c => h('input', { type: 'checkbox', checked: true, value: c.id }));
+  const meta = h('input', { type: 'checkbox', checked: true });
+  const sep = h('select', {}, h('option', { value: 'semicolon' }, t('export.semicolon')), h('option', { value: 'comma' }, t('export.comma')));
+  const err = errBox();
+  const fs = h('fieldset', {}, h('legend', {}, t('export.columns')), list.columns.map((c, i) => field(c.label, boxes[i])));
+  const dlg = dialog(t('export.title'), [fs, field(t('export.meta'), meta), field(t('export.sep'), sep), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      const cols = boxes.filter(b => b.checked).map(b => b.value);
+      if (!cols.length) return formError(err, new ApiError(400, 'bad_request', 'err.columns'));
+      const q = new URLSearchParams({ columns: cols.join(','), meta: meta.checked ? '1' : '0', sep: sep.value, lang });
+      try {
+        const res = await fetch(`/api/v1/lists/${list.id}/export.csv?${q}`, { credentials: 'same-origin' });
+        if (!res.ok) throw new ApiError(res.status, 'error', (await res.json()).error.message);
+        const url = URL.createObjectURL(await res.blob());
+        const a = h('a', { href: url, download: `${list.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'liste'}.csv` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        dlg.close();
+        announce(t('export.done'));
+      } catch (e) { formError(err, e); }
+    } }, t('export.download')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+}
+
+// ------------------------------------------------------------ list editor
+
+async function editList(id, type) {
+  if (!state.me) return loginView();
+  let list = null;
+  if (id) list = await get(`/lists/${id}`);
+  const lt = state.site.list_types.find(x => x.id === (list ? list.type : type));
+  if (!lt) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
+  const groups = await get('/groups');
+  const title = h('input', { type: 'text', maxlength: '200', value: list?.title || '' });
+  const desc = h('textarea', { rows: '4', maxlength: '5000' }, list?.description || '');
+  const err = errBox();
+
+  // columns
+  let cols = list ? structuredClone(list.columns) : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
+  const colBox = h('div', { class: 'columns' });
+  const types = ['text', 'number', 'email', 'date', 'checkbox', 'select'];
+  const drawCols = (focusIdx) => {
+    colBox.replaceChildren(...cols.map((c, i) => {
+      const lab = h('input', { type: 'text', maxlength: '100', value: c.label, oninput: () => { c.label = lab.value; } });
+      const typ = h('select', { onchange: () => { c.type = typ.value; drawCols(i); } }, types.map(x => h('option', { value: x, selected: x === c.type }, t('col.type.' + x))));
+      const req = h('input', { type: 'checkbox', checked: c.required, onchange: () => { c.required = req.checked; } });
+      const opts = c.type === 'select' ? h('textarea', { rows: '3', oninput: () => { c.options = opts.value.split('\n').map(s => s.trim()).filter(Boolean); } }, (c.options || []).join('\n')) : null;
+      const n = i + 1;
+      return h('fieldset', { class: 'card column' }, h('legend', {}, t('col.legend', { n })),
+        field(t('col.label'), lab, { required: true }), field(t('col.type'), typ), field(t('col.required'), req),
+        opts ? field(t('col.options'), opts, { help: t('col.options_help'), required: true }) : null,
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn small', disabled: i === 0, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; drawCols(i - 1); announce(t('col.moved', { n: i })); } }, t('col.up'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
+          h('button', { type: 'button', class: 'btn small', disabled: i === cols.length - 1, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; drawCols(i + 1); announce(t('col.moved', { n: i + 2 })); } }, t('col.down'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
+          h('button', { type: 'button', class: 'btn small danger', disabled: cols.length === 1, onclick: () => { cols.splice(i, 1); drawCols(Math.min(i, cols.length - 1)); announce(t('col.removed')); } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`))));
+    }));
+    if (focusIdx !== undefined) colBox.querySelectorAll('fieldset')[focusIdx]?.querySelector('input')?.focus();
+  };
+  drawCols();
+  const addCol = h('button', { type: 'button', class: 'btn', onclick: () => { cols.push({ id: '', label: '', type: 'text', required: false }); drawCols(cols.length - 1); } }, t('col.add'));
+
+  // type settings from the manifest
+  const settingInputs = (lt.settings || []).map(s => {
+    const v = list ? list.settings[s.key] : s.default;
+    const el = s.type === 'boolean' ? h('input', { type: 'checkbox', checked: !!v }) : h('input', { type: 'number', min: String(s.min), max: String(s.max), step: '1', inputmode: 'numeric', value: String(v) });
+    el.dataset.key = s.key; el.dataset.type = s.type;
+    return field(tx(s.label), el, { help: s.help ? tx(s.help) : undefined });
+  });
+
+  // visibility
+  const visName = uid('vis');
+  const vis = ['public', 'authenticated', 'groups'].map(v => h('input', { type: 'radio', name: visName, value: v, checked: (list?.visibility || 'authenticated') === v }));
+  const groupFilter = h('input', { type: 'search', autocomplete: 'off' });
+  const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: list?.group_ids?.includes(g.id) }));
+  const groupFs = h('fieldset', { class: 'card' }, h('legend', {}, t('vis.groups_choose')),
+    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(g.name, groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
+  groupFilter.addEventListener('input', () => {
+    const q = groupFilter.value.trim().toLowerCase();
+    groups.forEach((g, i) => { groupBoxes[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
+  });
+  const guests = h('input', { type: 'checkbox', checked: !!list?.allow_guests });
+  const pub = h('input', { type: 'checkbox', checked: !!list?.entries_public });
+  const closed = h('input', { type: 'checkbox', checked: !!list?.closed });
+  const syncVis = () => { const v = vis.find(r => r.checked).value; groupFs.hidden = v !== 'groups'; guests.disabled = v !== 'public'; if (v !== 'public') guests.checked = false; };
+  vis.forEach(r => r.addEventListener('change', syncVis));
+  syncVis();
+
+  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    setFieldError(title, title.value.trim() ? '' : t('err.title'));
+    if (!title.value.trim()) return title.focus();
+    const settings = {};
+    for (const el of form.querySelectorAll('[data-key]')) settings[el.dataset.key] = el.dataset.type === 'boolean' ? el.checked : Number(el.value);
+    const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined })),
+      settings, visibility: vis.find(r => r.checked).value, group_ids: groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
+      allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked };
+    try {
+      if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
+      else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
+    } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
+  } },
+  h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
+  h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol),
+  settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
+  h('section', {}, h('h2', {}, t('edit.access')),
+    h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
+    groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
+    field(t('edit.closed'), closed)),
+  err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
+    h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
+  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
+}
+
+// ------------------------------------------------------------ profile
+
+async function profile() {
+  if (!state.me) return loginView();
+  const name = h('input', { type: 'text', autocomplete: 'name', maxlength: '200', value: state.me.name });
+  const lng = h('select', {}, h('option', { value: 'de', selected: state.me.lang === 'de' }, 'Deutsch'), h('option', { value: 'en', selected: state.me.lang === 'en' }, 'English'));
+  const err = errBox();
+  const form = h('form', { class: 'card', onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await put('/me', { name: name.value, lang: lng.value }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
+  } }, h('h2', {}, t('profile.data')), h('p', {}, t('profile.email', { email: state.me.email })),
+  field(t('profile.name'), name), field(t('profile.lang'), lng), err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+
+  const keys = await get('/me/passkeys');
+  const pkErr = errBox();
+  const pkName = h('input', { type: 'text', maxlength: '100', value: '' });
+  const pk = h('section', { class: 'card' }, h('h2', {}, t('passkey.title')), h('p', {}, t('passkey.text')),
+    keys.length ? h('ul', {}, keys.map(k => h('li', {}, `${k.name || t('passkey.unnamed')} – ${t('passkey.created', { date: fmtDate(k.created_at) })} `,
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('passkey.delete_title'), t('passkey.delete_text'), t('delete'), async () => { await del(`/me/passkeys/${k.id}`); profile(); }) },
+        t('delete'), h('span', { class: 'sr-only' }, ` ${k.name || t('passkey.unnamed')}`))))) : h('p', { class: 'notice' }, t('passkey.none')),
+    passkey.supported() ? [field(t('passkey.name'), pkName, { help: t('passkey.name_help') }), pkErr,
+      h('button', { class: 'btn primary', onclick: async () => {
+        try { await passkey.register(pkName.value); announce(t('passkey.added')); profile(); } catch (e) { formError(pkErr, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
+      } }, t('passkey.add'))] : h('p', {}, t('passkey.unsupported')));
+
+  const apiKeys = await get('/me/apikeys');
+  const akName = h('input', { type: 'text', maxlength: '100' });
+  const akErr = errBox();
+  const ak = h('section', { class: 'card' }, h('h2', {}, t('apikey.title')), h('p', {}, t('apikey.text')),
+    apiKeys.length ? h('ul', {}, apiKeys.map(k => h('li', {}, `${k.name} – ${t('passkey.created', { date: fmtDate(k.created_at) })} `,
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('apikey.delete_title'), t('apikey.delete_text'), t('delete'), async () => { await del(`/me/apikeys/${k.id}`); profile(); }) },
+        t('delete'), h('span', { class: 'sr-only' }, ` ${k.name}`))))) : null,
+    field(t('apikey.name'), akName), akErr,
+    h('button', { class: 'btn', onclick: async () => {
+      try {
+        const r = await post('/me/apikeys', { name: akName.value });
+        const out = h('input', { type: 'text', readonly: true, value: r.token });
+        const dlg = dialog(t('apikey.created_title'), [h('p', {}, t('apikey.created_text')), field(t('apikey.token'), out)],
+          [h('button', { class: 'btn primary', onclick: () => { dlg.close(); profile(); } }, t('close'))]);
+        out.select();
+      } catch (e) { formError(akErr, e); }
+    } }, t('apikey.create')));
+  page(t('profile.title'), form, pk, ak);
+}
+
+// ------------------------------------------------------------ admin
+
+async function adminView() {
+  if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
+  const [users, groups] = await Promise.all([get('/users'), get('/groups')]);
+  const perms = state.site.permissions;
+  const permLabel = (k) => tx(perms.find(p => p.key === k)?.label) || k;
+  const permBoxes = (have) => perms.filter(p => !p.default).map(p => h('input', { type: 'checkbox', value: p.key, checked: have.includes(p.key) }));
+
+  const userDialog = (u) => {
+    const email = h('input', { type: 'email', value: u?.email || '', disabled: !!u, autocomplete: 'off' });
+    const name = h('input', { type: 'text', value: u?.name || '' });
+    const lng = h('select', {}, ['de', 'en'].map(l => h('option', { value: l, selected: (u?.lang || 'de') === l }, l === 'de' ? 'Deutsch' : 'English')));
+    const dis = h('input', { type: 'checkbox', checked: !!u?.disabled });
+    const gb = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id) }));
+    const pb = permBoxes(u?.perms || []);
+    const err = errBox();
+    const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
+      field(t('login.email'), email, { required: true }), field(t('profile.name'), name), field(t('profile.lang'), lng),
+      u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
+      groups.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), groups.map((g, i) => field(g.name, gb[i]))) : null,
+      h('fieldset', {}, h('legend', {}, t('admin.perms')), pb.map(b => field(permLabel(b.value), b))), err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
+          groups: gb.filter(b => b.checked).map(b => Number(b.value)), perms: pb.filter(b => b.checked).map(b => b.value) };
+        try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
+      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
+
+  const groupDialog = (g) => {
+    const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '' });
+    const pb = permBoxes(g?.perms || []);
+    const err = errBox();
+    const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
+      field(t('admin.group_name'), name, { required: true }),
+      h('fieldset', {}, h('legend', {}, t('admin.perms')), pb.map(b => field(permLabel(b.value), b))), err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        const body = { name: name.value, perms: pb.filter(b => b.checked).map(b => b.value) };
+        try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
+      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
+
+  const uFilter = h('input', { type: 'search', autocomplete: 'off' });
+  const uStatus = h('p', { role: 'status', class: 'sr-only' });
+  const uCap = uid('cap');
+  const uTable = h('table', { 'aria-labelledby': uCap },
+    h('thead', {}, h('tr', {}, [t('login.email'), t('profile.name'), t('admin.kind'), t('admin.groups'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, users.map(u => h('tr', { dataset: { q: (u.email + ' ' + u.name).toLowerCase() } },
+      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind)),
+      h('td', {}, u.groups.map(id => groups.find(g => g.id === id)?.name).filter(Boolean).join(', ')),
+      h('td', {}, h('button', { class: 'btn small', onclick: () => userDialog(u) }, t('edit'), h('span', { class: 'sr-only' }, ` ${u.email}`)))))));
+  uFilter.addEventListener('input', () => {
+    const q = uFilter.value.trim().toLowerCase(); let n = 0;
+    for (const tr of uTable.tBodies[0].rows) { const s = tr.dataset.q.includes(q); tr.hidden = !s; n += s; }
+    uStatus.textContent = t('filter.count', { n });
+  });
+  const gCap = uid('cap');
+  const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
+    h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.perms'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', {}, String(g.members)), h('td', {}, (g.perms || []).map(permLabel).join(', ')),
+      h('td', {}, h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
+        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
+          t('delete'), h('span', { class: 'sr-only' }, ` ${g.name}`)))))))) : h('p', { class: 'muted' }, t('vis.no_groups'));
+  page(t('admin.title'),
+    h('section', {}, h('h2', { id: uCap }, t('admin.users')), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
+      field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': uCap }, uTable)),
+    h('section', {}, h('h2', { id: gCap }, t('admin.groups')), h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('admin.group_new')),
+      groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': gCap }, gTable) : gTable));
+}
+
+// ------------------------------------------------------------ updates
+
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          const bar = document.getElementById('update');
+          bar.replaceChildren(h('p', {}, t('update.ready')), h('button', { class: 'btn primary', onclick: () => location.reload() }, t('update.reload')));
+          bar.hidden = false;
+        }
+      });
+    });
+    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+  }).catch(() => {});
+}
+
+start().catch(showError);

@@ -1,0 +1,9 @@
+{
+  "id": "core",
+  "name": { "de": "Kern", "en": "Core" },
+  "version": "0.1.0",
+  "kinds": ["core"],
+  "permissions": [
+    { "key": "core.admin", "label": { "de": "Administration: Benutzer, Gruppen, Rechte und alle Listen", "en": "Administration: users, groups, permissions and all lists" } }
+  ]
+}

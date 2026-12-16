@@ -1,0 +1,7 @@
+// Package all imports every plugin that is compiled in. Add new plugins here.
+package all
+
+import (
+	_ "github.com/mtsonline/tickytally/internal/core"
+	_ "github.com/mtsonline/tickytally/plugins/signup"
+)
