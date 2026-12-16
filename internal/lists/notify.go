@@ -139,7 +139,7 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 		if err != nil {
 			return err
 		}
-		if !l.CanManage {
+		if !l.CanReview {
 			return apperr.Forbidden("err.forbidden")
 		}
 		rows, err := tx.Query(ctx, `SELECT DISTINCT u.id, u.email, u.lang FROM entries e JOIN users u ON u.id=e.user_id

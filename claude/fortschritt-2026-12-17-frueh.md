@@ -14,11 +14,13 @@ Rollen pro Liste (PR #3, gemergt, wird umgebaut, siehe unten):
 
 Branch `v1-ansichten` (PR #4): Einträge durchsuchen, sortieren, Tabelle/Karten (Einstellung pro Liste im localStorage), Status-Filter in der Übersicht. Alles im Browser, keine API-Änderung.
 
-## Entscheidung Martin 16.12.2026 23:36 (Rollen)
-Rollen frei anlegbar mit flexiblen Rechten, global und pro Liste. Personen und Gruppen werden pro Liste einer Rolle zugeordnet. Keine Einzelrechte mehr: auch globale Rechte (Admin, Listen anlegen) laufen nur über Rollen. Plan: fester Rechte-Katalog, Vorlagen „Mitverwaltung“ und „Einsicht“, Personen per Mail-Adresse zuordnen (keine Benutzerliste für Nicht-Admins).
+Branch `v1-rollen-umbau` (PR #5): Rechte nur über Rollen, siehe `entscheidungen-2026-12-17-nacht.md`.
+- Tabellen `roles` und `role_members` ersetzen `grants` und `list_roles` (direkt in 0001, noch kein Release).
+- Admin: Abschnitt „Rollen“ (global und Listen-Vorlagen), Benutzer und Gruppen bekommen globale Rollen.
+- Liste: Seite „Rollen“ (`#/l/<id>/roles`): Rolle an Person (Mail) oder Gruppe vergeben, eigene Rollen der Liste.
+- Hinweis Umgebung: nach Neustart der Cloud-Umgebung Docker so starten: `containerd &`, dann `dockerd --containerd=/run/containerd/containerd.sock &`; Postgres-Image über `mirror.gcr.io/library/postgres:19` (Docker Hub limitiert).
 
 ## Offen / nächste Schritte (Version 1)
-- Rollen-Umbau nach obiger Entscheidung (nächster PR).
 - Wiederherstellen entfernter Spalten in der Oberfläche (API kann es).
 - DSGVO: Datenauskunft/Löschen eigener Daten, Aufbewahrungsfristen.
 - PDF-Export.

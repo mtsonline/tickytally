@@ -1172,6 +1172,355 @@
      }
     }
    }
+  },
+  "/roles": {
+   "get": {
+    "operationId": "listRoles",
+    "summary": "Global roles and list templates (admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Role"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createRole",
+    "summary": "Create a global role or list template (admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/roles/{rid}": {
+   "put": {
+    "operationId": "updateRole",
+    "summary": "Change a role (admin); the admin role keeps core.admin",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteRole",
+    "summary": "Delete a role and its assignments (admin); built-in roles stay",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/roles": {
+   "get": {
+    "operationId": "listListRoles",
+    "summary": "Roles and members of a list (core.list.roles)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RolesView"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createListRole",
+    "summary": "Create an own role of the list",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ListRoleInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/roles/{rid}": {
+   "put": {
+    "operationId": "updateListRole",
+    "summary": "Change an own role of the list",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ListRoleInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteListRole",
+    "summary": "Delete an own role of the list",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/members": {
+   "post": {
+    "operationId": "addListMember",
+    "summary": "Give a person (by e-mail, at most 20 per minute) or a group a role in the list",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemberInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/members/{mid}": {
+   "delete": {
+    "operationId": "deleteListMember",
+    "summary": "Take a role away",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "mid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -1542,14 +1891,6 @@
        "maximum": 86400
       },
       "description": "reminder mails, minutes before closes_at"
-     },
-     "roles": {
-      "type": "array",
-      "maxItems": 100,
-      "items": {
-       "$ref": "#/components/schemas/Role"
-      },
-      "description": "group roles in this list; only the owner or an admin may change them; leave out to keep them"
      }
     }
    },
@@ -1576,7 +1917,8 @@
         "format": "date-time"
        },
        "can_manage": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "core.list.edit"
        },
        "can_enter": {
         "type": "boolean"
@@ -1596,22 +1938,41 @@
        "review": {
         "$ref": "#/components/schemas/ReviewCount"
        },
-       "role": {
-        "enum": [
-         "owner",
-         "manage",
-         "read",
-         ""
-        ],
-        "description": "own role in the list (admin rights not included)"
-       },
        "can_read": {
         "type": "boolean",
-        "description": "sees all entries with e-mail, may export"
+        "description": "core.entries.read or .edit: all entries with e-mail, export"
        },
        "can_delete": {
         "type": "boolean",
-        "description": "may delete the list and change its roles"
+        "description": "core.list.delete"
+       },
+       "is_owner": {
+        "type": "boolean"
+       },
+       "my_roles": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/RoleRef"
+        }
+       },
+       "perms": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "own permissions in this list"
+       },
+       "can_edit_all": {
+        "type": "boolean",
+        "description": "core.entries.edit"
+       },
+       "can_roles": {
+        "type": "boolean",
+        "description": "core.list.roles"
+       },
+       "can_review": {
+        "type": "boolean",
+        "description": "core.review.send"
        }
       }
      }
@@ -1668,13 +2029,11 @@
       ],
       "format": "date-time"
      },
-     "role": {
-      "enum": [
-       "owner",
-       "manage",
-       "read",
-       ""
-      ]
+     "my_roles": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/RoleRef"
+      }
      }
     }
    },
@@ -1788,15 +2147,16 @@
        "type": "integer"
       }
      },
-     "perms": {
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     },
      "created_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "roles": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "global roles"
      }
     }
    },
@@ -1825,11 +2185,12 @@
        "type": "integer"
       }
      },
-     "perms": {
+     "roles": {
       "type": "array",
       "items": {
-       "type": "string"
-      }
+       "type": "integer"
+      },
+      "description": "global roles"
      }
     }
    },
@@ -1845,14 +2206,12 @@
      "members": {
       "type": "integer"
      },
-     "perms": {
-      "type": [
-       "array",
-       "null"
-      ],
+     "roles": {
+      "type": "array",
       "items": {
-       "type": "string"
-      }
+       "type": "integer"
+      },
+      "description": "global roles (admins only)"
      }
     }
    },
@@ -1866,11 +2225,12 @@
       "type": "string",
       "maxLength": 200
      },
-     "perms": {
+     "roles": {
       "type": "array",
       "items": {
-       "type": "string"
-      }
+       "type": "integer"
+      },
+      "description": "global roles"
      }
     }
    },
@@ -1945,20 +2305,189 @@
    },
    "Role": {
     "type": "object",
+    "description": "Rights exist only through roles. Built-in: admin, everyone (all full accounts), co_manage and view (list templates).",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "builtin": {
+      "enum": [
+       "admin",
+       "everyone",
+       "co_manage",
+       "view"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "empty for built-in roles"
+     },
+     "scope": {
+      "enum": [
+       "global",
+       "list"
+      ]
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "members": {
+      "type": "integer"
+     }
+    }
+   },
+   "RoleRef": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "builtin": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "RoleInput": {
+    "type": "object",
     "required": [
-     "group_id",
-     "role"
+     "perms"
     ],
     "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "scope": {
+      "enum": [
+       "global",
+       "list"
+      ],
+      "description": "only when creating; list roles here are templates for all lists"
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "ListRoleInput": {
+    "type": "object",
+    "required": [
+     "name",
+     "perms"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "list permissions; only ones the caller has in this list"
+     }
+    }
+   },
+   "ListRole": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "builtin": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "own": {
+      "type": "boolean",
+      "description": "own role of this list"
+     }
+    }
+   },
+   "Member": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "role_id": {
+      "type": "integer"
+     },
+     "user_id": {
+      "type": "integer"
+     },
      "group_id": {
       "type": "integer"
      },
-     "role": {
-      "enum": [
-       "manage",
-       "read"
-      ],
-      "description": "manage: change the list and all entries; read: see all entries with e-mail and export"
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "assignable": {
+      "type": "boolean",
+      "description": "the caller may remove it"
+     }
+    }
+   },
+   "MemberInput": {
+    "type": "object",
+    "required": [
+     "role_id"
+    ],
+    "properties": {
+     "role_id": {
+      "type": "integer"
+     },
+     "email": {
+      "type": "string",
+      "description": "an existing full account; or group_id"
+     },
+     "group_id": {
+      "type": "integer"
+     }
+    }
+   },
+   "RolesView": {
+    "type": "object",
+    "properties": {
+     "roles": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ListRole"
+      }
+     },
+     "members": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Member"
+      }
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "permissions the caller may hand out here"
      }
     }
    }

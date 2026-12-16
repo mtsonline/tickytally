@@ -71,6 +71,7 @@ const routes = [
   [/^#\/new\/([a-z0-9_]+)$/, (type) => editList(null, type)],
   [/^#\/l\/([\w-]+)$/, showList],
   [/^#\/l\/([\w-]+)\/edit$/, (id) => editList(id)],
+  [/^#\/l\/([\w-]+)\/roles$/, listRoles],
   [/^#\/review\/([\w-]+)$/, reviewView],
   [/^#\/profile$/, profile],
   [/^#\/admin$/, adminView],
@@ -169,6 +170,10 @@ function listStatus(l) {
   return l.closes_at ? t('list.open_until', { date: fmtDate(l.closes_at) }) : t('list.open');
 }
 
+/** Name of a role: built-in roles are translated. */
+const roleName = (r) => (r.builtin ? t('role.builtin.' + r.builtin) : r.name);
+const permLabel = (k) => tx(state.site.permissions.find(p => p.key === k)?.label) || k;
+
 const listState = (l) => (!l.published && l.publish_at ? 'scheduled' : l.closed || l.expired ? 'closed' : 'open');
 
 const confirmedBadge = () => h('span', { class: 'badge ok' }, t('review.all_confirmed'));
@@ -179,7 +184,7 @@ async function home() {
   if (!state.me) return loginView();
   const lists = await get('/lists');
   const filter = h('input', { type: 'search', autocomplete: 'off' });
-  const isMine = (l) => l.mine || l.role === 'manage' || l.role === 'read';
+  const isMine = (l) => l.mine || l.my_roles.length > 0;
   const mine = lists.filter(isMine), other = lists.filter(l => !isMine(l));
   const section = (title, items, empty) => {
     const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase(), state: listState(l), confirmed: l.confirmed ? '1' : '' } },
@@ -187,7 +192,7 @@ async function home() {
       h('p', { class: 'muted' }, [
         listStatus(l), ' · ', t('list.entries_n', { n: l.entry_count }),
         l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })],
-        l.role === 'manage' ? [' · ', t('role.you_manage')] : l.role === 'read' ? [' · ', t('role.you_read')] : '']),
+        l.my_roles.length ? [' · ', t('role.yours', { roles: l.my_roles.map(roleName).join(', ') })] : '']),
       l.confirmed ? confirmedBadge() : null)));
     return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
       items.length ? ul : h('p', { class: 'muted' }, empty));
@@ -278,10 +283,11 @@ async function showList(id, editEntry) {
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
   const parts = [info];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
-  if (list.can_read) {
+  if (list.can_read || list.can_manage || list.can_roles || list.can_delete) {
     parts.push(h('div', { class: 'actions' },
       list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
-      h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')),
+      list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
+      list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
       list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null));
   }
   const reload = () => showList(id);
@@ -329,7 +335,7 @@ function entriesTable(list, entries, reload) {
     return (st.dir === 'desc' ? -r : r) || a.n - b.n;
   };
   const text = (e) => [showWho ? who(e) : '', list.can_read ? e.email || '' : '', ...list.columns.map(c => valueText(c, e.values[c.id]))].join(' ').toLowerCase();
-  const actions = (e, n) => (e.mine && list.can_enter) || list.can_manage ? h('div', { class: 'row-actions' },
+  const actions = (e, n) => (e.mine && list.can_enter) || list.can_edit_all ? h('div', { class: 'row-actions' },
     h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n }), onclick: () => showList(list.id, e) }, t('edit')),
     h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : null;
   const cols = [...(showWho ? [{ id: '_who', label: t('entries.who') }] : []), ...list.columns];
@@ -452,15 +458,15 @@ async function reviewSection(list, entries) {
   if (rs.length) {
     parts.push(h('p', {}, t('review.count', { n: done, of: rs.length }), ' ', rs.length === done ? confirmedBadge() : null),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('entries.who')), h('th', { scope: 'col' }, t('review.requested')), h('th', { scope: 'col' }, t('review.state')), list.can_manage ? h('th', { scope: 'col' }, t('entries.actions')) : null)),
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('entries.who')), h('th', { scope: 'col' }, t('review.requested')), h('th', { scope: 'col' }, t('review.state')), list.can_review ? h('th', { scope: 'col' }, t('entries.actions')) : null)),
         h('tbody', {}, rs.map(r => h('tr', {},
           h('th', { scope: 'row' }, r.name, r.name !== r.email ? h('span', { class: 'muted block' }, r.email) : null),
           h('td', {}, fmtDate(r.requested_at)),
           h('td', {}, r.confirmed_at ? h('span', { class: 'badge ok' }, t('review.confirmed_at', { date: fmtDate(r.confirmed_at) })) : t('review.open')),
-          list.can_manage ? h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
+          list.can_review ? h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
             t('review.resend'), h('span', { class: 'sr-only' }, ` (${r.name})`))) : null))))));
   }
-  if (!list.can_manage) return h('section', {}, parts);
+  if (!list.can_review) return h('section', {}, parts);
   if (entries.length) parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => request(0, t('review.all_title'), t('review.all_text')) }, t('review.all'))));
   else parts.push(h('p', { class: 'muted' }, t('review.nobody')));
   return h('section', {}, parts);
@@ -511,6 +517,83 @@ async function reviewView(token, editEntry) {
   parts.push(result);
   page(t('review.page_title', { title: list.title }), ...parts);
   if (editEntry) main().querySelector('form input, form select')?.focus();
+}
+
+// ------------------------------------------------------------ roles of a list
+
+async function listRoles(id) {
+  if (!state.me) return loginView();
+  const [list, v, groups] = await Promise.all([get(`/lists/${id}`), get(`/lists/${id}/roles`), get('/groups')]);
+  const reload = () => listRoles(id);
+  const capId = uid('cap');
+  const byId = Object.fromEntries(v.roles.map(r => [r.id, r]));
+
+  // members
+  const memberTable = v.members.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
+    h('thead', {}, h('tr', {}, [t('entries.who'), t('roles.role'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, v.members.map(m => h('tr', {},
+      h('th', { scope: 'row' }, m.group_id ? t('roles.group', { name: m.name }) : m.name, m.email && m.email !== m.name ? h('span', { class: 'muted block' }, m.email) : null),
+      h('td', {}, byId[m.role_id] ? roleName(byId[m.role_id]) : ''),
+      h('td', {}, m.assignable ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('roles.remove_title'), t('roles.remove_text', { name: m.name }), t('roles.remove'), async () => {
+        await del(`/lists/${id}/members/${m.id}`); announce(t('roles.removed')); reload();
+      }) }, t('roles.remove'), h('span', { class: 'sr-only' }, ` (${m.name})`)) : ''))))))
+    : h('p', { class: 'muted' }, t('roles.no_members'));
+
+  // add a member: role + person (e-mail) or group
+  const usable = v.roles.filter(r => r.perms.every(k => v.perms.includes(k)));
+  const roleSel = h('select', {}, usable.map(r => h('option', { value: String(r.id) }, roleName(r))));
+  const whoName = uid('who');
+  const whoPerson = h('input', { type: 'radio', name: whoName, value: 'person', checked: true });
+  const whoGroup = h('input', { type: 'radio', name: whoName, value: 'group' });
+  const email = h('input', { type: 'email', autocomplete: 'off' });
+  const groupSel = h('select', {}, groups.map(g => h('option', { value: String(g.id) }, g.name)));
+  const emailField = field(t('login.email'), email, { help: t('roles.email_help') });
+  const groupField = field(t('roles.group_choose'), groupSel);
+  const sync = () => { emailField.hidden = !whoPerson.checked; groupField.hidden = whoPerson.checked; };
+  [whoPerson, whoGroup].forEach(r => r.addEventListener('change', sync));
+  if (!groups.length) whoGroup.disabled = true;
+  sync();
+  const addErr = errBox();
+  const addForm = h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    setFieldError(email, '');
+    const body = { role_id: Number(roleSel.value) };
+    if (whoPerson.checked) {
+      if (!email.value.trim()) { setFieldError(email, t('err.email')); return email.focus(); }
+      body.email = email.value.trim();
+    } else body.group_id = Number(groupSel.value);
+    try { await post(`/lists/${id}/members`, body); announce(t('roles.added')); reload(); } catch (e) { formError(addErr, e); }
+  } }, h('h2', {}, t('roles.add')), field(t('roles.role'), roleSel),
+  h('fieldset', {}, h('legend', {}, t('roles.who')), field(t('roles.person'), whoPerson), field(t('roles.a_group'), whoGroup)),
+  emailField, groupField, addErr, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('roles.add_button'))));
+
+  // own roles of this list
+  const own = v.roles.filter(r => r.own);
+  const roleDialog = (r) => {
+    const name = h('input', { type: 'text', maxlength: '100', value: r?.name || '' });
+    const boxes = v.perms.map(k => h('input', { type: 'checkbox', value: k, checked: r?.perms.includes(k) }));
+    const err = errBox();
+    const dlg = dialog(r ? t('roles.edit_title', { name: r.name }) : t('roles.new'), [field(t('roles.name'), name, { required: true }),
+      h('fieldset', {}, h('legend', {}, t('roles.perms')), v.perms.map((k, i) => field(permLabel(k), boxes[i]))), err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        const body = { name: name.value, perms: boxes.filter(b => b.checked).map(b => b.value) };
+        try { if (r) await put(`/lists/${id}/roles/${r.id}`, body); else await post(`/lists/${id}/roles`, body); dlg.close(); announce(t('saved')); reload(); } catch (e) { formError(err, e); }
+      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
+  const rolesList = h('ul', { class: 'plain' }, v.roles.map(r => h('li', {}, h('strong', {}, roleName(r)), ': ', r.perms.map(permLabel).join(', ') || t('roles.no_perms'),
+    r.own && r.perms.every(k => v.perms.includes(k)) ? h('span', { class: 'row-actions inline' },
+      h('button', { class: 'btn small', onclick: () => roleDialog(r) }, t('edit'), h('span', { class: 'sr-only' }, ` (${r.name})`)),
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('roles.delete_title'), t('roles.delete_text', { name: r.name }), t('delete'), async () => {
+        await del(`/lists/${id}/roles/${r.id}`); announce(t('roles.deleted')); reload();
+      }) }, t('delete'), h('span', { class: 'sr-only' }, ` (${r.name})`))) : null)));
+
+  page(t('roles.title', { title: list.title }),
+    h('p', {}, h('a', { href: `#/l/${id}` }, t('roles.back'))),
+    h('p', { class: 'help' }, t('roles.help')),
+    h('section', {}, h('h2', { id: capId }, t('roles.members')), memberTable),
+    usable.length ? addForm : null,
+    h('section', {}, h('h2', {}, t('roles.available')), rolesList, h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new'))),
+  );
 }
 
 // ------------------------------------------------------------ list editor
@@ -572,22 +655,6 @@ async function editList(id, type) {
   const guests = h('input', { type: 'checkbox', checked: !!list?.allow_guests });
   const pub = h('input', { type: 'checkbox', checked: !!list?.entries_public });
   const closed = h('input', { type: 'checkbox', checked: !!list?.closed });
-  // roles per group: only the owner (or an admin) changes them
-  const canRoles = !list || list.can_delete;
-  const roleOf = (gid) => list?.roles?.find(r => r.group_id === gid)?.role || '';
-  const roleSelects = groups.map(g => h('select', { dataset: { gid: String(g.id) } },
-    ['', 'manage', 'read'].map(r => h('option', { value: r, selected: roleOf(g.id) === r }, t(r ? 'role.' + r : 'role.none')))));
-  const roleFilter = h('input', { type: 'search', autocomplete: 'off' });
-  roleFilter.addEventListener('input', () => {
-    const q = roleFilter.value.trim().toLowerCase();
-    groups.forEach((g, i) => { roleSelects[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
-  });
-  const rolesSection = h('section', {}, h('h2', {}, t('edit.roles')), h('p', { class: 'help' }, t('edit.roles_help')),
-    canRoles
-      ? (groups.length ? [h('ul', { class: 'help' }, h('li', {}, t('role.manage'), ': ', t('role.manage_help')), h('li', {}, t('role.read'), ': ', t('role.read_help'))),
-        groups.length > 8 ? field(t('filter.groups'), roleFilter) : null, groups.map((g, i) => field(g.name, roleSelects[i]))] : h('p', { class: 'muted' }, t('vis.no_groups')))
-      : h('p', {}, t('edit.roles_readonly', { roles: (list.roles || []).map(r => `${groups.find(g => g.id === r.group_id)?.name ?? r.group_id} (${t('role.' + r.role)})`).join(', ') || t('edit.roles_none') })));
-
   // schedule: dates in local time, reminders as number + unit
   const publishAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.publish_at) });
   const closesAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.closes_at) });
@@ -615,8 +682,7 @@ async function editList(id, type) {
       settings, visibility: vis.find(r => r.checked).value, group_ids: groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
       allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
       publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
-      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))),
-      roles: canRoles ? roleSelects.filter(s => s.value).map(s => ({ group_id: Number(s.dataset.gid), role: s.value })) : undefined };
+      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
@@ -629,7 +695,6 @@ async function editList(id, type) {
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
     groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
     field(t('edit.closed'), closed)),
-  rolesSection,
   h('section', {}, h('h2', {}, t('edit.schedule')),
     field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
     field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
@@ -687,10 +752,37 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups] = await Promise.all([get('/users'), get('/groups')]);
+  const [users, groups, roles] = await Promise.all([get('/users'), get('/groups'), get('/roles')]);
   const perms = state.site.permissions;
-  const permLabel = (k) => tx(perms.find(p => p.key === k)?.label) || k;
-  const permBoxes = (have) => perms.filter(p => !p.default).map(p => h('input', { type: 'checkbox', value: p.key, checked: have.includes(p.key) }));
+  const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
+  const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
+  const roleFs = (boxes) => h('fieldset', {}, h('legend', {}, t('admin.roles')), assignable.map((r, i) => field(roleName(r), boxes[i])));
+  const roleById = (id) => roles.find(r => r.id === id);
+
+  const roleDialog = (r) => {
+    const name = h('input', { type: 'text', maxlength: '100', value: r?.name || '', disabled: !!r?.builtin });
+    const scopeName = uid('scope');
+    const scopes = ['global', 'list'].map(v => h('input', { type: 'radio', name: scopeName, value: v, checked: (r?.scope || 'global') === v, disabled: !!r }));
+    const box = h('div', {});
+    let boxes = [];
+    const draw = () => {
+      const sc = scopes.find(x => x.checked).value;
+      const list = perms.filter(p => (p.scope === 'list') === (sc === 'list'));
+      boxes = list.map(p => h('input', { type: 'checkbox', value: p.key, checked: r?.perms.includes(p.key), disabled: r?.builtin === 'admin' }));
+      box.replaceChildren(h('fieldset', {}, h('legend', {}, t('roles.perms')), list.map((p, i) => field(tx(p.label), boxes[i]))));
+    };
+    scopes.forEach(x => x.addEventListener('change', draw));
+    draw();
+    const err = errBox();
+    const dlg = dialog(r ? t('roles.edit_title', { name: roleName(r) }) : t('roles.new'), [
+      r?.builtin ? h('p', {}, t('roles.builtin_help', { name: roleName(r) })) : field(t('roles.name'), name, { required: true }),
+      h('fieldset', {}, h('legend', {}, t('roles.scope')), scopes.map(x => field(t('roles.scope_' + x.value), x, { help: t('roles.scope_' + x.value + '_help') }))),
+      box, err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        const body = { name: name.value, scope: scopes.find(x => x.checked).value, perms: boxes.filter(b => b.checked).map(b => b.value) };
+        try { if (r) await put(`/roles/${r.id}`, body); else await post('/roles', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
+      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
 
   const userDialog = (u) => {
     const email = h('input', { type: 'email', value: u?.email || '', disabled: !!u, autocomplete: 'off' });
@@ -698,29 +790,28 @@ async function adminView() {
     const lng = h('select', {}, ['de', 'en'].map(l => h('option', { value: l, selected: (u?.lang || 'de') === l }, l === 'de' ? 'Deutsch' : 'English')));
     const dis = h('input', { type: 'checkbox', checked: !!u?.disabled });
     const gb = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id) }));
-    const pb = permBoxes(u?.perms || []);
+    const pb = roleBoxes(u?.roles);
     const err = errBox();
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
       field(t('login.email'), email, { required: true }), field(t('profile.name'), name), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
       groups.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), groups.map((g, i) => field(g.name, gb[i]))) : null,
-      h('fieldset', {}, h('legend', {}, t('admin.perms')), pb.map(b => field(permLabel(b.value), b))), err], [
+      roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
-          groups: gb.filter(b => b.checked).map(b => Number(b.value)), perms: pb.filter(b => b.checked).map(b => b.value) };
+          groups: gb.filter(b => b.checked).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
 
   const groupDialog = (g) => {
     const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '' });
-    const pb = permBoxes(g?.perms || []);
+    const pb = roleBoxes(g?.roles);
     const err = errBox();
     const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
-      field(t('admin.group_name'), name, { required: true }),
-      h('fieldset', {}, h('legend', {}, t('admin.perms')), pb.map(b => field(permLabel(b.value), b))), err], [
+      field(t('admin.group_name'), name, { required: true }), roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
-        const body = { name: name.value, perms: pb.filter(b => b.checked).map(b => b.value) };
+        const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
@@ -741,17 +832,28 @@ async function adminView() {
   });
   const gCap = uid('cap');
   const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
-    h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.perms'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', {}, String(g.members)), h('td', {}, (g.perms || []).map(permLabel).join(', ')),
+    h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.roles'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', {}, String(g.members)), h('td', {}, (g.roles || []).map(id => roleById(id)).filter(Boolean).map(roleName).join(', ')),
       h('td', {}, h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${g.name}`)))))))) : h('p', { class: 'muted' }, t('vis.no_groups'));
+  const rCap = uid('cap');
+  const rTable = h('table', { 'aria-labelledby': rCap },
+    h('thead', {}, h('tr', {}, [t('roles.name'), t('roles.scope'), t('roles.perms'), t('admin.members'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, roles.map(r => h('tr', {}, h('th', { scope: 'row' }, roleName(r)), h('td', {}, t('roles.scope_' + r.scope)),
+      h('td', {}, r.perms.map(permLabel).join(', ') || t('roles.no_perms')), h('td', {}, r.builtin === 'everyone' ? t('roles.everyone_members') : String(r.members)),
+      h('td', {}, h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', onclick: () => roleDialog(r) }, t('edit'), h('span', { class: 'sr-only' }, ` ${roleName(r)}`)),
+        r.builtin ? null : h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('roles.delete_title'), t('roles.delete_text', { name: r.name }), t('delete'), async () => { await del(`/roles/${r.id}`); adminView(); }) },
+          t('delete'), h('span', { class: 'sr-only' }, ` ${r.name}`))))))));
   page(t('admin.title'),
     h('section', {}, h('h2', { id: uCap }, t('admin.users')), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
       field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': uCap }, uTable)),
     h('section', {}, h('h2', { id: gCap }, t('admin.groups')), h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('admin.group_new')),
-      groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': gCap }, gTable) : gTable));
+      groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': gCap }, gTable) : gTable),
+    h('section', {}, h('h2', { id: rCap }, t('admin.roles')), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)));
 }
 
 // ------------------------------------------------------------ updates

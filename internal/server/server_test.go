@@ -81,6 +81,9 @@ func newEnv(t *testing.T, registration bool) *env {
 	if e.auth, err = auth.New(pool, e.sender, base, registration); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.auth.EnsureRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
 	e.lists = &lists.Service{Pool: pool, BaseURL: base.String()}
 	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}}
 	e.srv.Config.Handler = s.Handler()
@@ -405,11 +408,11 @@ func TestVisibilityAndGroups(t *testing.T) {
 	u.must("GET", "/lists/"+created.ID, nil, nil, 200)
 	u.must("GET", "/users", nil, nil, 403)
 	u.must("POST", "/groups", map[string]any{"name": "x"}, nil, 403)
-	a.must("PUT", fmt.Sprintf("/users/%d", uid), map[string]any{"perms": []string{"nope.perm"}}, nil, 400)
+	a.must("PUT", fmt.Sprintf("/users/%d", uid), map[string]any{"roles": []int64{99999}}, nil, 400)
 	// the last admin cannot remove the own admin right
 	var me struct{ User auth.Principal }
 	a.must("GET", "/me", nil, &me, 200)
-	a.must("PUT", fmt.Sprintf("/users/%d", me.User.UserID), map[string]any{"perms": []string{}}, nil, 409)
+	a.must("PUT", fmt.Sprintf("/users/%d", me.User.UserID), map[string]any{"roles": []int64{}}, nil, 409)
 	// disabled accounts lose their session
 	a.must("PUT", fmt.Sprintf("/users/%d", uid), map[string]any{"disabled": true}, nil, 200)
 	u.must("GET", "/lists", nil, nil, 401)
@@ -726,21 +729,40 @@ func TestListRoles(t *testing.T) {
 			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": g}, nil, 200)
 		}
 	}
-	// invalid roles
-	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": lead.ID, "role": "boss"}}}), nil, 400)
-	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": lead.ID, "role": "read"}, {"group_id": lead.ID, "role": "manage"}}}), nil, 400)
-	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": 99999, "role": "read"}}}), nil, 400)
+	var roles []auth.Role
+	a.must("GET", "/roles", nil, &roles, 200)
+	ids := map[string]int64{}
+	for _, r := range roles {
+		ids[r.Builtin] = r.ID
+	}
+	if ids["admin"] == 0 || ids["everyone"] == 0 || ids["co_manage"] == 0 || ids["view"] == 0 {
+		t.Fatalf("built-in roles: %+v", roles)
+	}
+	member.must("GET", "/roles", nil, nil, 403)
 
-	roles := []map[string]any{{"group_id": lead.ID, "role": "manage"}, {"group_id": cash.ID, "role": "read"}}
 	var created struct{ ID string }
-	owner.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}, "roles": roles}), &created, 201)
+	owner.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}}), &created, 201)
 	path := "/lists/" + created.ID
 	var l lists.List
 	member.must("GET", path, nil, &l, 200)
-	if l.CanManage || l.CanRead || len(l.Roles) != 0 || len(l.GroupIDs) != 0 {
+	if l.CanManage || l.CanRead || len(l.Perms) != 0 || len(l.GroupIDs) != 0 {
 		t.Fatalf("member sees too much: %+v", l)
 	}
+	member.must("GET", path+"/roles", nil, nil, 403)
 	member.must("POST", path+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "M"}}, nil, 201)
+
+	// the owner hands out roles: to a group and to a person by e-mail
+	var view lists.RolesView
+	owner.must("GET", path+"/roles", nil, &view, 200)
+	if len(view.Perms) != 6 || len(view.Roles) != 2 {
+		t.Fatalf("owner roles view: %+v", view)
+	}
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["co_manage"], "group_id": lead.ID}, nil, 201)
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["co_manage"], "group_id": lead.ID}, nil, 409)
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": "Reader@Example.com"}, nil, 201)
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": "nobody@example.com"}, nil, 400)
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": "member@example.com", "group_id": team.ID}, nil, 400)
+	owner.must("POST", path+"/members", map[string]any{"role_id": ids["admin"], "group_id": team.ID}, nil, 400) // global role
 
 	// readers see all entries with e-mail, may export, but change nothing
 	var ents struct{ Entries []lists.Entry }
@@ -754,40 +776,69 @@ func TestListRoles(t *testing.T) {
 	reader.must("GET", path+"/reviews", nil, nil, 200)
 	reader.must("POST", path+"/reviews", map[string]any{}, nil, 403)
 	reader.must("PUT", path, signupList(nil), nil, 403)
+	reader.must("GET", path+"/roles", nil, nil, 403)
 	reader.must("DELETE", fmt.Sprintf("%s/entries/%d", path, ents.Entries[0].ID), nil, nil, 403)
-	var rl lists.List
-	reader.must("GET", path, nil, &rl, 200)
-	if rl.Role != "read" || !rl.CanRead || rl.CanManage {
-		t.Fatalf("reader rights: %+v", rl)
-	}
 
-	// managers change the list, but not its roles, and may not delete it
+	// co-managers change the list and entries, but neither roles nor deletion
 	var ml lists.List
 	mgr.must("GET", path, nil, &ml, 200)
-	if ml.Role != "manage" || !ml.CanManage || ml.CanDelete || len(ml.Roles) != 2 {
+	if !ml.CanManage || !ml.CanEditAll || ml.CanDelete || ml.CanRoles || len(ml.MyRoles) != 1 || ml.MyRoles[0].Builtin != "co_manage" {
 		t.Fatalf("manager rights: %+v", ml)
 	}
-	upd := signupList(map[string]any{"title": "Neu", "visibility": "groups", "group_ids": []int64{team.ID}})
-	mgr.must("PUT", path, upd, nil, 200) // without roles: they stay
-	upd["roles"] = []map[string]any{{"group_id": cash.ID, "role": "read"}, {"group_id": lead.ID, "role": "manage"}}
-	mgr.must("PUT", path, upd, nil, 200) // same roles, other order
-	upd["roles"] = []map[string]any{{"group_id": lead.ID, "role": "manage"}, {"group_id": cash.ID, "role": "manage"}}
-	mgr.must("PUT", path, upd, nil, 403)
+	mgr.must("PUT", path, signupList(map[string]any{"title": "Neu", "visibility": "groups", "group_ids": []int64{team.ID}}), nil, 200)
 	mgr.must("DELETE", path, nil, nil, 403)
-	mgr.must("DELETE", fmt.Sprintf("%s/entries/%d", path, ents.Entries[0].ID), nil, nil, 200)
-
-	// the overview shows the own role
+	mgr.must("GET", path+"/roles", nil, nil, 403)
 	var ov []lists.Summary
 	mgr.must("GET", "/lists", nil, &ov, 200)
-	if len(ov) != 1 || ov[0].Role != "manage" || ov[0].Title != "Neu" {
+	if len(ov) != 1 || ov[0].Title != "Neu" || len(ov[0].MyRoles) != 1 {
 		t.Fatalf("manager overview: %+v", ov)
 	}
 
-	// the owner changes the roles; the reader loses access
-	owner.must("PUT", path, upd, nil, 200)
-	upd["roles"] = []map[string]any{}
-	owner.must("PUT", path, upd, nil, 200)
-	reader.must("GET", path, nil, nil, 404)
-	mgr.must("GET", path, nil, nil, 404)
+	// an own role of the list; nobody hands out more than they have
+	var own struct{ ID int64 }
+	owner.must("POST", path+"/roles", map[string]any{"name": "Kasse prüfen", "perms": []string{"core.admin"}}, nil, 400)
+	owner.must("POST", path+"/roles", map[string]any{"name": "Kasse prüfen", "perms": []string{"core.entries.read", "core.list.roles"}}, &own, 200)
+	owner.must("POST", path+"/members", map[string]any{"role_id": own.ID, "group_id": cash.ID}, nil, 201)
+	reader.must("GET", path+"/roles", nil, &view, 200)
+	if len(view.Roles) != 3 {
+		t.Fatalf("reader roles view: %+v", view)
+	}
+	reader.must("POST", path+"/members", map[string]any{"role_id": ids["co_manage"], "email": "member@example.com"}, nil, 403)
+	reader.must("POST", path+"/roles", map[string]any{"name": "Mehr", "perms": []string{"core.list.edit"}}, nil, 403)
+	for _, m := range view.Members {
+		if m.RoleID == ids["co_manage"] {
+			if m.Assignable {
+				t.Fatal("reader may remove a stronger role")
+			}
+			reader.must("DELETE", fmt.Sprintf("%s/members/%d", path, m.ID), nil, nil, 403)
+		}
+	}
+	reader.must("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": "member@example.com"}, nil, 201)
+	owner.must("DELETE", fmt.Sprintf("%s/roles/%d", path, own.ID), nil, nil, 200)
+	reader.must("GET", path+"/roles", nil, nil, 403)
+
+	// global roles: who may create lists is a role too
+	a.must("PUT", fmt.Sprintf("/roles/%d", ids["everyone"]), map[string]any{"perms": []string{}}, nil, 200)
+	member.must("POST", "/lists", signupList(nil), nil, 403)
+	var creator struct{ ID int64 }
+	a.must("POST", "/roles", map[string]any{"name": "Listen anlegen", "scope": "global", "perms": []string{"core.list.edit"}}, nil, 400)
+	a.must("POST", "/roles", map[string]any{"name": "Listen anlegen", "scope": "global", "perms": []string{"signup.create"}}, &creator, 200)
+	a.must("PUT", fmt.Sprintf("/groups/%d", team.ID), map[string]any{"name": "Team", "roles": []int64{creator.ID}}, nil, 200)
+	member.must("POST", "/lists", signupList(nil), nil, 201)
+	a.must("PUT", fmt.Sprintf("/groups/%d", team.ID), map[string]any{"name": "Team", "roles": []int64{ids["everyone"]}}, nil, 400)
+
+	// the administration can never lock itself out
+	a.must("PUT", fmt.Sprintf("/roles/%d", ids["admin"]), map[string]any{"perms": []string{}}, nil, 409)
+	a.must("DELETE", fmt.Sprintf("/roles/%d", ids["admin"]), nil, nil, 409)
+	a.must("DELETE", fmt.Sprintf("/roles/%d", creator.ID), nil, nil, 200)
+	member.must("POST", "/lists", signupList(nil), nil, 403)
+	// e-mail lookups are limited per account
+	limited := false
+	for i := 0; i < 25 && !limited; i++ {
+		limited = owner.do("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": fmt.Sprintf("probe%d@example.com", i)}, nil) == 429
+	}
+	if !limited {
+		t.Fatal("no limit on e-mail lookups")
+	}
 	owner.must("DELETE", path, nil, nil, 200)
 }

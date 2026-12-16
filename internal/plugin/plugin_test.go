@@ -25,6 +25,8 @@ func TestInvalidManifests(t *testing.T) {
 		"foreign permission":    `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"permissions":[{"key":"core.admin","label":{"de":"a","en":"a"}}]}`,
 		"undeclared createperm": `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create"}]}`,
 		"default out of range":  `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"n","type":"integer","min":1,"max":2,"default":5,"label":{"de":"a","en":"a"}}]}]}`,
+		"default list perm":     `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"permissions":[{"key":"x.y","scope":"list","default":true,"label":{"de":"a","en":"a"}}]}`,
+		"list create_perm":      `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","scope":"list","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create"}]}`,
 		"bad version":           `{"id":"x","name":{"de":"x","en":"x"},"version":"1","kinds":["core"]}`,
 	}
 	for name, raw := range bad {
@@ -42,8 +44,12 @@ func TestUndeclaredPermissionRefused(t *testing.T) {
 	if (&auth.Principal{Kind: "user"}).Has("made.up") {
 		t.Fatal("undeclared permission granted")
 	}
-	if !(&auth.Principal{Kind: "user"}).Has("signup.create") {
-		t.Fatal("default permission missing")
+	// rights come only from roles (default permissions are part of a role)
+	if (&auth.Principal{Kind: "user"}).Has("signup.create") {
+		t.Fatal("permission without a role")
+	}
+	if (&auth.Principal{Kind: "user"}).Has("core.list.edit") {
+		t.Fatal("list permission checked globally")
 	}
 	if (&auth.Principal{Kind: "guest"}).Has("signup.create") {
 		t.Fatal("guest has a permission")

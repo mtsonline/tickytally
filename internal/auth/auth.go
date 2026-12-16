@@ -59,14 +59,18 @@ func (p *Principal) Has(key string) bool {
 	if p == nil || p.Guest() {
 		return false
 	}
-	return p.admin || def.Default || p.perms[key]
+	if def.List() {
+		slog.Error("list permission checked globally", "key", key)
+		return false
+	}
+	return p.admin || p.perms[key]
 }
 
 // Perms lists the permissions the person has (for the frontend).
 func (p *Principal) Perms() []string {
 	out := []string{}
 	for _, d := range plugin.Permissions() {
-		if p.Has(d.Key) {
+		if !d.List() && p.Has(d.Key) {
 			out = append(out, d.Key)
 		}
 	}
@@ -262,7 +266,11 @@ func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	if p.Groups, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
 		return nil, err
 	}
-	rows, err = s.Pool.Query(ctx, `SELECT DISTINCT perm FROM grants WHERE user_id=$1 OR group_id = ANY($2)`, uid, p.Groups)
+	if p.Kind == "guest" {
+		return p, nil // guests never have permissions
+	}
+	rows, err = s.Pool.Query(ctx, `SELECT DISTINCT unnest(r.perms) FROM roles r WHERE r.scope='global' AND (r.builtin='everyone' OR EXISTS (
+		SELECT 1 FROM role_members m WHERE m.role_id=r.id AND m.list_id IS NULL AND (m.user_id=$1 OR m.group_id = ANY($2))))`, uid, p.Groups)
 	if err != nil {
 		return nil, err
 	}
@@ -272,9 +280,6 @@ func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	}
 	for _, k := range keys {
 		p.perms[k] = true
-	}
-	if p.Kind == "guest" {
-		p.perms = map[string]bool{}
 	}
 	p.admin = p.perms["core.admin"]
 	return p, nil

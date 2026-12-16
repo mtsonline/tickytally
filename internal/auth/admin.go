@@ -10,7 +10,6 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/db"
-	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
 type User struct {
@@ -21,29 +20,20 @@ type User struct {
 	Lang     string    `json:"lang"`
 	Disabled bool      `json:"disabled"`
 	Groups   []int64   `json:"groups"`
-	Perms    []string  `json:"perms"` // granted directly
+	Roles    []int64   `json:"roles"` // global roles given directly
 	Created  time.Time `json:"created_at"`
 }
 
 type Group struct {
-	ID      int64    `json:"id"`
-	Name    string   `json:"name"`
-	Members int      `json:"members"`
-	Perms   []string `json:"perms"`
+	ID      int64   `json:"id"`
+	Name    string  `json:"name"`
+	Members int     `json:"members"`
+	Roles   []int64 `json:"roles,omitempty"` // global roles of the group (admins only)
 }
 
 func needAdmin(p *Principal) error {
 	if !p.Admin() {
 		return apperr.Forbidden("err.forbidden")
-	}
-	return nil
-}
-
-func checkPerms(keys []string) error {
-	for _, k := range keys {
-		if _, ok := plugin.PermissionDef(k); !ok {
-			return apperr.BadRequest("err.permission")
-		}
 	}
 	return nil
 }
@@ -55,26 +45,26 @@ func (s *Service) Users(ctx context.Context, p *Principal) ([]User, error) {
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT u.id, u.email, u.name, u.kind, u.lang, u.disabled_at IS NOT NULL,
 		coalesce(array(SELECT group_id FROM user_groups g WHERE g.user_id=u.id ORDER BY 1), '{}'),
-		coalesce(array(SELECT perm FROM grants g WHERE g.user_id=u.id ORDER BY 1), '{}'), u.created_at
+		coalesce(array(SELECT role_id FROM role_members m WHERE m.user_id=u.id AND m.list_id IS NULL ORDER BY 1), '{}'), u.created_at
 		FROM users u ORDER BY u.email LIMIT 5000`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
-		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Perms, &u.Created)
+		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Roles, &u.Created)
 		return u, err
 	})
 }
 
 // UserInput is what an admin sends to create or change an account.
 type UserInput struct {
-	Email    string   `json:"email"`
-	Name     string   `json:"name"`
-	Lang     string   `json:"lang"`
-	Disabled bool     `json:"disabled"`
-	Groups   []int64  `json:"groups"`
-	Perms    []string `json:"perms"`
+	Email    string  `json:"email"`
+	Name     string  `json:"name"`
+	Lang     string  `json:"lang"`
+	Disabled bool    `json:"disabled"`
+	Groups   []int64 `json:"groups"`
+	Roles    []int64 `json:"roles"` // global roles
 }
 
 func cleanName(n string) (string, error) {
@@ -101,12 +91,6 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 	var err error
 	if in.Name, err = cleanName(in.Name); err != nil {
 		return 0, err
-	}
-	if err := checkPerms(in.Perms); err != nil {
-		return 0, err
-	}
-	if id == p.UserID && (in.Disabled || !contains(in.Perms, "core.admin")) && !s.otherAdmin(ctx, p.UserID) {
-		return 0, apperr.Conflict("err.last_admin")
 	}
 	in.Lang = cleanLang(in.Lang)
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
@@ -144,70 +128,49 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 				return apperr.BadRequest("err.groups")
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM grants WHERE user_id=$1`, id); err != nil {
+		if err := setGlobalRoles(ctx, tx, "user_id", id, in.Roles); err != nil {
 			return err
 		}
-		for _, k := range in.Perms {
-			if _, err := tx.Exec(ctx, `INSERT INTO grants (perm, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, k, id); err != nil {
-				return err
-			}
+		if !hasAdmin(ctx, tx) {
+			return apperr.Conflict("err.last_admin")
 		}
 		return audit.Log(ctx, tx, p.UserID, "user.save", "user", id, nil, in)
 	})
 	return id, err
 }
 
-func (s *Service) otherAdmin(ctx context.Context, self int64) bool {
-	var n int
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM users u WHERE u.id<>$1 AND u.disabled_at IS NULL AND u.kind='user' AND EXISTS (
-		SELECT 1 FROM grants g WHERE g.perm='core.admin' AND (g.user_id=u.id OR g.group_id IN (SELECT group_id FROM user_groups WHERE user_id=u.id)))`, self).Scan(&n)
-	return n > 0
-}
-
-func contains(l []string, k string) bool {
-	for _, x := range l {
-		if x == k {
-			return true
-		}
-	}
-	return false
-}
-
 // Groups lists the groups. Everyone who may create lists sees names and
-// ids (to choose groups for a list); permissions only admins.
+// ids (to choose groups for a list); roles only admins.
 func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 	if p == nil || p.Guest() {
 		return nil, apperr.Forbidden("err.forbidden")
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT g.id, g.name, (SELECT count(*) FROM user_groups u WHERE u.group_id=g.id),
-		coalesce(array(SELECT perm FROM grants x WHERE x.group_id=g.id ORDER BY 1), '{}') FROM groups g ORDER BY lower(g.name) LIMIT 5000`)
+		coalesce(array(SELECT role_id FROM role_members m WHERE m.group_id=g.id AND m.list_id IS NULL ORDER BY 1), '{}') FROM groups g ORDER BY lower(g.name) LIMIT 5000`)
 	if err != nil {
 		return nil, err
 	}
 	gs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Perms)
+		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles)
 		return g, err
 	})
 	if !p.Admin() {
 		for i := range gs {
-			gs[i].Perms = nil
+			gs[i].Roles = nil
 		}
 	}
 	return gs, err
 }
 
-// SaveGroup creates (id 0) or renames a group and sets its permissions (admin).
-func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name string, perms []string) (int64, error) {
+// SaveGroup creates (id 0) or renames a group and sets its global roles (admin).
+func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name string, roles []int64) (int64, error) {
 	if err := needAdmin(p); err != nil {
 		return 0, err
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 200 {
 		return 0, apperr.BadRequest("err.name")
-	}
-	if err := checkPerms(perms); err != nil {
-		return 0, err
 	}
 	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		var err error
@@ -225,15 +188,13 @@ func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name st
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM grants WHERE group_id=$1`, id); err != nil {
+		if err := setGlobalRoles(ctx, tx, "group_id", id, roles); err != nil {
 			return err
 		}
-		for _, k := range perms {
-			if _, err := tx.Exec(ctx, `INSERT INTO grants (perm, group_id) VALUES ($1,$2)`, k, id); err != nil {
-				return err
-			}
+		if !hasAdmin(ctx, tx) {
+			return apperr.Conflict("err.last_admin")
 		}
-		return audit.Log(ctx, tx, p.UserID, "group.save", "group", id, nil, map[string]any{"name": name, "perms": perms})
+		return audit.Log(ctx, tx, p.UserID, "group.save", "group", id, nil, map[string]any{"name": name, "roles": roles})
 	})
 	return id, err
 }
@@ -321,7 +282,10 @@ func (s *Service) DeleteAPIKey(ctx context.Context, p *Principal, id int64) erro
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound("err.not_found")
 		}
-		return audit.Log(ctx, tx, p.UserID, "apikey.delete", "api_key", id, nil, nil)
+		if !hasAdmin(ctx, tx) {
+			return apperr.Conflict("err.last_admin")
+		}
+		return audit.Log(ctx, tx, p.UserID, "group.delete", "group", id, nil, nil)
 	})
 }
 
@@ -331,14 +295,20 @@ func (s *Service) Bootstrap(ctx context.Context, email, name string) (int64, err
 	if err != nil {
 		return 0, errors.New("invalid e-mail address")
 	}
+	if err := s.EnsureRoles(ctx); err != nil {
+		return 0, err
+	}
 	var id int64
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO users (email, name) VALUES ($1,$2)
 			ON CONFLICT (email) DO UPDATE SET kind='user', disabled_at=NULL RETURNING id`, email, name).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO grants (perm, user_id) VALUES ('core.admin',$1) ON CONFLICT DO NOTHING`, id); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO role_members (role_id, user_id) SELECT id, $1 FROM roles WHERE builtin='admin' ON CONFLICT DO NOTHING`, id); err != nil {
 			return err
+		}
+		if !hasAdmin(ctx, tx) {
+			return errors.New("the admin role has no core.admin")
 		}
 		return audit.Log(ctx, tx, 0, "user.bootstrap_admin", "user", id, nil, map[string]any{"email": email})
 	})

@@ -38,6 +38,7 @@ type Server struct {
 	TrustProxy bool
 	Wake       func() // mail sender
 	limiter    *limiter
+	lookups    *limiter // e-mail lookups per account (role assignment)
 }
 
 type ctxKey struct{}
@@ -50,6 +51,7 @@ func principal(r *http.Request) *auth.Principal {
 // Handler builds the routes.
 func (s *Server) Handler() http.Handler {
 	s.limiter = newLimiter(30, time.Minute)
+	s.lookups = newLimiter(20, time.Minute)
 	m := http.NewServeMux()
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) error) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -85,12 +87,22 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/lists/{id}/export.csv", s.user(s.exportCSV))
 	h("GET /api/v1/lists/{id}/reviews", s.user(s.listReviews))
 	h("POST /api/v1/lists/{id}/reviews", s.user(s.requestReview))
+	h("GET /api/v1/lists/{id}/roles", s.user(s.listRoles))
+	h("POST /api/v1/lists/{id}/roles", s.user(s.saveListRole))
+	h("PUT /api/v1/lists/{id}/roles/{rid}", s.user(s.saveListRole))
+	h("DELETE /api/v1/lists/{id}/roles/{rid}", s.user(s.deleteListRole))
+	h("POST /api/v1/lists/{id}/members", s.user(s.addMember))
+	h("DELETE /api/v1/lists/{id}/members/{mid}", s.user(s.deleteMember))
 	h("GET /api/v1/reviews/{token}", s.limited(s.review))
 	h("PUT /api/v1/reviews/{token}/entries/{eid}", s.limited(s.reviewUpdate))
 	h("POST /api/v1/reviews/{token}/confirm", s.limited(s.reviewConfirm))
 	h("GET /api/v1/users", s.user(s.users))
 	h("POST /api/v1/users", s.user(s.saveUser))
 	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
+	h("GET /api/v1/roles", s.user(s.roles))
+	h("POST /api/v1/roles", s.user(s.saveRole))
+	h("PUT /api/v1/roles/{rid}", s.user(s.saveRole))
+	h("DELETE /api/v1/roles/{rid}", s.user(s.deleteRole))
 	h("GET /api/v1/groups", s.user(s.groups))
 	h("POST /api/v1/groups", s.user(s.saveGroup))
 	h("PUT /api/v1/groups/{gid}", s.user(s.saveGroup))
@@ -597,13 +609,13 @@ func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		}
 	}
 	var in struct {
-		Name  string   `json:"name"`
-		Perms []string `json:"perms"`
+		Name  string  `json:"name"`
+		Roles []int64 `json:"roles"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	id, err := s.Auth.SaveGroup(r.Context(), p, id, in.Name, in.Perms)
+	id, err := s.Auth.SaveGroup(r.Context(), p, id, in.Name, in.Roles)
 	if err != nil {
 		return err
 	}
@@ -678,6 +690,110 @@ func (s *Server) reviewUpdate(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) reviewConfirm(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Lists.ReviewConfirm(r.Context(), r.PathValue("token")); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// optID reads an optional numeric path value (0 when the route has none).
+func optID(r *http.Request, name string) (int64, error) {
+	if r.PathValue(name) == "" {
+		return 0, nil
+	}
+	return pathID(r, name)
+}
+
+func (s *Server) roles(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	rs, err := s.Auth.Roles(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, rs)
+}
+
+func (s *Server) saveRole(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := optID(r, "rid")
+	if err != nil {
+		return err
+	}
+	var in auth.RoleInput
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if id, err = s.Auth.SaveRole(r.Context(), p, id, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "rid")
+	if err != nil {
+		return err
+	}
+	if err := s.Auth.DeleteRole(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) listRoles(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	v, err := s.Lists.Roles(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) saveListRole(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := optID(r, "rid")
+	if err != nil {
+		return err
+	}
+	var in auth.RoleInput
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if id, err = s.Lists.SaveRole(r.Context(), p, r.PathValue("id"), id, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteListRole(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "rid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteRole(r.Context(), p, r.PathValue("id"), id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) addMember(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in lists.MemberInput
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	// e-mail lookups are limited per account, so nobody can probe addresses
+	if in.Email != "" && !s.lookups.allow(strconv.FormatInt(p.UserID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		return apperr.RateLimited("err.rate_limited")
+	}
+	id, err := s.Lists.AddMember(r.Context(), p, r.PathValue("id"), in)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteMember(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "mid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteMember(r.Context(), p, r.PathValue("id"), id); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

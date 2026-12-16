@@ -1,9 +1,15 @@
 {
   "id": "core",
   "name": { "de": "Kern", "en": "Core" },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "kinds": ["core"],
   "permissions": [
-    { "key": "core.admin", "label": { "de": "Administration: Benutzer, Gruppen, Rechte und alle Listen", "en": "Administration: users, groups, permissions and all lists" } }
+    { "key": "core.admin", "label": { "de": "Administration: Benutzer, Gruppen, Rollen und alle Listen", "en": "Administration: users, groups, roles and all lists" } },
+    { "key": "core.list.edit", "scope": "list", "label": { "de": "Liste bearbeiten (Spalten, Regeln, Zugriff, Zeitplan)", "en": "Edit the list (columns, rules, access, schedule)" } },
+    { "key": "core.list.delete", "scope": "list", "label": { "de": "Liste löschen", "en": "Delete the list" } },
+    { "key": "core.list.roles", "scope": "list", "label": { "de": "Rollen in der Liste vergeben und anlegen", "en": "Assign and create roles in the list" } },
+    { "key": "core.entries.read", "scope": "list", "label": { "de": "Alle Einträge mit Mail-Adresse sehen und exportieren", "en": "See and export all entries with e-mail address" } },
+    { "key": "core.entries.edit", "scope": "list", "label": { "de": "Alle Einträge ändern und löschen", "en": "Change and delete all entries" } },
+    { "key": "core.review.send", "scope": "list", "label": { "de": "Überprüfung per Mail senden", "en": "Send reviews by e-mail" } }
   ]
 }
