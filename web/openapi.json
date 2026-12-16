@@ -1973,6 +1973,13 @@
        "can_review": {
         "type": "boolean",
         "description": "core.review.send"
+       },
+       "removed_columns": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/Column"
+        },
+        "description": "removed columns whose values are kept; send one back in columns (same id) to restore it (managers only)"
        }
       }
      }
