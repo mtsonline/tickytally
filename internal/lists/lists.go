@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,6 @@ const (
 	maxText      = 1000
 	maxEntries   = 10000
 	maxReminders = 3
-	maxRoles     = 100
 )
 
 type Column struct {
@@ -56,21 +56,26 @@ type List struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"`
-	Roles         []Role         `json:"roles"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	// for the caller
-	Expired    bool   `json:"expired"`   // closes_at has passed
-	Published  bool   `json:"published"` // publish_at has passed (or is not set)
-	Review     Review `json:"review"`
-	Role       string `json:"role"`       // owner, manage, read or empty (own role, without admin rights)
-	CanManage  bool   `json:"can_manage"` // change the list and all entries
-	CanRead    bool   `json:"can_read"`   // see all entries with e-mail, export
-	CanDelete  bool   `json:"can_delete"` // delete the list and change its roles (owner, admin)
-	CanEnter   bool   `json:"can_enter"`
-	EntryCount int    `json:"entry_count"`
-	MyEntries  int    `json:"my_entries"`
+	Expired    bool      `json:"expired"`   // closes_at has passed
+	Published  bool      `json:"published"` // publish_at has passed (or is not set)
+	Review     Review    `json:"review"`
+	IsOwner    bool      `json:"is_owner"`
+	MyRoles    []RoleRef `json:"my_roles"`     // own roles in this list
+	Perms      []string  `json:"perms"`        // own permissions in this list
+	CanManage  bool      `json:"can_manage"`   // core.list.edit
+	CanRead    bool      `json:"can_read"`     // core.entries.read (or .edit): all entries with e-mail, export
+	CanEditAll bool      `json:"can_edit_all"` // core.entries.edit
+	CanDelete  bool      `json:"can_delete"`   // core.list.delete
+	CanRoles   bool      `json:"can_roles"`    // core.list.roles
+	CanReview  bool      `json:"can_review"`   // core.review.send
+	CanEnter   bool      `json:"can_enter"`
+	EntryCount int       `json:"entry_count"`
+	MyEntries  int       `json:"my_entries"`
 	deleted    bool
+	acc        *access
 }
 
 // Input is what the creator sends to create or change a list.
@@ -88,13 +93,6 @@ type Input struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"` // minutes before closes_at
-	Roles         []Role         `json:"roles"`     // nil when changing: keep the roles
-}
-
-// Role gives the members of a group a role in one list.
-type Role struct {
-	GroupID int64  `json:"group_id"`
-	Role    string `json:"role"` // manage | read
 }
 
 // Review counts the review requests of a list and their confirmations.
@@ -215,16 +213,6 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 	if in.Reminders == nil {
 		in.Reminders = []int{}
 	}
-	if len(in.Roles) > maxRoles {
-		return apperr.BadRequest("err.roles")
-	}
-	seenRole := map[int64]bool{}
-	for _, r := range in.Roles {
-		if (r.Role != "manage" && r.Role != "read") || seenRole[r.GroupID] {
-			return apperr.BadRequest("err.roles")
-		}
-		seenRole[r.GroupID] = true
-	}
 	s, err := plugin.Settings(def, in.Settings)
 	if err != nil {
 		return apperr.BadRequest("err.setting")
@@ -263,9 +251,6 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
 			return err
 		}
-		if err := setRoles(ctx, tx, id, in.Roles); err != nil {
-			return err
-		}
 		return audit.Log(ctx, tx, p.UserID, "list.create", "list", id, nil, in)
 	})
 	return pid, err
@@ -286,94 +271,95 @@ func setGroups(ctx context.Context, tx pgx.Tx, id int64, groups []int64) error {
 	return nil
 }
 
-func setRoles(ctx context.Context, tx pgx.Tx, id int64, roles []Role) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM list_roles WHERE list_id=$1`, id); err != nil {
-		return err
-	}
-	for _, r := range roles {
-		if _, err := tx.Exec(ctx, `INSERT INTO list_roles (list_id, group_id, role) VALUES ($1,$2,$3)`, id, r.GroupID, r.Role); err != nil {
-			if strings.Contains(err.Error(), "23503") {
-				return apperr.BadRequest("err.groups")
-			}
-			return err
-		}
-	}
-	return nil
-}
-
-// sameRoles compares two role sets regardless of order.
-func sameRoles(a, b []Role) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	m := map[int64]string{}
-	for _, r := range a {
-		m[r.GroupID] = r.Role
-	}
-	for _, r := range b {
-		if m[r.GroupID] != r.Role {
-			return false
-		}
-	}
-	return true
-}
-
 const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,''), u.email), l.title, l.description, l.columns, l.settings,
 	l.visibility, l.allow_guests, l.entries_public, l.closed, l.created_at, l.updated_at, l.deleted_at IS NOT NULL,
 	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
 	l.publish_at, l.closes_at, l.reminders,
-	coalesce((SELECT jsonb_agg(jsonb_build_object('group_id', r.group_id, 'role', r.role) ORDER BY r.group_id) FROM list_roles r WHERE r.list_id=l.id), '[]'),
 	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL)`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
 		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
-		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Roles, &l.Review.Requested, &l.Review.Confirmed)
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Review.Requested, &l.Review.Confirmed)
 	now := time.Now()
 	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
 	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
 	return l, err
 }
 
-// role is the own role of p in the list: owner, manage, read or "".
-// Guests never get a role.
-func (l *List) role(p *auth.Principal) string {
+// access is what one person may do in one list.
+type access struct {
+	perms map[string]bool
+	roles []RoleRef
+}
+
+// RoleRef names a role: built-in roles by key (translated in the frontend).
+type RoleRef struct {
+	ID      int64  `json:"id"`
+	Builtin string `json:"builtin,omitempty"`
+	Name    string `json:"name"`
+}
+
+// accessOf reads the list roles of p: for one list, or for all (listID 0).
+// Owners and admins get every list permission without a role.
+func accessOf(ctx context.Context, q db.Querier, p *auth.Principal, listID int64) (map[int64]*access, error) {
+	out := map[int64]*access{}
 	if p == nil || p.Guest() {
-		return ""
+		return out, nil
 	}
-	if p.UserID == l.OwnerID {
-		return "owner"
+	rows, err := q.Query(ctx, `SELECT m.list_id, r.id, coalesce(r.builtin,''), r.name, r.perms FROM role_members m JOIN roles r ON r.id=m.role_id
+		WHERE m.list_id IS NOT NULL AND r.scope='list' AND ($1 = 0 OR m.list_id=$1) AND (m.user_id=$2 OR m.group_id = ANY($3))
+		ORDER BY m.list_id, r.builtin NULLS LAST, lower(r.name)`, listID, p.UserID, p.Groups)
+	if err != nil {
+		return nil, err
 	}
-	best := ""
-	for _, r := range l.Roles {
-		for _, g := range p.Groups {
-			if g == r.GroupID && (r.Role == "manage" || best == "") {
-				best = r.Role
+	defer rows.Close()
+	for rows.Next() {
+		var lid int64
+		var ref RoleRef
+		var perms []string
+		if err := rows.Scan(&lid, &ref.ID, &ref.Builtin, &ref.Name, &perms); err != nil {
+			return nil, err
+		}
+		a := out[lid]
+		if a == nil {
+			a = &access{perms: map[string]bool{}}
+			out[lid] = a
+		}
+		if len(a.roles) == 0 || a.roles[len(a.roles)-1].ID != ref.ID {
+			a.roles = append(a.roles, ref)
+		}
+		for _, k := range perms {
+			if def, ok := plugin.PermissionDef(k); ok && def.List() {
+				a.perms[k] = true
 			}
 		}
 	}
-	return best
+	return out, rows.Err()
 }
 
-func (l *List) canDelete(p *auth.Principal) bool {
-	return l.role(p) == "owner" || (p != nil && !p.Guest() && p.Admin())
+// setAccess stores the own permissions of p in the list.
+func (l *List) setAccess(p *auth.Principal, a *access) {
+	l.acc = &access{perms: map[string]bool{}}
+	if a != nil {
+		l.acc = a
+	}
+	if p != nil && !p.Guest() && (p.UserID == l.OwnerID || p.Admin()) {
+		for _, k := range auth.ListPerms() {
+			l.acc.perms[k] = true
+		}
+	}
 }
 
-func (l *List) canManage(p *auth.Principal) bool {
-	return l.canDelete(p) || l.role(p) == "manage"
-}
-
-func (l *List) canRead(p *auth.Principal) bool {
-	return l.canManage(p) || l.role(p) == "read"
-}
+func (l *List) has(k string) bool { return l.acc != nil && l.acc.perms[k] }
 
 func (l *List) canView(p *auth.Principal) bool {
 	if l.deleted {
 		return false
 	}
-	if l.canRead(p) {
-		return true
+	if l.acc != nil && len(l.acc.perms) > 0 {
+		return true // any role in the list: also before publishing
 	}
 	if !l.Published {
 		return false
@@ -407,6 +393,12 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 		sql += ` FOR UPDATE OF l`
 	}
 	l, err := scanList(q.QueryRow(ctx, sql, pid))
+	if err == nil {
+		var acc map[int64]*access
+		if acc, err = accessOf(ctx, q, p, l.ID); err == nil {
+			l.setAccess(p, acc[l.ID])
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !l.canView(p)) {
 		return nil, apperr.NotFound("err.list_not_found")
 	}
@@ -426,19 +418,38 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 }
 
 func (l *List) setRights(p *auth.Principal) {
-	l.Role = l.role(p)
-	l.CanManage = l.canManage(p)
-	l.CanRead = l.canRead(p)
-	l.CanDelete = l.canDelete(p)
+	l.IsOwner = p != nil && p.UserID == l.OwnerID
+	l.MyRoles = []RoleRef{}
+	l.Perms = []string{}
+	if l.acc != nil {
+		l.MyRoles = append(l.MyRoles, l.acc.roles...)
+		for k := range l.acc.perms {
+			l.Perms = append(l.Perms, k)
+		}
+		slices.Sort(l.Perms)
+	}
+	l.CanManage = l.has("core.list.edit")
+	l.CanEditAll = l.has("core.entries.edit")
+	l.CanRead = l.CanEditAll || l.has("core.entries.read")
+	l.CanDelete = l.has("core.list.delete")
+	l.CanRoles = l.has("core.list.roles")
+	l.CanReview = l.has("core.review.send")
 	l.CanEnter = l.canEnter(p)
 	if !l.CanManage {
 		l.redact()
 	}
 }
 
-// redact hides who has access (groups, roles) from those who may not change it.
+// redact hides who has access (groups) from those who may not change it.
 func (l *List) redact() {
-	l.GroupIDs, l.Roles = []int64{}, []Role{}
+	l.GroupIDs = []int64{}
+}
+
+func myRoles(l *List) []RoleRef {
+	if l.acc == nil || l.acc.roles == nil {
+		return []RoleRef{}
+	}
+	return l.acc.roles
 }
 
 // Get returns a list the caller may see.
@@ -493,13 +504,6 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := setGroups(ctx, tx, l.ID, in.GroupIDs); err != nil {
 			return err
 		}
-		if in.Roles == nil {
-			in.Roles = l.Roles
-		} else if !sameRoles(in.Roles, l.Roles) && !l.CanDelete {
-			return apperr.Forbidden("err.roles_owner")
-		} else if err := setRoles(ctx, tx, l.ID, in.Roles); err != nil {
-			return err
-		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
 	})
 }
@@ -536,7 +540,7 @@ type Summary struct {
 	Mine       bool       `json:"mine"`
 	EntryCount int        `json:"entry_count"`
 	MyEntries  int        `json:"my_entries"`
-	Role       string     `json:"role"` // own role: owner, manage, read or empty
+	MyRoles    []RoleRef  `json:"my_roles"` // own roles in the list
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
@@ -546,7 +550,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	rows, err := s.Pool.Query(ctx, `SELECT `+listCols+` FROM lists l JOIN users u ON u.id=l.owner_id
 		WHERE l.deleted_at IS NULL AND (l.owner_id=$1 OR $2 OR l.visibility IN ('public','authenticated')
 		  OR EXISTS (SELECT 1 FROM list_groups g WHERE g.list_id=l.id AND g.group_id = ANY($3))
-		  OR EXISTS (SELECT 1 FROM list_roles r WHERE r.list_id=l.id AND r.group_id = ANY($3))
+		  OR EXISTS (SELECT 1 FROM role_members m WHERE m.list_id=l.id AND (m.user_id=$1 OR m.group_id = ANY($3)))
 		  OR EXISTS (SELECT 1 FROM entries e WHERE e.list_id=l.id AND e.user_id=$1))
 		ORDER BY l.updated_at DESC LIMIT 500`, p.UserID, p.Admin(), p.Groups)
 	if err != nil {
@@ -566,7 +570,12 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	}
 	out := []Summary{}
 	ids := []int64{}
+	acc, err := accessOf(ctx, s.Pool, p, 0)
+	if err != nil {
+		return nil, err
+	}
 	for _, l := range ls {
+		l.setAccess(p, acc[l.ID])
 		if !l.canView(p) {
 			continue
 		}
@@ -582,7 +591,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 		}
 		out = append(out, Summary{ID: l.PublicID, Type: l.Type, Title: l.Title, Owner: l.OwnerName, Visibility: l.Visibility,
 			Closed: l.Closed, Expired: l.Expired, Published: l.Published, Confirmed: l.Review.Done(), ClosesAt: l.ClosesAt,
-			Mine: l.OwnerID == p.UserID, Role: l.role(p), UpdatedAt: l.UpdatedAt})
+			Mine: l.OwnerID == p.UserID, MyRoles: myRoles(l), UpdatedAt: l.UpdatedAt})
 		ids = append(ids, l.ID)
 	}
 	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
@@ -744,7 +753,7 @@ func (s *Service) entryForChange(ctx context.Context, tx pgx.Tx, p *auth.Princip
 	if err != nil {
 		return nil, nil, err
 	}
-	if !l.CanManage && (owner != p.UserID || !l.CanEnter) {
+	if !l.CanEditAll && (owner != p.UserID || !l.CanEnter) {
 		if owner == p.UserID && (l.Closed || l.Expired) {
 			return nil, nil, apperr.Conflict("err.closed")
 		}

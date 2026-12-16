@@ -66,6 +66,11 @@ test('admin creates a group and a user', async ({ page }) => {
   await dlg.getByLabel('Chor').check();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('row', { name: /bea@example.com/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Rolle anlegen' }).click();
+  await dlg.getByLabel('Listen (Vorlage)').check();
+  await expect(dlg.getByLabel('Liste löschen')).toBeVisible();
+  await checkA11y(page, 'admin role dialog');
+  await dlg.getByRole('button', { name: 'Abbrechen' }).click();
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {
@@ -203,16 +208,35 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await checkA11y(page, 'home with confirmed badge, dark');
 });
 
-test('roles per list: a group co-manages', async ({ page }) => {
+test('roles per list: give a template role and an own role', async ({ page }) => {
   await loginByMail(page, 'bea@example.com');
   await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
   await page.getByLabel('Titel').fill('Kassabuch');
-  await page.getByRole('combobox', { name: 'Chor' }).selectOption({ label: 'verwalten' });
-  await checkA11y(page, 'list editor with roles');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Kassabuch' })).toBeVisible();
-  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
-  await expect(page.getByRole('combobox', { name: 'Chor' })).toHaveValue('manage');
+  await page.getByRole('link', { name: 'Rollen', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rollen in „Kassabuch“' })).toBeVisible();
+  await checkA11y(page, 'list roles');
+  await page.getByLabel('Rolle', { exact: true }).selectOption({ label: 'Mitverwaltung' });
+  await page.getByLabel('eine Gruppe').check();
+  await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Chor' });
+  await page.getByRole('button', { name: 'Vergeben' }).click();
+  await expect(page.getByRole('row', { name: /Gruppe Chor.*Mitverwaltung/ })).toBeVisible();
+  // unknown person: the error is shown, nothing else happens
+  await page.getByLabel('E-Mail-Adresse').fill('niemand@example.com');
+  await page.getByRole('button', { name: 'Vergeben' }).click();
+  await expect(page.getByRole('alert')).toContainText('kein aktives Konto');
+
+  await page.getByRole('button', { name: 'Rolle anlegen' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Name der Rolle').fill('Kasse');
+  await dlg.getByLabel('Alle Einträge mit Mail-Adresse sehen und exportieren').check();
+  await checkA11y(page, 'list role dialog');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: /^Kasse:/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Rolle entfernen (Chor)' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Rolle entfernen' }).click();
+  await expect(page.getByText('Noch niemand hat eine Rolle in dieser Liste.')).toBeVisible();
 });
 
 test('entries: search, sort and card view', async ({ page }) => {

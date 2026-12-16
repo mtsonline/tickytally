@@ -29,8 +29,12 @@ type Text struct {
 type Permission struct {
 	Key     string `json:"key"`
 	Label   Text   `json:"label"`
+	Scope   string `json:"scope,omitempty"` // global (empty) or list
 	Default bool   `json:"default,omitempty"`
 }
+
+// List reports a permission that applies inside one list.
+func (p Permission) List() bool { return p.Scope == "list" }
 
 type Setting struct {
 	Key     string `json:"key"`
@@ -123,10 +127,13 @@ func Parse(raw []byte) (Manifest, error) {
 		if !strings.HasPrefix(p.Key, m.ID+".") {
 			return m, fmt.Errorf("permission %s must start with %s.", p.Key, m.ID)
 		}
+		if p.List() && p.Default {
+			return m, fmt.Errorf("permission %s: default is only for global permissions", p.Key)
+		}
 		own[p.Key] = true
 	}
 	for _, t := range m.ListTypes {
-		if !own[t.CreatePerm] {
+		if !own[t.CreatePerm] || m.perm(t.CreatePerm).List() {
 			return m, fmt.Errorf("list type %s: create_perm %s is not declared by the plugin", t.ID, t.CreatePerm)
 		}
 		for _, s := range t.Settings {
@@ -136,6 +143,15 @@ func Parse(raw []byte) (Manifest, error) {
 		}
 	}
 	return m, nil
+}
+
+func (m Manifest) perm(key string) Permission {
+	for _, p := range m.Permissions {
+		if p.Key == key {
+			return p
+		}
+	}
+	return Permission{}
 }
 
 func checkSettingDef(s Setting) error {

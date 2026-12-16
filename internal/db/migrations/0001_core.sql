@@ -25,16 +25,6 @@ CREATE TABLE user_groups (
   PRIMARY KEY (user_id, group_id)
 );
 
--- Globale Rechte (Schlüssel aus den Manifesten) für Benutzer oder Gruppen.
-CREATE TABLE grants (
-  perm     text NOT NULL,
-  user_id  bigint REFERENCES users ON DELETE CASCADE,
-  group_id bigint REFERENCES groups ON DELETE CASCADE,
-  CHECK ((user_id IS NULL) <> (group_id IS NULL))
-);
-CREATE UNIQUE INDEX grants_user ON grants (perm, user_id) WHERE user_id IS NOT NULL;
-CREATE UNIQUE INDEX grants_group ON grants (perm, group_id) WHERE group_id IS NOT NULL;
-
 CREATE TABLE sessions (
   token_hash bytea PRIMARY KEY,
   user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
@@ -122,13 +112,35 @@ CREATE TABLE list_groups (
   PRIMARY KEY (list_id, group_id)
 );
 
--- roles per list: members of a group manage the list or may see all entries
-CREATE TABLE list_roles (
-  list_id  bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
-  group_id bigint NOT NULL REFERENCES groups ON DELETE CASCADE,
-  role     text NOT NULL CHECK (role IN ('manage','read')),
-  PRIMARY KEY (list_id, group_id)
+-- Rollen: Rechte (Schlüssel aus den Manifesten) gibt es nur über Rollen.
+-- scope global: für die ganze App; scope list: Vorlage für alle Listen
+-- (list_id leer) oder eigene Rolle einer Liste.
+-- builtin: admin (core.admin), everyone (gilt für alle vollen Konten),
+-- co_manage und view (Vorlagen). Eingebaute Rollen lassen sich nicht löschen.
+CREATE TABLE roles (
+  id      bigserial PRIMARY KEY,
+  builtin text UNIQUE CHECK (builtin IN ('admin','everyone','co_manage','view')),
+  name    text NOT NULL DEFAULT '',
+  scope   text NOT NULL CHECK (scope IN ('global','list')),
+  list_id bigint REFERENCES lists ON DELETE CASCADE,
+  perms   text[] NOT NULL DEFAULT '{}',
+  CHECK (scope = 'list' OR list_id IS NULL),
+  CHECK (builtin IS NOT NULL OR name <> '')
 );
+
+-- Wer eine Rolle hat: eine Person oder eine Gruppe, global (list_id leer)
+-- oder in einer Liste.
+CREATE TABLE role_members (
+  id       bigserial PRIMARY KEY,
+  role_id  bigint NOT NULL REFERENCES roles ON DELETE CASCADE,
+  list_id  bigint REFERENCES lists ON DELETE CASCADE,
+  user_id  bigint REFERENCES users ON DELETE CASCADE,
+  group_id bigint REFERENCES groups ON DELETE CASCADE,
+  CHECK ((user_id IS NULL) <> (group_id IS NULL))
+);
+CREATE UNIQUE INDEX role_members_user ON role_members (role_id, coalesce(list_id, 0), user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX role_members_group ON role_members (role_id, coalesce(list_id, 0), group_id) WHERE group_id IS NOT NULL;
+CREATE INDEX role_members_list ON role_members (list_id);
 
 CREATE TABLE entries (
   id         bigserial PRIMARY KEY,

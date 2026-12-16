@@ -89,6 +89,9 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := as.EnsureRoles(ctx); err != nil {
+		return nil, nil, err
+	}
 	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender}, nil
 }
 

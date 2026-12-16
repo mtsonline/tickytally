@@ -14,9 +14,9 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   **Eintragen ohne Konto** pro öffentlicher Liste einschaltbar (Bestätigung per Mail-Link).
   Teilnehmende sehen nur ihre eigenen Einträge, außer die Liste erlaubt mehr; Mail-Adressen sieht nur, wer die Liste verwaltet.
 - **Übersicht** für Ersteller, wer noch zu wenige Einträge hat, **CSV-Export** mit wählbaren Spalten.
-- **Benutzer, Gruppen und Rechte** (global, für Personen oder Gruppen), Sperren von Konten.
-- **Rollen pro Liste:** Gruppen können eine Liste mitverwalten oder alle Einträge einsehen und exportieren.
-  Rollen ändern und die Liste löschen darf nur, wem sie gehört (oder die Verwaltung).
+- **Benutzer, Gruppen und Rollen**, Sperren von Konten. Rechte gibt es nur über Rollen: frei anlegbar,
+  global (z. B. Administration, Listen anlegen) oder für Listen. In jeder Liste bekommen Personen (per Mail-Adresse)
+  und Gruppen eine Rolle; Listen können eigene Rollen haben. Niemand vergibt mehr Rechte, als er selbst hat.
 - **Einträge durchsuchen, sortieren** (Spaltenköpfe oder Auswahlfeld) und als **Tabelle oder Karten** ansehen;
   die Ansicht merkt sich das Gerät pro Liste. Die Übersicht filtert nach Status (offen, geschlossen, geplant, alles bestätigt).
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.

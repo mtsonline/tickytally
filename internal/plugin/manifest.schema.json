@@ -23,7 +23,8 @@
         "properties": {
           "key": { "$ref": "#/$defs/key" },
           "label": { "$ref": "#/$defs/text" },
-          "default": { "type": "boolean", "description": "every full account has it without a grant" }
+          "scope": { "enum": ["global", "list"], "description": "global (default): for the whole app; list: inside one list" },
+          "default": { "type": "boolean", "description": "global only: part of the built-in role for all full accounts when it is created" }
         }
       }
     },
