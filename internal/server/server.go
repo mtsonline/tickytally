@@ -626,7 +626,7 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request, p *auth.Pri
 	if err != nil {
 		return err
 	}
-	if !l.CanManage {
+	if !l.CanRead {
 		return apperr.Forbidden("err.forbidden")
 	}
 	rs, err := s.Lists.Reviews(r.Context(), l)

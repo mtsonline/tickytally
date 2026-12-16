@@ -705,3 +705,89 @@ func TestReview(t *testing.T) {
 	a.must("POST", "/lists/"+created.ID+"/reviews", map[string]any{"user_id": 0}, nil, 200)
 	anon.must("GET", "/reviews/"+at, nil, nil, 404)
 }
+
+func TestListRoles(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var lead, cash, team struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Leitung"}, &lead, 200)
+	a.must("POST", "/groups", map[string]any{"name": "Kasse"}, &cash, 200)
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &team, 200)
+	owner, mgr, reader, member := e.client(), e.client(), e.client(), e.client()
+	owner.login("owner@example.com")
+	mgr.login("mgr@example.com")
+	reader.login("reader@example.com")
+	member.login("member@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	groupsOf := map[string][]int64{"mgr@example.com": {lead.ID}, "reader@example.com": {cash.ID}, "member@example.com": {team.ID}}
+	for _, x := range users {
+		if g, ok := groupsOf[x.Email]; ok {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": g}, nil, 200)
+		}
+	}
+	// invalid roles
+	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": lead.ID, "role": "boss"}}}), nil, 400)
+	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": lead.ID, "role": "read"}, {"group_id": lead.ID, "role": "manage"}}}), nil, 400)
+	owner.must("POST", "/lists", signupList(map[string]any{"roles": []map[string]any{{"group_id": 99999, "role": "read"}}}), nil, 400)
+
+	roles := []map[string]any{{"group_id": lead.ID, "role": "manage"}, {"group_id": cash.ID, "role": "read"}}
+	var created struct{ ID string }
+	owner.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}, "roles": roles}), &created, 201)
+	path := "/lists/" + created.ID
+	var l lists.List
+	member.must("GET", path, nil, &l, 200)
+	if l.CanManage || l.CanRead || len(l.Roles) != 0 || len(l.GroupIDs) != 0 {
+		t.Fatalf("member sees too much: %+v", l)
+	}
+	member.must("POST", path+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "M"}}, nil, 201)
+
+	// readers see all entries with e-mail, may export, but change nothing
+	var ents struct{ Entries []lists.Entry }
+	reader.must("GET", path+"/entries", nil, &ents, 200)
+	if len(ents.Entries) != 1 || ents.Entries[0].Email != "member@example.com" {
+		t.Fatalf("reader entries: %+v", ents.Entries)
+	}
+	if code := reader.do("GET", path+"/export.csv", nil, nil); code != 200 {
+		t.Fatalf("reader export: %d", code)
+	}
+	reader.must("GET", path+"/reviews", nil, nil, 200)
+	reader.must("POST", path+"/reviews", map[string]any{}, nil, 403)
+	reader.must("PUT", path, signupList(nil), nil, 403)
+	reader.must("DELETE", fmt.Sprintf("%s/entries/%d", path, ents.Entries[0].ID), nil, nil, 403)
+	var rl lists.List
+	reader.must("GET", path, nil, &rl, 200)
+	if rl.Role != "read" || !rl.CanRead || rl.CanManage {
+		t.Fatalf("reader rights: %+v", rl)
+	}
+
+	// managers change the list, but not its roles, and may not delete it
+	var ml lists.List
+	mgr.must("GET", path, nil, &ml, 200)
+	if ml.Role != "manage" || !ml.CanManage || ml.CanDelete || len(ml.Roles) != 2 {
+		t.Fatalf("manager rights: %+v", ml)
+	}
+	upd := signupList(map[string]any{"title": "Neu", "visibility": "groups", "group_ids": []int64{team.ID}})
+	mgr.must("PUT", path, upd, nil, 200) // without roles: they stay
+	upd["roles"] = []map[string]any{{"group_id": cash.ID, "role": "read"}, {"group_id": lead.ID, "role": "manage"}}
+	mgr.must("PUT", path, upd, nil, 200) // same roles, other order
+	upd["roles"] = []map[string]any{{"group_id": lead.ID, "role": "manage"}, {"group_id": cash.ID, "role": "manage"}}
+	mgr.must("PUT", path, upd, nil, 403)
+	mgr.must("DELETE", path, nil, nil, 403)
+	mgr.must("DELETE", fmt.Sprintf("%s/entries/%d", path, ents.Entries[0].ID), nil, nil, 200)
+
+	// the overview shows the own role
+	var ov []lists.Summary
+	mgr.must("GET", "/lists", nil, &ov, 200)
+	if len(ov) != 1 || ov[0].Role != "manage" || ov[0].Title != "Neu" {
+		t.Fatalf("manager overview: %+v", ov)
+	}
+
+	// the owner changes the roles; the reader loses access
+	owner.must("PUT", path, upd, nil, 200)
+	upd["roles"] = []map[string]any{}
+	owner.must("PUT", path, upd, nil, 200)
+	reader.must("GET", path, nil, nil, 404)
+	mgr.must("GET", path, nil, nil, 404)
+	owner.must("DELETE", path, nil, nil, 200)
+}

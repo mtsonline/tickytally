@@ -27,6 +27,7 @@ const (
 	maxText      = 1000
 	maxEntries   = 10000
 	maxReminders = 3
+	maxRoles     = 100
 )
 
 type Column struct {
@@ -55,13 +56,17 @@ type List struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"`
+	Roles         []Role         `json:"roles"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	// for the caller
 	Expired    bool   `json:"expired"`   // closes_at has passed
 	Published  bool   `json:"published"` // publish_at has passed (or is not set)
 	Review     Review `json:"review"`
-	CanManage  bool   `json:"can_manage"`
+	Role       string `json:"role"`       // owner, manage, read or empty (own role, without admin rights)
+	CanManage  bool   `json:"can_manage"` // change the list and all entries
+	CanRead    bool   `json:"can_read"`   // see all entries with e-mail, export
+	CanDelete  bool   `json:"can_delete"` // delete the list and change its roles (owner, admin)
 	CanEnter   bool   `json:"can_enter"`
 	EntryCount int    `json:"entry_count"`
 	MyEntries  int    `json:"my_entries"`
@@ -83,6 +88,13 @@ type Input struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"` // minutes before closes_at
+	Roles         []Role         `json:"roles"`     // nil when changing: keep the roles
+}
+
+// Role gives the members of a group a role in one list.
+type Role struct {
+	GroupID int64  `json:"group_id"`
+	Role    string `json:"role"` // manage | read
 }
 
 // Review counts the review requests of a list and their confirmations.
@@ -203,6 +215,16 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 	if in.Reminders == nil {
 		in.Reminders = []int{}
 	}
+	if len(in.Roles) > maxRoles {
+		return apperr.BadRequest("err.roles")
+	}
+	seenRole := map[int64]bool{}
+	for _, r := range in.Roles {
+		if (r.Role != "manage" && r.Role != "read") || seenRole[r.GroupID] {
+			return apperr.BadRequest("err.roles")
+		}
+		seenRole[r.GroupID] = true
+	}
 	s, err := plugin.Settings(def, in.Settings)
 	if err != nil {
 		return apperr.BadRequest("err.setting")
@@ -241,6 +263,9 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
 			return err
 		}
+		if err := setRoles(ctx, tx, id, in.Roles); err != nil {
+			return err
+		}
 		return audit.Log(ctx, tx, p.UserID, "list.create", "list", id, nil, in)
 	})
 	return pid, err
@@ -261,32 +286,93 @@ func setGroups(ctx context.Context, tx pgx.Tx, id int64, groups []int64) error {
 	return nil
 }
 
+func setRoles(ctx context.Context, tx pgx.Tx, id int64, roles []Role) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM list_roles WHERE list_id=$1`, id); err != nil {
+		return err
+	}
+	for _, r := range roles {
+		if _, err := tx.Exec(ctx, `INSERT INTO list_roles (list_id, group_id, role) VALUES ($1,$2,$3)`, id, r.GroupID, r.Role); err != nil {
+			if strings.Contains(err.Error(), "23503") {
+				return apperr.BadRequest("err.groups")
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// sameRoles compares two role sets regardless of order.
+func sameRoles(a, b []Role) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	m := map[int64]string{}
+	for _, r := range a {
+		m[r.GroupID] = r.Role
+	}
+	for _, r := range b {
+		if m[r.GroupID] != r.Role {
+			return false
+		}
+	}
+	return true
+}
+
 const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,''), u.email), l.title, l.description, l.columns, l.settings,
 	l.visibility, l.allow_guests, l.entries_public, l.closed, l.created_at, l.updated_at, l.deleted_at IS NOT NULL,
 	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
 	l.publish_at, l.closes_at, l.reminders,
+	coalesce((SELECT jsonb_agg(jsonb_build_object('group_id', r.group_id, 'role', r.role) ORDER BY r.group_id) FROM list_roles r WHERE r.list_id=l.id), '[]'),
 	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL)`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
 		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
-		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Review.Requested, &l.Review.Confirmed)
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Roles, &l.Review.Requested, &l.Review.Confirmed)
 	now := time.Now()
 	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
 	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
 	return l, err
 }
 
+// role is the own role of p in the list: owner, manage, read or "".
+// Guests never get a role.
+func (l *List) role(p *auth.Principal) string {
+	if p == nil || p.Guest() {
+		return ""
+	}
+	if p.UserID == l.OwnerID {
+		return "owner"
+	}
+	best := ""
+	for _, r := range l.Roles {
+		for _, g := range p.Groups {
+			if g == r.GroupID && (r.Role == "manage" || best == "") {
+				best = r.Role
+			}
+		}
+	}
+	return best
+}
+
+func (l *List) canDelete(p *auth.Principal) bool {
+	return l.role(p) == "owner" || (p != nil && !p.Guest() && p.Admin())
+}
+
 func (l *List) canManage(p *auth.Principal) bool {
-	return p != nil && !p.Guest() && (p.UserID == l.OwnerID || p.Admin())
+	return l.canDelete(p) || l.role(p) == "manage"
+}
+
+func (l *List) canRead(p *auth.Principal) bool {
+	return l.canManage(p) || l.role(p) == "read"
 }
 
 func (l *List) canView(p *auth.Principal) bool {
 	if l.deleted {
 		return false
 	}
-	if l.canManage(p) {
+	if l.canRead(p) {
 		return true
 	}
 	if !l.Published {
@@ -327,8 +413,7 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 	if err != nil {
 		return nil, err
 	}
-	l.CanManage = l.canManage(p)
-	l.CanEnter = l.canEnter(p)
+	l.setRights(p)
 	var uid int64
 	if p != nil {
 		uid = p.UserID
@@ -338,6 +423,22 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 		return nil, err
 	}
 	return l, nil
+}
+
+func (l *List) setRights(p *auth.Principal) {
+	l.Role = l.role(p)
+	l.CanManage = l.canManage(p)
+	l.CanRead = l.canRead(p)
+	l.CanDelete = l.canDelete(p)
+	l.CanEnter = l.canEnter(p)
+	if !l.CanManage {
+		l.redact()
+	}
+}
+
+// redact hides who has access (groups, roles) from those who may not change it.
+func (l *List) redact() {
+	l.GroupIDs, l.Roles = []int64{}, []Role{}
 }
 
 // Get returns a list the caller may see.
@@ -392,6 +493,13 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := setGroups(ctx, tx, l.ID, in.GroupIDs); err != nil {
 			return err
 		}
+		if in.Roles == nil {
+			in.Roles = l.Roles
+		} else if !sameRoles(in.Roles, l.Roles) && !l.CanDelete {
+			return apperr.Forbidden("err.roles_owner")
+		} else if err := setRoles(ctx, tx, l.ID, in.Roles); err != nil {
+			return err
+		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
 	})
 }
@@ -403,7 +511,7 @@ func (s *Service) Delete(ctx context.Context, p *auth.Principal, pid string) err
 		if err != nil {
 			return err
 		}
-		if !l.CanManage {
+		if !l.CanDelete {
 			return apperr.Forbidden("err.forbidden")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE lists SET deleted_at=now() WHERE id=$1`, l.ID); err != nil {
@@ -428,6 +536,7 @@ type Summary struct {
 	Mine       bool       `json:"mine"`
 	EntryCount int        `json:"entry_count"`
 	MyEntries  int        `json:"my_entries"`
+	Role       string     `json:"role"` // own role: owner, manage, read or empty
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
@@ -437,6 +546,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	rows, err := s.Pool.Query(ctx, `SELECT `+listCols+` FROM lists l JOIN users u ON u.id=l.owner_id
 		WHERE l.deleted_at IS NULL AND (l.owner_id=$1 OR $2 OR l.visibility IN ('public','authenticated')
 		  OR EXISTS (SELECT 1 FROM list_groups g WHERE g.list_id=l.id AND g.group_id = ANY($3))
+		  OR EXISTS (SELECT 1 FROM list_roles r WHERE r.list_id=l.id AND r.group_id = ANY($3))
 		  OR EXISTS (SELECT 1 FROM entries e WHERE e.list_id=l.id AND e.user_id=$1))
 		ORDER BY l.updated_at DESC LIMIT 500`, p.UserID, p.Admin(), p.Groups)
 	if err != nil {
@@ -472,7 +582,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 		}
 		out = append(out, Summary{ID: l.PublicID, Type: l.Type, Title: l.Title, Owner: l.OwnerName, Visibility: l.Visibility,
 			Closed: l.Closed, Expired: l.Expired, Published: l.Published, Confirmed: l.Review.Done(), ClosesAt: l.ClosesAt,
-			Mine: l.OwnerID == p.UserID, UpdatedAt: l.UpdatedAt})
+			Mine: l.OwnerID == p.UserID, Role: l.role(p), UpdatedAt: l.UpdatedAt})
 		ids = append(ids, l.ID)
 	}
 	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
@@ -693,7 +803,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 	if p != nil {
 		uid = p.UserID
 	}
-	all := l.CanManage || (l.EntriesPublic && p != nil)
+	all := l.CanRead || (l.EntriesPublic && p != nil)
 	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, u.email, e."values", e.created_at, e.updated_at
 		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND ($2 OR e.user_id=$3) ORDER BY e.id`, l.ID, all, uid)
 	if err != nil {
@@ -707,7 +817,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 			return nil, nil, err
 		}
 		e.Mine = e.UserID == uid
-		if l.CanManage {
+		if l.CanRead {
 			if e.Name == "" {
 				e.Name = e.Email
 			}
@@ -727,7 +837,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 // Missing lists people below the minimum number of entries (managers only).
 func (s *Service) Missing(l *List, entries []Entry) []map[string]any {
 	min, _ := l.Settings["per_user_min"].(float64)
-	if min <= 0 || !l.CanManage {
+	if min <= 0 || !l.CanRead {
 		return nil
 	}
 	count := map[string]int{}

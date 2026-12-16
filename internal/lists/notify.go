@@ -196,9 +196,9 @@ type ReviewStatus struct {
 	ConfirmedAt *time.Time `json:"confirmed_at"`
 }
 
-// Reviews lists the review requests of a list (manager).
+// Reviews lists the review requests of a list (managers and readers).
 func (s *Service) Reviews(ctx context.Context, l *List) ([]ReviewStatus, error) {
-	if !l.CanManage {
+	if !l.CanRead {
 		return nil, nil
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT u.id, coalesce(nullif(u.name,''), u.email), u.email, r.requested_at, r.confirmed_at
@@ -248,6 +248,7 @@ func (s *Service) Review(ctx context.Context, token string) (*ReviewView, error)
 	if err != nil {
 		return nil, err
 	}
+	l.redact()
 	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, '', e."values", e.created_at, e.updated_at
 		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND e.user_id=$2 ORDER BY e.id`, l.ID, uid)
 	if err != nil {
