@@ -71,6 +71,7 @@ const routes = [
   [/^#\/new\/([a-z0-9_]+)$/, (type) => editList(null, type)],
   [/^#\/l\/([\w-]+)$/, showList],
   [/^#\/l\/([\w-]+)\/edit$/, (id) => editList(id)],
+  [/^#\/review\/([\w-]+)$/, reviewView],
   [/^#\/profile$/, profile],
   [/^#\/admin$/, adminView],
 ];
@@ -159,6 +160,17 @@ async function loginLink(token) {
     } }, t('login.confirm')));
 }
 
+// ------------------------------------------------------------ status
+
+/** Status of a list as text (never by colour alone). */
+function listStatus(l) {
+  if (!l.published && l.publish_at) return t('list.scheduled', { date: fmtDate(l.publish_at) });
+  if (l.closed || l.expired) return t('list.closed');
+  return l.closes_at ? t('list.open_until', { date: fmtDate(l.closes_at) }) : t('list.open');
+}
+
+const confirmedBadge = () => h('span', { class: 'badge ok' }, t('review.all_confirmed'));
+
 // ------------------------------------------------------------ home
 
 async function home() {
@@ -170,8 +182,9 @@ async function home() {
     const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase() } },
       h('a', { href: `#/l/${l.id}` }, l.title),
       h('p', { class: 'muted' }, [
-        l.closed ? t('list.closed') : t('list.open'), ' · ', t('list.entries_n', { n: l.entry_count }),
-        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })]]))));
+        listStatus(l), ' · ', t('list.entries_n', { n: l.entry_count }),
+        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })]]),
+      l.confirmed ? confirmedBadge() : null)));
     return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
       items.length ? ul : h('p', { class: 'muted' }, empty));
   };
@@ -250,7 +263,7 @@ function entryForm(list, entry, onDone) {
 async function showList(id, editEntry) {
   const { list, entries, missing } = await get(`/lists/${id}/entries`);
   const info = h('p', { class: 'muted' }, [
-    list.closed ? t('list.closed') : t('list.open'), ' · ', t('list.by', { owner: list.owner }),
+    listStatus(list), ' · ', t('list.by', { owner: list.owner }),
     ' · ', t('list.entries_n', { n: list.entry_count }),
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
   const parts = [info];
@@ -276,6 +289,7 @@ async function showList(id, editEntry) {
   if (missing && missing.length) {
     parts.push(h('section', {}, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
   }
+  if (list.can_manage) parts.push(await reviewSection(list, entries));
   page(list.title, ...parts);
   // editing an entry: the focus goes to its first field, not to the heading
   if (editEntry) main().querySelector('form input, form select')?.focus();
@@ -346,6 +360,83 @@ function exportDialog(list) {
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
 }
 
+// ------------------------------------------------------------ review
+
+/** Manager part: request reviews and see who confirmed. */
+async function reviewSection(list, entries) {
+  const rs = await get(`/lists/${list.id}/reviews`);
+  const reload = () => showList(list.id);
+  const request = (userId, title, text) => confirmDialog(title, text, t('review.send'), async () => {
+    const r = await post(`/lists/${list.id}/reviews`, { user_id: userId });
+    announce(t('review.sent', { n: r.requested }));
+    reload();
+  });
+  const done = rs.filter(r => r.confirmed_at).length;
+  const capId = uid('cap');
+  const parts = [h('h2', { id: capId }, t('review.title')), h('p', { class: 'help' }, t('review.help'))];
+  if (rs.length) {
+    parts.push(h('p', {}, t('review.count', { n: done, of: rs.length }), ' ', rs.length === done ? confirmedBadge() : null),
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('entries.who')), h('th', { scope: 'col' }, t('review.requested')), h('th', { scope: 'col' }, t('review.state')), h('th', { scope: 'col' }, t('entries.actions')))),
+        h('tbody', {}, rs.map(r => h('tr', {},
+          h('th', { scope: 'row' }, r.name, r.name !== r.email ? h('span', { class: 'muted block' }, r.email) : null),
+          h('td', {}, fmtDate(r.requested_at)),
+          h('td', {}, r.confirmed_at ? h('span', { class: 'badge ok' }, t('review.confirmed_at', { date: fmtDate(r.confirmed_at) })) : t('review.open')),
+          h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
+            t('review.resend'), h('span', { class: 'sr-only' }, ` (${r.name})`)))))))));
+  }
+  if (entries.length) parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => request(0, t('review.all_title'), t('review.all_text')) }, t('review.all'))));
+  else parts.push(h('p', { class: 'muted' }, t('review.nobody')));
+  return h('section', {}, parts);
+}
+
+/** Review link: one person checks, changes and confirms the own entries. No login needed. */
+async function reviewView(token, editEntry) {
+  const v = await get(`/reviews/${token}`);
+  const { list, entries } = v;
+  const reload = () => reviewView(token);
+  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
+  if (list.description) parts.push(h('p', { class: 'description' }, list.description));
+  parts.push(h('p', {}, t('review.intro', { name: v.name })));
+  if (editEntry) {
+    const inputs = list.columns.map(c => inputFor(c, editEntry.values[c.id]));
+    const err = errBox();
+    parts.push(h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
+      ev.preventDefault();
+      inputs.forEach(i => setFieldError(i, ''));
+      try {
+        await put(`/reviews/${token}/entries/${editEntry.id}`, { values: readValues(inputs, list.columns) });
+        announce(t('entry.saved'));
+        reload();
+      } catch (e) {
+        formError(err, e, list.columns);
+        const col = String(e.message || '').split(':')[1];
+        const bad = inputs.find(i => i.dataset.col === col);
+        if (bad) { setFieldError(bad, errText(e, list.columns)); bad.focus(); }
+      }
+    } }, h('h2', {}, t('entry.edit')), list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required })),
+    err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')), h('button', { class: 'btn', type: 'button', onclick: reload }, t('cancel')))));
+  }
+  const capId = uid('cap');
+  parts.push(h('section', {}, h('h2', { id: capId }, t('entries.mine')), entries.length
+    ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
+      h('thead', {}, h('tr', {}, list.columns.map(c => h('th', { scope: 'col' }, c.label)), h('th', { scope: 'col' }, t('entries.actions')))),
+      h('tbody', {}, entries.map((e, i) => h('tr', {}, list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
+        h('td', {}, h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n: i + 1 }), onclick: () => reviewView(token, e) }, t('edit'))))))))
+    : h('p', { class: 'muted' }, t('entries.none'))));
+  const result = h('p', { role: 'status' });
+  if (v.confirmed_at) result.append(h('span', { class: 'badge ok' }, t('review.confirmed_at', { date: fmtDate(v.confirmed_at) })));
+  else if (!editEntry) {
+    const err = errBox();
+    parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
+      try { await post(`/reviews/${token}/confirm`); announce(t('review.thanks')); reload(); } catch (e) { formError(err, e); }
+    } }, t('review.confirm'))), err);
+  }
+  parts.push(result);
+  page(t('review.page_title', { title: list.title }), ...parts);
+  if (editEntry) main().querySelector('form input, form select')?.focus();
+}
+
 // ------------------------------------------------------------ list editor
 
 async function editList(id, type) {
@@ -405,6 +496,19 @@ async function editList(id, type) {
   const guests = h('input', { type: 'checkbox', checked: !!list?.allow_guests });
   const pub = h('input', { type: 'checkbox', checked: !!list?.entries_public });
   const closed = h('input', { type: 'checkbox', checked: !!list?.closed });
+  // schedule: dates in local time, reminders as number + unit
+  const publishAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.publish_at) });
+  const closesAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.closes_at) });
+  const units = [['minutes', 1], ['hours', 60], ['days', 1440]];
+  const remRows = [0, 1, 2].map(i => {
+    const m = list?.reminders?.[i];
+    const [unit, f] = m ? [...units].reverse().find(([, f]) => m % f === 0) : ['hours', 60];
+    const num = h('input', { type: 'number', min: '1', step: '1', inputmode: 'numeric', value: m ? String(m / f) : '' });
+    const sel = h('select', {}, units.map(([u, f2]) => h('option', { value: String(f2), selected: u === unit }, t('unit.' + u))));
+    return { num, sel, el: h('fieldset', { class: 'inline' }, h('legend', {}, t('schedule.reminder_n', { n: i + 1 })), field(t('schedule.amount'), num), field(t('schedule.unit'), sel)) };
+  });
+  const remHelp = h('p', { class: 'help', id: uid('help') }, t('schedule.reminders_help'));
+  const remFs = h('fieldset', { 'aria-describedby': remHelp.id }, h('legend', {}, t('schedule.reminders')), remHelp, remRows.map(r => r.el));
   const syncVis = () => { const v = vis.find(r => r.checked).value; groupFs.hidden = v !== 'groups'; guests.disabled = v !== 'public'; if (v !== 'public') guests.checked = false; };
   vis.forEach(r => r.addEventListener('change', syncVis));
   syncVis();
@@ -417,7 +521,9 @@ async function editList(id, type) {
     for (const el of form.querySelectorAll('[data-key]')) settings[el.dataset.key] = el.dataset.type === 'boolean' ? el.checked : Number(el.value);
     const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined })),
       settings, visibility: vis.find(r => r.checked).value, group_ids: groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
-      allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked };
+      allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
+      publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
+      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
@@ -430,6 +536,9 @@ async function editList(id, type) {
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
     groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
     field(t('edit.closed'), closed)),
+  h('section', {}, h('h2', {}, t('edit.schedule')),
+    field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
+    field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
@@ -552,6 +661,15 @@ async function adminView() {
 }
 
 // ------------------------------------------------------------ updates
+
+/** ISO time -> value of <input type=datetime-local> in local time. */
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;

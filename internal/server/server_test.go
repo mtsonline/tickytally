@@ -551,7 +551,7 @@ func TestSchedule(t *testing.T) {
 	var later, expired struct{ ID string }
 	a.must("POST", "/lists", signupList(map[string]any{"publish_at": future}), &later, 201)
 	a.must("POST", "/lists", signupList(map[string]any{"closes_at": future, "publish_at": future}), nil, 400) // publish must be before close
-	a.must("POST", "/lists", signupList(map[string]any{"reminders": []int{60}}), nil, 400)                     // reminders need closes_at
+	a.must("POST", "/lists", signupList(map[string]any{"reminders": []int{60}}), nil, 400)                    // reminders need closes_at
 	a.must("POST", "/lists", signupList(map[string]any{"closes_at": future, "reminders": []int{60, 60}}), nil, 400)
 	a.must("POST", "/lists", signupList(map[string]any{"closes_at": past}), &expired, 201)
 	u := e.client()
