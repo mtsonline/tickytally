@@ -1,0 +1,149 @@
+// Command tickytally runs the server and a few administration commands.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/config"
+	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/lists"
+	"github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/server"
+	_ "github.com/mtsonline/tickytally/plugins/all"
+	"github.com/mtsonline/tickytally/web"
+)
+
+// version is set when building (-ldflags "-X main.version=…").
+var version = "dev"
+
+const usage = `tickytally serve              start the server (runs pending migrations first)
+tickytally admin EMAIL [NAME] create or promote an administrator
+tickytally version            print the version
+Settings come from environment variables, see README.`
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	if len(os.Args) < 2 {
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(ctx)
+	case "admin":
+		err = admin(ctx, os.Args[2:])
+	case "version":
+		fmt.Println(version)
+	default:
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		slog.Error("failed", "err", err)
+		os.Exit(1)
+	}
+}
+
+type app struct {
+	auth   *auth.Service
+	lists  *lists.Service
+	sender *mail.Sender
+}
+
+func setup(ctx context.Context) (*config.Config, *app, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	sources := []db.Source{db.CoreSource()}
+	for _, p := range plugin.All() {
+		if p.Migrations != nil {
+			sources = append(sources, db.Source{Name: "plugin:" + p.Manifest.ID, Files: p.Migrations})
+		}
+	}
+	if err := db.Migrate(ctx, pool, sources); err != nil {
+		return nil, nil, err
+	}
+	sender, err := mail.NewSender(pool, cfg.SMTP, cfg.MailFrom, cfg.BaseURL.Hostname())
+	if err != nil {
+		return nil, nil, err
+	}
+	as, err := auth.New(pool, sender, cfg.BaseURL, cfg.Registration)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool}, sender: sender}, nil
+}
+
+func serve(ctx context.Context) error {
+	cfg, a, err := setup(ctx)
+	if err != nil {
+		return err
+	}
+	go a.sender.Run(ctx)
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := a.auth.Cleanup(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("cleanup", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	s := &server.Server{Auth: a.auth, Lists: a.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: version,
+		TrustProxy: cfg.TrustProxy, Wake: a.sender.Wake}
+	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	slog.Info("listening", "addr", cfg.Listen, "url", cfg.BaseURL.String(), "version", version)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func admin(ctx context.Context, args []string) error {
+	if len(args) < 1 {
+		return errors.New("usage: tickytally admin EMAIL [NAME]")
+	}
+	name := ""
+	if len(args) > 1 {
+		name = args[1]
+	}
+	_, a, err := setup(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := a.auth.Bootstrap(ctx, args[0], name); err != nil {
+		return err
+	}
+	fmt.Println("Administrator ready. Log in with the e-mail link on the start page.")
+	return nil
+}

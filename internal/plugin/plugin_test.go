@@ -1,0 +1,64 @@
+package plugin_test
+
+import (
+	"testing"
+
+	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/plugin"
+	_ "github.com/mtsonline/tickytally/plugins/all"
+)
+
+func TestRegisteredManifests(t *testing.T) {
+	if len(plugin.All()) < 2 {
+		t.Fatal("core and signup must be registered")
+	}
+	def, impl, ok := plugin.Type("signup")
+	if !ok || impl == nil || def.CreatePerm != "signup.create" {
+		t.Fatal("signup list type missing")
+	}
+}
+
+func TestInvalidManifests(t *testing.T) {
+	bad := map[string]string{
+		"unknown field":         `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"extra":1}`,
+		"missing translation":   `{"id":"x","name":{"de":"x"},"version":"1.0.0","kinds":["core"]}`,
+		"foreign permission":    `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"permissions":[{"key":"core.admin","label":{"de":"a","en":"a"}}]}`,
+		"undeclared createperm": `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create"}]}`,
+		"default out of range":  `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"n","type":"integer","min":1,"max":2,"default":5,"label":{"de":"a","en":"a"}}]}]}`,
+		"bad version":           `{"id":"x","name":{"de":"x","en":"x"},"version":"1","kinds":["core"]}`,
+	}
+	for name, raw := range bad {
+		if _, err := plugin.Parse([]byte(raw)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestUndeclaredPermissionRefused(t *testing.T) {
+	var p *auth.Principal
+	if p.Has("signup.create") {
+		t.Fatal("nil principal has a permission")
+	}
+	if (&auth.Principal{Kind: "user"}).Has("made.up") {
+		t.Fatal("undeclared permission granted")
+	}
+	if !(&auth.Principal{Kind: "user"}).Has("signup.create") {
+		t.Fatal("default permission missing")
+	}
+	if (&auth.Principal{Kind: "guest"}).Has("signup.create") {
+		t.Fatal("guest has a permission")
+	}
+}
+
+func TestSettings(t *testing.T) {
+	def, _, _ := plugin.Type("signup")
+	s, err := plugin.Settings(def, map[string]any{"per_user_max": 3.0})
+	if err != nil || s["per_user_max"] != 3.0 || s["capacity"] != 0.0 {
+		t.Fatalf("%v %v", s, err)
+	}
+	for _, in := range []map[string]any{{"per_user_max": 0.0}, {"per_user_max": 1.5}, {"per_user_max": "3"}, {"other": 1.0}} {
+		if _, err := plugin.Settings(def, in); err == nil {
+			t.Errorf("accepted %v", in)
+		}
+	}
+}

@@ -1,0 +1,309 @@
+// Package auth: login by e-mail link and passkey, sessions, API keys and
+// permission checks. There are no passwords.
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mtsonline/tickytally/internal/apperr"
+	"github.com/mtsonline/tickytally/internal/audit"
+	"github.com/mtsonline/tickytally/internal/db"
+	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/plugin"
+)
+
+const (
+	SessionTTL   = 30 * 24 * time.Hour
+	LinkTTL      = 15 * time.Minute
+	linksPerHour = 5
+)
+
+// Principal is the person behind a request.
+type Principal struct {
+	UserID int64   `json:"id"`
+	Email  string  `json:"email"`
+	Name   string  `json:"name"`
+	Kind   string  `json:"kind"` // user | guest
+	Lang   string  `json:"lang"`
+	Groups []int64 `json:"groups"`
+	perms  map[string]bool
+	admin  bool
+}
+
+// Guest reports an account that was created only to sign up on a list.
+func (p *Principal) Guest() bool { return p != nil && p.Kind == "guest" }
+
+// Admin reports the permission core.admin.
+func (p *Principal) Admin() bool { return p != nil && p.admin }
+
+// Has checks a permission. Keys that no manifest declares are refused.
+func (p *Principal) Has(key string) bool {
+	def, ok := plugin.PermissionDef(key)
+	if !ok {
+		slog.Error("undeclared permission checked", "key", key)
+		return false
+	}
+	if p == nil || p.Guest() {
+		return false
+	}
+	return p.admin || def.Default || p.perms[key]
+}
+
+// Perms lists the permissions the person has (for the frontend).
+func (p *Principal) Perms() []string {
+	out := []string{}
+	for _, d := range plugin.Permissions() {
+		if p.Has(d.Key) {
+			out = append(out, d.Key)
+		}
+	}
+	return out
+}
+
+type Service struct {
+	Pool         *pgxpool.Pool
+	Sender       *imail.Sender
+	BaseURL      *url.URL
+	Registration bool
+	WA           *webauthn.WebAuthn
+}
+
+func New(pool *pgxpool.Pool, sender *imail.Sender, base *url.URL, registration bool) (*Service, error) {
+	wa, err := webauthn.New(&webauthn.Config{
+		RPID:          base.Hostname(),
+		RPDisplayName: "Tickytally",
+		RPOrigins:     []string{base.Scheme + "://" + base.Host},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Service{Pool: pool, Sender: sender, BaseURL: base, Registration: registration, WA: wa}, nil
+}
+
+// NewToken returns a random token and its SHA-256 (only the hash is stored).
+func NewToken(prefix string) (string, []byte) {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	t := prefix + base64.RawURLEncoding.EncodeToString(b)
+	return t, Hash(t)
+}
+
+func Hash(t string) []byte {
+	h := sha256.Sum256([]byte(t))
+	return h[:]
+}
+
+// NormEmail checks and lower-cases an address.
+func NormEmail(s string) (string, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Address != s || len(s) > 254 {
+		return "", apperr.BadRequest("err.email")
+	}
+	return s, nil
+}
+
+// SafeNext keeps only local paths as return target.
+func SafeNext(n string) string {
+	if n == "" || !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") || strings.ContainsAny(n, "\\\r\n") {
+		return "/"
+	}
+	return n
+}
+
+// RequestLink sends a login link if the address may log in. The answer is
+// always the same, so nobody learns which addresses have an account.
+// guestOK: the request comes from a list that allows sign-up without account.
+func (s *Service) RequestLink(ctx context.Context, email, next, lang string, guestOK bool) error {
+	email, err := NormEmail(email)
+	if err != nil {
+		return err
+	}
+	next = SafeNext(next)
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM login_links WHERE email=$1 AND created_at > now() - interval '1 hour'`, email).Scan(&n); err != nil {
+			return err
+		}
+		if n >= linksPerHour {
+			return nil // silently: same answer as always
+		}
+		var disabled *time.Time
+		var userLang string
+		err := tx.QueryRow(ctx, `SELECT disabled_at, lang FROM users WHERE email=$1`, email).Scan(&disabled, &userLang)
+		exists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if exists {
+			lang = userLang
+		}
+		if (exists && disabled != nil) || (!exists && !s.Registration && !guestOK) {
+			return nil
+		}
+		token, hash := NewToken("")
+		if _, err := tx.Exec(ctx, `INSERT INTO login_links (token_hash, email, guest, next, expires_at) VALUES ($1,$2,$3,$4,$5)`,
+			hash, email, !exists && !s.Registration, next, time.Now().Add(LinkTTL)); err != nil {
+			return err
+		}
+		link := s.BaseURL.String() + "/#/login/" + token
+		subj, body := linkMail(lang, link)
+		return imail.Enqueue(ctx, tx, email, subj, body)
+	})
+}
+
+func linkMail(lang, link string) (string, string) {
+	if lang == "en" {
+		return "Your login link for Tickytally", fmt.Sprintf("Hello,\n\nopen this link to log in to Tickytally:\n\n%s\n\nThe link works once and for 15 minutes. On the page, confirm with the button \"Log in\".\nIf you did not ask for it, you can ignore this mail.\n", link)
+	}
+	return "Dein Anmelde-Link für Tickytally", fmt.Sprintf("Hallo,\n\nmit diesem Link meldest du dich bei Tickytally an:\n\n%s\n\nDer Link gilt einmal und 15 Minuten lang. Bestätige auf der Seite mit „Anmelden“.\nWenn du ihn nicht angefordert hast, kannst du diese Mail ignorieren.\n", link)
+}
+
+// ConsumeLink redeems a login link (POST from the page, never on GET, so
+// mail scanners that open links do not use it up) and starts a session.
+func (s *Service) ConsumeLink(ctx context.Context, token string) (session string, next string, err error) {
+	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var email string
+		var guest bool
+		e := tx.QueryRow(ctx, `UPDATE login_links SET used_at = now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()
+			RETURNING email, guest, next`, Hash(token)).Scan(&email, &guest, &next)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return apperr.BadRequest("err.link_invalid")
+		}
+		if e != nil {
+			return e
+		}
+		var uid int64
+		var disabled *time.Time
+		e = tx.QueryRow(ctx, `SELECT id, disabled_at FROM users WHERE email=$1`, email).Scan(&uid, &disabled)
+		switch {
+		case errors.Is(e, pgx.ErrNoRows):
+			kind := "user"
+			if guest {
+				kind = "guest"
+			}
+			if e = tx.QueryRow(ctx, `INSERT INTO users (email, kind) VALUES ($1,$2) RETURNING id`, email, kind).Scan(&uid); e != nil {
+				return e
+			}
+			if e = audit.Log(ctx, tx, uid, "user.create", "user", uid, nil, map[string]any{"email": email, "kind": kind, "via": "login_link"}); e != nil {
+				return e
+			}
+		case e != nil:
+			return e
+		case disabled != nil:
+			return apperr.Forbidden("err.disabled")
+		}
+		session, e = s.newSession(ctx, tx, uid)
+		return e
+	})
+	return session, next, err
+}
+
+func (s *Service) newSession(ctx context.Context, q db.Querier, uid int64) (string, error) {
+	t, h := NewToken("")
+	_, err := q.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)`, h, uid, time.Now().Add(SessionTTL))
+	return t, err
+}
+
+// Logout ends a session.
+func (s *Service) Logout(ctx context.Context, token string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, Hash(token))
+	return err
+}
+
+// FromSession resolves a session cookie.
+func (s *Service) FromSession(ctx context.Context, token string) (*Principal, error) {
+	var uid int64
+	err := s.Pool.QueryRow(ctx, `SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()`, Hash(token)).Scan(&uid)
+	if err != nil {
+		return nil, err
+	}
+	return s.Load(ctx, uid)
+}
+
+// FromAPIKey resolves a bearer token.
+func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, error) {
+	var uid int64
+	err := s.Pool.QueryRow(ctx, `UPDATE api_keys SET last_used = now() WHERE token_hash=$1 RETURNING user_id`, Hash(token)).Scan(&uid)
+	if err != nil {
+		return nil, err
+	}
+	return s.Load(ctx, uid)
+}
+
+// Load reads a person with groups and permissions; disabled accounts fail.
+func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
+	p := &Principal{UserID: uid, perms: map[string]bool{}, Groups: []int64{}}
+	var disabled *time.Time
+	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, disabled_at FROM users WHERE id=$1`, uid).
+		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &disabled); err != nil {
+		return nil, err
+	}
+	if disabled != nil {
+		return nil, errors.New("disabled")
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT group_id FROM user_groups WHERE user_id=$1 ORDER BY group_id`, uid)
+	if err != nil {
+		return nil, err
+	}
+	if p.Groups, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+		return nil, err
+	}
+	rows, err = s.Pool.Query(ctx, `SELECT DISTINCT perm FROM grants WHERE user_id=$1 OR group_id = ANY($2)`, uid, p.Groups)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		p.perms[k] = true
+	}
+	if p.Kind == "guest" {
+		p.perms = map[string]bool{}
+	}
+	p.admin = p.perms["core.admin"]
+	return p, nil
+}
+
+// NewAPIKey creates a key for scripts and other tools; the token is shown once.
+func (s *Service) NewAPIKey(ctx context.Context, p *Principal, name string) (int64, string, error) {
+	if p.Guest() {
+		return 0, "", apperr.Forbidden("err.forbidden")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return 0, "", apperr.BadRequest("err.name")
+	}
+	t, h := NewToken("tt_")
+	var id int64
+	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (user_id, name, token_hash) VALUES ($1,$2,$3) RETURNING id`, p.UserID, name, h).Scan(&id); err != nil {
+			return err
+		}
+		return audit.Log(ctx, tx, p.UserID, "apikey.create", "api_key", id, nil, map[string]any{"name": name})
+	})
+	return id, t, err
+}
+
+// Cleanup removes expired sessions, links and challenges.
+func (s *Service) Cleanup(ctx context.Context) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now();
+		DELETE FROM login_links WHERE created_at < now() - interval '1 day';
+		DELETE FROM webauthn_challenges WHERE expires_at < now()`)
+	return err
+}

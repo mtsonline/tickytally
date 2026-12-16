@@ -1,0 +1,46 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect } from '@playwright/test';
+
+const MAILDIR = process.env.TT_E2E_MAILDIR || '/tmp/tt-e2e-mail';
+
+/** Waits for the newest login link mailed to an address (the outbox sends in the background). */
+export async function loginLink(email, after = 0) {
+  for (let i = 0; i < 100; i++) {
+    let files = [];
+    try { files = readdirSync(MAILDIR).filter(f => f.endsWith('.eml')).sort(); } catch {}
+    for (const f of files.reverse()) {
+      if (Number(f.split('-')[0]) / 1e6 < after) continue;
+      const raw = readFileSync(join(MAILDIR, f), 'utf8');
+      const cut = raw.indexOf('\r\n\r\n');
+      const head = raw.slice(0, cut), body = raw.slice(cut + 4);
+      if (!head.includes(`To: <${email}>`)) continue;
+      const text = body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+      const m = text.match(/#\/login\/([\w-]+)/);
+      if (m) return m[1];
+    }
+    await new Promise(r => setTimeout(r, 200));
+  }
+  throw new Error('no login link for ' + email);
+}
+
+/** Logs in by e-mail link through the user interface. */
+export async function loginByMail(page, email) {
+  const t0 = Date.now();
+  await page.goto('/');
+  await page.getByLabel('E-Mail-Adresse').fill(email);
+  await page.getByRole('button', { name: 'Anmelde-Link senden' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Link unterwegs' })).toBeVisible();
+  const token = await loginLink(email, t0);
+  await page.goto('/#/login/' + token);
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+}
+
+/** axe with the WCAG 2.2 A/AA rules; fails on any violation. */
+export async function checkA11y(page, what) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
+  const v = r.violations.map(x => `${x.id}: ${x.nodes.map(n => n.target.join(' ')).join(', ')}`);
+  expect(v, `axe violations in ${what}`).toEqual([]);
+}

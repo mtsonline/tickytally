@@ -1,0 +1,1634 @@
+{
+ "openapi": "3.1.1",
+ "info": {
+  "title": "Tickytally API",
+  "version": "1",
+  "description": "General API for the frontend and other tools. Changes within v1 only add. Writes with the session cookie need the header X-Requested-With: tickytally; with an API key (Authorization: Bearer tt_\u2026) they do not. Error messages are translation keys."
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "security": [
+  {
+   "session": []
+  },
+  {
+   "apiKey": []
+  }
+ ],
+ "paths": {
+  "/site": {
+   "get": {
+    "operationId": "site",
+    "summary": "Version, list types (from the plugin manifests) and permissions",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Site"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me": {
+   "get": {
+    "operationId": "me",
+    "summary": "The logged-in person (user is null without login)",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "updateMe",
+    "summary": "Change own name and language",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Profile"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/link": {
+   "post": {
+    "operationId": "requestLink",
+    "summary": "Send a login link by e-mail (same answer for every address; 5 per address and hour). With list: guest sign-up for a public list that allows it.",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/link/consume": {
+   "post": {
+    "operationId": "consumeLink",
+    "summary": "Redeem a login link once; sets the session cookie",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Next"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/logout": {
+   "post": {
+    "operationId": "logout",
+    "summary": "End the session",
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/passkey/begin": {
+   "post": {
+    "operationId": "passkeyLoginBegin",
+    "summary": "WebAuthn options for a login with a passkey",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PasskeyChallenge"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/passkey/finish": {
+   "post": {
+    "operationId": "passkeyLoginFinish",
+    "summary": "Check the assertion (body: PublicKeyCredential JSON, header X-Challenge); sets the session cookie",
+    "security": [],
+    "parameters": [
+     {
+      "name": "X-Challenge",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/passkeys": {
+   "get": {
+    "operationId": "passkeys",
+    "summary": "Own passkeys",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Passkey"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/passkeys/begin": {
+   "post": {
+    "operationId": "passkeyRegisterBegin",
+    "summary": "WebAuthn options to add a passkey",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PasskeyChallenge"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/passkeys/finish": {
+   "post": {
+    "operationId": "passkeyRegisterFinish",
+    "summary": "Store the new passkey (body: PublicKeyCredential JSON; headers X-Challenge, X-Passkey-Name URL-encoded)",
+    "parameters": [
+     {
+      "name": "X-Challenge",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "X-Passkey-Name",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/passkeys/{id}": {
+   "delete": {
+    "operationId": "deletePasskey",
+    "summary": "Delete an own passkey",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/apikeys": {
+   "get": {
+    "operationId": "apiKeys",
+    "summary": "Own API keys",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/APIKey"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createAPIKey",
+    "summary": "Create an API key; the token is returned only here",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Name"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NewAPIKey"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/apikeys/{id}": {
+   "delete": {
+    "operationId": "deleteAPIKey",
+    "summary": "Delete an own API key",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists": {
+   "get": {
+    "operationId": "lists",
+    "summary": "Own lists, lists with own entries and lists the caller may see (max. 500)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/ListSummary"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createList",
+    "summary": "Create a list (needs the create permission of the list type)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ListInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Created"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}": {
+   "get": {
+    "operationId": "getList",
+    "summary": "A list (public lists also without login)",
+    "security": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/List"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "updateList",
+    "summary": "Change a list (owner or admin). Values of removed columns stay stored; a column can be restored with its old id.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ListInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteList",
+    "summary": "Move a list to the trash (owner or admin)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/entries": {
+   "get": {
+    "operationId": "entries",
+    "summary": "Entries the caller may see; managers get all with e-mail and the people below the minimum",
+    "security": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entries"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "addEntry",
+    "summary": "Add an own entry",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntryInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/entries/{eid}": {
+   "put": {
+    "operationId": "updateEntry",
+    "summary": "Change an entry (own while the list is open, or as manager)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntryInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteEntry",
+    "summary": "Delete an entry (own while the list is open, or as manager)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/export.csv": {
+   "get": {
+    "operationId": "exportCSV",
+    "summary": "CSV export for the manager (UTF-8 with BOM, formulas neutralised)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "columns",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "column ids, comma separated; empty = all"
+     },
+     {
+      "name": "meta",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "0",
+        "1"
+       ]
+      },
+      "description": "1 = add name, e-mail, time"
+     },
+     {
+      "name": "sep",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "comma",
+        "semicolon"
+       ]
+      }
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "de",
+        "en"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "CSV",
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/users": {
+   "get": {
+    "operationId": "users",
+    "summary": "All accounts (admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/User"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createUser",
+    "summary": "Create an account (admin); the person logs in by e-mail link",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UserInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/users/{uid}": {
+   "put": {
+    "operationId": "updateUser",
+    "summary": "Change an account (admin); disabling ends its sessions",
+    "parameters": [
+     {
+      "name": "uid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UserInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/groups": {
+   "get": {
+    "operationId": "groups",
+    "summary": "Groups (permissions only for admins)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Group"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createGroup",
+    "summary": "Create a group (admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/groups/{gid}": {
+   "put": {
+    "operationId": "updateGroup",
+    "summary": "Rename a group and set its permissions (admin)",
+    "parameters": [
+     {
+      "name": "gid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteGroup",
+    "summary": "Delete a group (admin)",
+    "parameters": [
+     {
+      "name": "gid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/openapi.json": {
+   "get": {
+    "operationId": "openapi",
+    "summary": "This description",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OpenAPI document"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "enum": [
+         "bad_request",
+         "unauthorized",
+         "forbidden",
+         "not_found",
+         "conflict",
+         "rate_limited",
+         "internal"
+        ]
+       },
+       "message": {
+        "type": "string",
+        "description": "translation key, e.g. err.full; err.required:<column id> names the column"
+       }
+      }
+     }
+    }
+   },
+   "Text": {
+    "type": "object",
+    "required": [
+     "de",
+     "en"
+    ],
+    "properties": {
+     "de": {
+      "type": "string"
+     },
+     "en": {
+      "type": "string"
+     }
+    }
+   },
+   "Site": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "string"
+     },
+     "registration": {
+      "type": "boolean"
+     },
+     "list_types": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "permissions": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   },
+   "Me": {
+    "type": "object",
+    "properties": {
+     "user": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "id": {
+        "type": "integer"
+       },
+       "email": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "kind": {
+        "enum": [
+         "user",
+         "guest"
+        ]
+       },
+       "lang": {
+        "enum": [
+         "de",
+         "en"
+        ]
+       },
+       "groups": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       }
+      }
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "admin": {
+      "type": "boolean"
+     }
+    }
+   },
+   "Profile": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "lang": {
+      "enum": [
+       "de",
+       "en"
+      ]
+     }
+    }
+   },
+   "LinkRequest": {
+    "type": "object",
+    "required": [
+     "email"
+    ],
+    "properties": {
+     "email": {
+      "type": "string",
+      "format": "email"
+     },
+     "next": {
+      "type": "string",
+      "description": "local path to return to"
+     },
+     "lang": {
+      "enum": [
+       "de",
+       "en"
+      ]
+     },
+     "list": {
+      "type": "string"
+     }
+    }
+   },
+   "Token": {
+    "type": "object",
+    "required": [
+     "token"
+    ],
+    "properties": {
+     "token": {
+      "type": "string"
+     }
+    }
+   },
+   "Next": {
+    "type": "object",
+    "properties": {
+     "next": {
+      "type": "string"
+     }
+    }
+   },
+   "PasskeyChallenge": {
+    "type": "object",
+    "properties": {
+     "options": {
+      "type": "object"
+     },
+     "challenge": {
+      "type": "string"
+     }
+    }
+   },
+   "Passkey": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "last_used": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    }
+   },
+   "Name": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100
+     }
+    }
+   },
+   "APIKey": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "last_used": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    }
+   },
+   "NewAPIKey": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "token": {
+      "type": "string"
+     }
+    }
+   },
+   "Column": {
+    "type": "object",
+    "required": [
+     "label",
+     "type"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "empty for a new column"
+     },
+     "label": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "type": {
+      "enum": [
+       "text",
+       "number",
+       "email",
+       "date",
+       "checkbox",
+       "select"
+      ]
+     },
+     "required": {
+      "type": "boolean"
+     },
+     "options": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50
+     }
+    }
+   },
+   "ListInput": {
+    "type": "object",
+    "required": [
+     "title",
+     "columns",
+     "visibility"
+    ],
+    "properties": {
+     "type": {
+      "type": "string",
+      "description": "list type id, only when creating"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 5000
+     },
+     "columns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+       "$ref": "#/components/schemas/Column"
+      }
+     },
+     "settings": {
+      "type": "object",
+      "description": "as defined by the list type (GET /site)"
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "authenticated",
+       "groups"
+      ]
+     },
+     "group_ids": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "allow_guests": {
+      "type": "boolean",
+      "description": "only with visibility public"
+     },
+     "entries_public": {
+      "type": "boolean"
+     },
+     "closed": {
+      "type": "boolean"
+     }
+    }
+   },
+   "List": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ListInput"
+     },
+     {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "owner": {
+        "type": "string"
+       },
+       "created_at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "updated_at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "can_manage": {
+        "type": "boolean"
+       },
+       "can_enter": {
+        "type": "boolean"
+       },
+       "entry_count": {
+        "type": "integer"
+       },
+       "my_entries": {
+        "type": "integer"
+       }
+      }
+     }
+    ]
+   },
+   "ListSummary": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string"
+     },
+     "closed": {
+      "type": "boolean"
+     },
+     "mine": {
+      "type": "boolean"
+     },
+     "entry_count": {
+      "type": "integer"
+     },
+     "my_entries": {
+      "type": "integer"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "Created": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    }
+   },
+   "CreatedID": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     }
+    }
+   },
+   "EntryInput": {
+    "type": "object",
+    "required": [
+     "values"
+    ],
+    "properties": {
+     "values": {
+      "type": "object",
+      "description": "column id \u2192 value (string, number, boolean)"
+     }
+    }
+   },
+   "Entry": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string",
+      "description": "only for the manager"
+     },
+     "values": {
+      "type": "object"
+     },
+     "mine": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "Entries": {
+    "type": "object",
+    "properties": {
+     "list": {
+      "$ref": "#/components/schemas/List"
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Entry"
+      }
+     },
+     "missing": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   },
+   "User": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "email": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "user",
+       "guest"
+      ]
+     },
+     "lang": {
+      "type": "string"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "UserInput": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string",
+      "description": "only when creating"
+     },
+     "name": {
+      "type": "string"
+     },
+     "lang": {
+      "enum": [
+       "de",
+       "en"
+      ]
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Group": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "members": {
+      "type": "integer"
+     },
+     "perms": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "GroupInput": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "perms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "responses": {
+   "Error": {
+    "description": "Error",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "securitySchemes": {
+   "session": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "tt_session"
+   },
+   "apiKey": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "API key from the profile (tt_\u2026)"
+   }
+  }
+ }
+}

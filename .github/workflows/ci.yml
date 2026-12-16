@@ -1,0 +1,62 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go (vet, tests with PostgreSQL, vulnerabilities)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env: { POSTGRES_USER: tt, POSTGRES_PASSWORD: tt, POSTGRES_DB: tt }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U tt" --health-interval 5s --health-retries 20
+    env:
+      TT_TEST_DATABASE_URL: postgres://tt:tt@localhost:5432/tt?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version-file: go.mod }
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  e2e:
+    name: Browser tests (Playwright, axe WCAG 2.2 AA)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env: { POSTGRES_USER: tt, POSTGRES_PASSWORD: tt, POSTGRES_DB: tt }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U tt" --health-interval 5s --health-retries 20
+    env:
+      TT_E2E_ADMIN_URL: postgres://tt:tt@localhost:5432/tt?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: lts/*, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: playwright-results, path: test-results, retention-days: 7 }
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: docker build --build-arg VERSION=${{ github.sha }} -t tickytally:ci .
+      - run: docker run --rm tickytally:ci version

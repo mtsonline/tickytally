@@ -1,3 +1,97 @@
 # Tickytally
 
-Barrierefreie Web-App für Anmeldelisten, Checklisten, Umfragen und Terminfindung.
+Barrierefreie Web-App für Anmeldelisten – später auch Checklisten, Umfragen und Terminfindung.
+Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, WCAG 2.2 AA.
+
+## Funktionen (Kern-MVP)
+
+- **Anmeldung ohne Passwort:** Anmelde-Link per Mail (gilt einmal und 15 Minuten, wird erst
+  durch einen Klick auf der Seite eingelöst, damit Mail-Scanner ihn nicht verbrauchen) und
+  **Passkeys** (Fingerabdruck, Gesicht, Geräte-PIN). Den Mail-Link braucht man dann nur auf neuen Geräten.
+- **Anmeldelisten:** Spalten frei festlegen (Text, Zahl, E-Mail, Datum, Ja/Nein, Auswahl;
+  Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
+- **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.
+  **Eintragen ohne Konto** pro öffentlicher Liste einschaltbar (Bestätigung per Mail-Link).
+  Teilnehmende sehen nur ihre eigenen Einträge, außer die Liste erlaubt mehr; Mail-Adressen sieht nur, wer die Liste verwaltet.
+- **Übersicht** für Ersteller, wer noch zu wenige Einträge hat, **CSV-Export** mit wählbaren Spalten.
+- **Benutzer, Gruppen und Rechte** (global, für Personen oder Gruppen), Sperren von Konten.
+- **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`).
+- **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
+  jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.
+- **Selbst-Update** auf den Geräten (PWA mit Service Worker), Abhängigkeiten über Renovate.
+
+## Betrieb mit Docker
+
+```bash
+cp .env.example .env        # ausfüllen: Adresse, Mailserver, Datenbank-Passwort
+docker compose up -d
+docker compose run --rm app admin du@example.com "Dein Name"   # ersten Administrator anlegen
+```
+
+Die App lauscht auf `127.0.0.1:8080`; HTTPS kommt von einem Reverse Proxy davor (Passkeys brauchen
+HTTPS und einen Domainnamen). Mails gehen per SMTP-Submission an einen vorhandenen Mailserver;
+die App hat einen eigenen Postausgang in der Datenbank und versucht es bei Fehlern erneut.
+Nach dem Versand wird der Mailtext gelöscht, damit keine Anmelde-Links gespeichert bleiben.
+
+**Sicherung:** `docker compose exec db pg_dump -U tickytally -Fc tickytally > tickytally.dump`
+(Wiederherstellen mit `pg_restore`). Migrationen laufen beim Start automatisch.
+
+**Updates:** Nach jedem grünen Stand auf `main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`.
+`docker compose pull && docker compose up -d` holt es; die Geräte laden die neue Oberfläche selbst.
+
+### Einstellungen (Umgebungsvariablen)
+
+| Variable | Bedeutung |
+|---|---|
+| `TT_DATABASE_URL` | PostgreSQL-Verbindung |
+| `TT_BASE_URL` | öffentliche Adresse, `https://…` (http nur für `localhost`) |
+| `TT_SMTP_URL` | `smtp://user:pass@host:587` (STARTTLS Pflicht), `smtps://…:465`; `file:///ordner` nur zum Entwickeln |
+| `TT_MAIL_FROM` | Absender, z. B. `Tickytally <listen@example.com>` |
+| `TT_REGISTRATION` | `open`: jede Adresse kann ein Konto anlegen; sonst nur angelegte Konten |
+| `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |
+| `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
+
+## Entwicklung und Tests
+
+Voraussetzungen: Go (neueste Version), Node.js LTS, PostgreSQL (neueste Version).
+
+```bash
+export TT_TEST_DATABASE_URL='postgres://tt:tt@localhost:5432/tt?sslmode=disable'  # darf Datenbanken anlegen
+npm ci && npx playwright install chromium
+scripts/precheck.sh        # gofmt, go vet, Go-Tests (echtes PostgreSQL), Browser-Tests mit axe
+node tools/release.mjs     # neue Version der Oberfläche (Cache-Busting, Service Worker)
+```
+
+Die Browser-Tests prüfen ganze Abläufe (Mail-Link, Passkey mit virtuellem Authenticator, Liste anlegen,
+eintragen, bearbeiten, exportieren, Gast ohne Konto, Verwaltung) und jede Ansicht mit axe nach WCAG 2.2 AA,
+auch im Dunkelmodus, auf Englisch und mit 320 px Breite.
+
+## Aufbau
+
+```
+cmd/tickytally/      Programm: serve, admin, version
+internal/db/         PostgreSQL, Migrationen (migrations/0001_core.sql)
+internal/auth/       Mail-Link, Passkeys, Sitzungen, API-Schlüssel, Benutzer, Gruppen, Rechte
+internal/lists/      Listen-Engine (allgemein für alle Listentypen), CSV-Export
+internal/plugin/     Registry und Manifest-Schema (manifest.schema.json)
+internal/mail/       Postausgang und SMTP-Versand
+internal/server/     REST-API /api/v1, Sicherheits-Header, CSRF-Schutz, Begrenzungen
+plugins/signup/      Listentyp „Anmeldeliste“ (plugin.json + Regeln)
+plugins/all/         bindet alle Plugins ein
+web/public/          Oberfläche (JavaScript-Module ohne Build-Schritt, wie Notenscanner)
+web/openapi.json     API-Beschreibung (ein Test prüft, dass sie zu den Routen passt)
+tests/e2e/           Browser-Tests
+```
+
+### Plugins
+
+Ein Plugin ist ein Go-Paket mit `plugin.json`. Das Manifest wird beim Start gegen
+`internal/plugin/manifest.schema.json` geprüft; ein fehlerhaftes Manifest stoppt das Programm (und die Tests).
+Es meldet **Rechte** (Schlüssel beginnen mit der Plugin-ID; nicht gemeldete Rechte werden immer abgelehnt) und
+**Listentypen** mit ihren Einstellungen an. Die Oberfläche baut das Formular für die Einstellungen aus dem Manifest.
+Ein neuer Listentyp braucht nur das Manifest und eine Funktion `BeforeAdd` für seine Regeln; Speicher,
+Rechte, Sichtbarkeit, Spalten, Export und API kommen von der Listen-Engine.
+
+## Lizenz
+
+Noch nicht festgelegt (vorgesehen: Open Source).

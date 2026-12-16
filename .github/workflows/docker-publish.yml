@@ -1,0 +1,27 @@
+# Publishes the image to ghcr.io after every green push to main (tags: latest and the commit).
+name: Docker publish
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { ref: "${{ github.event.workflow_run.head_sha }}" }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Build and push
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          img=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker build --build-arg VERSION="$SHA" -t "$img:latest" -t "$img:$SHA" .
+          docker push "$img:latest"
+          docker push "$img:$SHA"

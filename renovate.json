@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Neueste Versionen ohne Handarbeit (Vorlage: enterpriseWiki): täglich, automatisch gemergt, wenn die CI grün ist. config:best-practices pinnt GitHub Actions und Docker-Images auf Digests.",
+  "extends": ["config:best-practices", ":dependencyDashboard"],
+  "timezone": "Europe/Vienna",
+  "schedule": ["before 6am"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "automergeStrategy": "squash",
+  "rebaseWhen": "behind-base-branch",
+  "labels": ["dependencies"],
+  "postUpdateOptions": ["gomodTidy", "npmDedupe"],
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am"] },
+  "vulnerabilityAlerts": { "enabled": true, "minimumReleaseAge": null, "schedule": ["at any time"] }
+}

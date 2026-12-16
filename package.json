@@ -1,0 +1,14 @@
+{
+  "name": "tickytally",
+  "private": true,
+  "description": "Browser tests (Playwright + axe) and release tool for Tickytally",
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "release": "node tools/release.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0"
+  }
+}

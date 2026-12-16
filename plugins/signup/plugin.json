@@ -1,0 +1,26 @@
+{
+  "id": "signup",
+  "name": { "de": "Anmeldeliste", "en": "Sign-up list" },
+  "version": "0.1.0",
+  "kinds": ["list_type"],
+  "permissions": [
+    { "key": "signup.create", "label": { "de": "Anmeldelisten anlegen", "en": "Create sign-up lists" }, "default": true }
+  ],
+  "list_types": [
+    {
+      "id": "signup",
+      "label": { "de": "Anmeldeliste", "en": "Sign-up list" },
+      "description": { "de": "Personen tragen sich mit den festgelegten Angaben ein.", "en": "People sign up with the fields you define." },
+      "create_perm": "signup.create",
+      "settings": [
+        { "key": "per_user_max", "type": "integer", "min": 1, "max": 1000, "default": 1,
+          "label": { "de": "Höchstens Einträge pro Person", "en": "Maximum entries per person" } },
+        { "key": "per_user_min", "type": "integer", "min": 0, "max": 1000, "default": 0,
+          "label": { "de": "Mindestens Einträge pro Person", "en": "Minimum entries per person" },
+          "help": { "de": "Die Übersicht zeigt, wer noch zu wenige Einträge hat.", "en": "The overview shows who still has too few entries." } },
+        { "key": "capacity", "type": "integer", "min": 0, "max": 100000, "default": 0,
+          "label": { "de": "Plätze insgesamt (0 = unbegrenzt)", "en": "Total places (0 = unlimited)" } }
+      ]
+    }
+  ]
+}

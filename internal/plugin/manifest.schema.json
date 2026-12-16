@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tickytally plugin manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "kinds"],
+  "$defs": {
+    "text": {
+      "type": "object", "additionalProperties": false, "required": ["de", "en"],
+      "properties": { "de": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } }
+    },
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$", "maxLength": 64 }
+  },
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
+    "name": { "$ref": "#/$defs/text" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "kinds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["core", "list_type"] } },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["key", "label"],
+        "properties": {
+          "key": { "$ref": "#/$defs/key" },
+          "label": { "$ref": "#/$defs/text" },
+          "default": { "type": "boolean", "description": "every full account has it without a grant" }
+        }
+      }
+    },
+    "list_types": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "label", "create_perm"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
+          "label": { "$ref": "#/$defs/text" },
+          "description": { "$ref": "#/$defs/text" },
+          "create_perm": { "$ref": "#/$defs/key" },
+          "settings": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["key", "type", "label", "default"],
+              "properties": {
+                "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
+                "type": { "enum": ["integer", "boolean"] },
+                "label": { "$ref": "#/$defs/text" },
+                "help": { "$ref": "#/$defs/text" },
+                "min": { "type": "integer" },
+                "max": { "type": "integer" },
+                "default": { "type": ["integer", "boolean"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
