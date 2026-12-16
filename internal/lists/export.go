@@ -43,13 +43,13 @@ func cellText(v any, lang string) string {
 }
 
 // ExportCSV writes the chosen columns (all when empty) for the list
-// manager. meta adds name, e-mail and time of the entry.
+// managers and readers. meta adds name, e-mail and time of the entry.
 func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, cols []string, meta bool, sep rune, lang string, w io.Writer) (string, error) {
 	l, entries, err := s.Entries(ctx, p, pid)
 	if err != nil {
 		return "", err
 	}
-	if !l.CanManage {
+	if !l.CanRead {
 		return "", apperr.Forbidden("err.forbidden")
 	}
 	var use []Column

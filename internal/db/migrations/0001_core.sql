@@ -122,6 +122,14 @@ CREATE TABLE list_groups (
   PRIMARY KEY (list_id, group_id)
 );
 
+-- roles per list: members of a group manage the list or may see all entries
+CREATE TABLE list_roles (
+  list_id  bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
+  group_id bigint NOT NULL REFERENCES groups ON DELETE CASCADE,
+  role     text NOT NULL CHECK (role IN ('manage','read')),
+  PRIMARY KEY (list_id, group_id)
+);
+
 CREATE TABLE entries (
   id         bigserial PRIMARY KEY,
   list_id    bigint NOT NULL REFERENCES lists ON DELETE CASCADE,

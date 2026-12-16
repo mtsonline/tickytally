@@ -1542,6 +1542,14 @@
        "maximum": 86400
       },
       "description": "reminder mails, minutes before closes_at"
+     },
+     "roles": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "$ref": "#/components/schemas/Role"
+      },
+      "description": "group roles in this list; only the owner or an admin may change them; leave out to keep them"
      }
     }
    },
@@ -1587,6 +1595,23 @@
        },
        "review": {
         "$ref": "#/components/schemas/ReviewCount"
+       },
+       "role": {
+        "enum": [
+         "owner",
+         "manage",
+         "read",
+         ""
+        ],
+        "description": "own role in the list (admin rights not included)"
+       },
+       "can_read": {
+        "type": "boolean",
+        "description": "sees all entries with e-mail, may export"
+       },
+       "can_delete": {
+        "type": "boolean",
+        "description": "may delete the list and change its roles"
        }
       }
      }
@@ -1642,6 +1667,14 @@
        "null"
       ],
       "format": "date-time"
+     },
+     "role": {
+      "enum": [
+       "owner",
+       "manage",
+       "read",
+       ""
+      ]
      }
     }
    },
@@ -1907,6 +1940,25 @@
        "null"
       ],
       "format": "date-time"
+     }
+    }
+   },
+   "Role": {
+    "type": "object",
+    "required": [
+     "group_id",
+     "role"
+    ],
+    "properties": {
+     "group_id": {
+      "type": "integer"
+     },
+     "role": {
+      "enum": [
+       "manage",
+       "read"
+      ],
+      "description": "manage: change the list and all entries; read: see all entries with e-mail and export"
      }
     }
    }

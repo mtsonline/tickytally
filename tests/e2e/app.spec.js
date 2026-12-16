@@ -202,3 +202,15 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await checkA11y(page, 'home with confirmed badge, dark');
 });
+
+test('roles per list: a group co-manages', async ({ page }) => {
+  await loginByMail(page, 'bea@example.com');
+  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await page.getByLabel('Titel').fill('Kassabuch');
+  await page.getByRole('combobox', { name: 'Chor' }).selectOption({ label: 'verwalten' });
+  await checkA11y(page, 'list editor with roles');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Kassabuch' })).toBeVisible();
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await expect(page.getByRole('combobox', { name: 'Chor' })).toHaveValue('manage');
+});

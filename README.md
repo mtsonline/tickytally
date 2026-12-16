@@ -3,7 +3,7 @@
 Barrierefreie Web-App für Anmeldelisten – später auch Checklisten, Umfragen und Terminfindung.
 Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, WCAG 2.2 AA.
 
-## Funktionen (Kern-MVP)
+## Funktionen
 
 - **Anmeldung ohne Passwort:** Anmelde-Link per Mail (gilt einmal und 15 Minuten, wird erst
   durch einen Klick auf der Seite eingelöst, damit Mail-Scanner ihn nicht verbrauchen) und
@@ -15,6 +15,11 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   Teilnehmende sehen nur ihre eigenen Einträge, außer die Liste erlaubt mehr; Mail-Adressen sieht nur, wer die Liste verwaltet.
 - **Übersicht** für Ersteller, wer noch zu wenige Einträge hat, **CSV-Export** mit wählbaren Spalten.
 - **Benutzer, Gruppen und Rechte** (global, für Personen oder Gruppen), Sperren von Konten.
+- **Rollen pro Liste:** Gruppen können eine Liste mitverwalten oder alle Einträge einsehen und exportieren.
+  Rollen ändern und die Liste löschen darf nur, wem sie gehört (oder die Verwaltung).
+- **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
+- **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf
+  und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
 - **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`).
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.

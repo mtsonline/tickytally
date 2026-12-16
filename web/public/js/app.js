@@ -177,13 +177,15 @@ async function home() {
   if (!state.me) return loginView();
   const lists = await get('/lists');
   const filter = h('input', { type: 'search', autocomplete: 'off' });
-  const mine = lists.filter(l => l.mine), other = lists.filter(l => !l.mine);
+  const isMine = (l) => l.mine || l.role === 'manage' || l.role === 'read';
+  const mine = lists.filter(isMine), other = lists.filter(l => !isMine(l));
   const section = (title, items, empty) => {
     const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase() } },
       h('a', { href: `#/l/${l.id}` }, l.title),
       h('p', { class: 'muted' }, [
         listStatus(l), ' · ', t('list.entries_n', { n: l.entry_count }),
-        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })]]),
+        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })],
+        l.role === 'manage' ? [' · ', t('role.you_manage')] : l.role === 'read' ? [' · ', t('role.you_read')] : '']),
       l.confirmed ? confirmedBadge() : null)));
     return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
       items.length ? ul : h('p', { class: 'muted' }, empty));
@@ -268,11 +270,11 @@ async function showList(id, editEntry) {
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
   const parts = [info];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
-  if (list.can_manage) {
+  if (list.can_read) {
     parts.push(h('div', { class: 'actions' },
-      h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')),
+      list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
       h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')),
-      h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete'))));
+      list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null));
   }
   const reload = () => showList(id);
   const max = list.settings.per_user_max || 0;
@@ -289,21 +291,21 @@ async function showList(id, editEntry) {
   if (missing && missing.length) {
     parts.push(h('section', {}, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
   }
-  if (list.can_manage) parts.push(await reviewSection(list, entries));
+  if (list.can_read) parts.push(await reviewSection(list, entries));
   page(list.title, ...parts);
   // editing an entry: the focus goes to its first field, not to the heading
   if (editEntry) main().querySelector('form input, form select')?.focus();
 }
 
 function entriesTable(list, entries, reload) {
-  const showWho = list.can_manage || list.entries_public;
-  const heading = h('h2', {}, list.can_manage || list.entries_public ? t('entries.all') : t('entries.mine'));
+  const showWho = list.can_read || list.entries_public;
+  const heading = h('h2', {}, showWho ? t('entries.all') : t('entries.mine'));
   if (!entries.length) return h('section', {}, heading, h('p', { class: 'muted' }, t('entries.none')));
   const capId = uid('cap');
   const table = h('table', { 'aria-labelledby': capId },
     h('thead', {}, h('tr', {}, showWho ? h('th', { scope: 'col' }, t('entries.who')) : null, list.columns.map(c => h('th', { scope: 'col' }, c.label)), h('th', { scope: 'col' }, t('entries.actions')))),
     h('tbody', {}, entries.map((e, i) => h('tr', {},
-      showWho ? h('th', { scope: 'row' }, e.name || t('entries.no_name'), list.can_manage && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
+      showWho ? h('th', { scope: 'row' }, e.name || t('entries.no_name'), list.can_read && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
       list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
       h('td', {}, (e.mine && list.can_enter) || list.can_manage ? h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n: i + 1 }), onclick: () => showList(list.id, e) }, t('edit')),
@@ -377,14 +379,15 @@ async function reviewSection(list, entries) {
   if (rs.length) {
     parts.push(h('p', {}, t('review.count', { n: done, of: rs.length }), ' ', rs.length === done ? confirmedBadge() : null),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('entries.who')), h('th', { scope: 'col' }, t('review.requested')), h('th', { scope: 'col' }, t('review.state')), h('th', { scope: 'col' }, t('entries.actions')))),
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('entries.who')), h('th', { scope: 'col' }, t('review.requested')), h('th', { scope: 'col' }, t('review.state')), list.can_manage ? h('th', { scope: 'col' }, t('entries.actions')) : null)),
         h('tbody', {}, rs.map(r => h('tr', {},
           h('th', { scope: 'row' }, r.name, r.name !== r.email ? h('span', { class: 'muted block' }, r.email) : null),
           h('td', {}, fmtDate(r.requested_at)),
           h('td', {}, r.confirmed_at ? h('span', { class: 'badge ok' }, t('review.confirmed_at', { date: fmtDate(r.confirmed_at) })) : t('review.open')),
-          h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
-            t('review.resend'), h('span', { class: 'sr-only' }, ` (${r.name})`)))))))));
+          list.can_manage ? h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
+            t('review.resend'), h('span', { class: 'sr-only' }, ` (${r.name})`))) : null))))));
   }
+  if (!list.can_manage) return h('section', {}, parts);
   if (entries.length) parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => request(0, t('review.all_title'), t('review.all_text')) }, t('review.all'))));
   else parts.push(h('p', { class: 'muted' }, t('review.nobody')));
   return h('section', {}, parts);
@@ -496,6 +499,22 @@ async function editList(id, type) {
   const guests = h('input', { type: 'checkbox', checked: !!list?.allow_guests });
   const pub = h('input', { type: 'checkbox', checked: !!list?.entries_public });
   const closed = h('input', { type: 'checkbox', checked: !!list?.closed });
+  // roles per group: only the owner (or an admin) changes them
+  const canRoles = !list || list.can_delete;
+  const roleOf = (gid) => list?.roles?.find(r => r.group_id === gid)?.role || '';
+  const roleSelects = groups.map(g => h('select', { dataset: { gid: String(g.id) } },
+    ['', 'manage', 'read'].map(r => h('option', { value: r, selected: roleOf(g.id) === r }, t(r ? 'role.' + r : 'role.none')))));
+  const roleFilter = h('input', { type: 'search', autocomplete: 'off' });
+  roleFilter.addEventListener('input', () => {
+    const q = roleFilter.value.trim().toLowerCase();
+    groups.forEach((g, i) => { roleSelects[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
+  });
+  const rolesSection = h('section', {}, h('h2', {}, t('edit.roles')), h('p', { class: 'help' }, t('edit.roles_help')),
+    canRoles
+      ? (groups.length ? [h('ul', { class: 'help' }, h('li', {}, t('role.manage'), ': ', t('role.manage_help')), h('li', {}, t('role.read'), ': ', t('role.read_help'))),
+        groups.length > 8 ? field(t('filter.groups'), roleFilter) : null, groups.map((g, i) => field(g.name, roleSelects[i]))] : h('p', { class: 'muted' }, t('vis.no_groups')))
+      : h('p', {}, t('edit.roles_readonly', { roles: (list.roles || []).map(r => `${groups.find(g => g.id === r.group_id)?.name ?? r.group_id} (${t('role.' + r.role)})`).join(', ') || t('edit.roles_none') })));
+
   // schedule: dates in local time, reminders as number + unit
   const publishAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.publish_at) });
   const closesAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.closes_at) });
@@ -523,7 +542,8 @@ async function editList(id, type) {
       settings, visibility: vis.find(r => r.checked).value, group_ids: groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
       allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
       publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
-      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
+      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))),
+      roles: canRoles ? roleSelects.filter(s => s.value).map(s => ({ group_id: Number(s.dataset.gid), role: s.value })) : undefined };
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
@@ -536,6 +556,7 @@ async function editList(id, type) {
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
     groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
     field(t('edit.closed'), closed)),
+  rolesSection,
   h('section', {}, h('h2', {}, t('edit.schedule')),
     field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
     field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
