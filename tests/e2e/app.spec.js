@@ -265,6 +265,25 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel('Karten')).toBeChecked(); // the view stays on this device
 
+  // remove a column and restore it with its values
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
+  await page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Bezeichnung').fill('Sitze');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await page.getByRole('group', { name: 'Spalte 2' }).getByRole('button', { name: /^Entfernen/ }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toBeVisible();
+  await checkA11y(page, 'editor with removed columns');
+  await page.getByRole('button', { name: 'Wiederherstellen (Sitze)' }).click();
+  await expect(page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Bezeichnung')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Sitze').first()).toBeVisible();
+
   await page.getByRole('link', { name: 'Listen' }).click();
   await page.getByLabel('Status').selectOption({ label: 'alles bestätigt' });
   await expect(page.getByRole('status').filter({ hasText: '1 Treffer' })).toBeVisible();

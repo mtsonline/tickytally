@@ -612,6 +612,16 @@ async function editList(id, type) {
   // columns
   let cols = list ? structuredClone(list.columns) : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
   const colBox = h('div', { class: 'columns' });
+  // removed columns keep their values and can come back
+  const removed = structuredClone(list?.removed_columns || []);
+  const removedBox = h('div', {});
+  const drawRemoved = () => {
+    removedBox.replaceChildren(...(removed.length ? [h('h3', {}, t('col.removed_title')), h('p', { class: 'help' }, t('col.removed_help')),
+      h('ul', { class: 'plain' }, removed.map((c, i) => h('li', {}, `${c.label} (${t('col.type.' + c.type)}) `,
+        h('button', { type: 'button', class: 'btn small', onclick: () => {
+          cols.push(removed.splice(i, 1)[0]); drawRemoved(); drawCols(cols.length - 1); announce(t('col.restored', { name: c.label }));
+        } }, t('col.restore'), h('span', { class: 'sr-only' }, ` (${c.label})`)))))] : []));
+  };
   const types = ['text', 'number', 'email', 'date', 'checkbox', 'select'];
   const drawCols = (focusIdx) => {
     colBox.replaceChildren(...cols.map((c, i) => {
@@ -626,11 +636,12 @@ async function editList(id, type) {
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'btn small', disabled: i === 0, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; drawCols(i - 1); announce(t('col.moved', { n: i })); } }, t('col.up'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
           h('button', { type: 'button', class: 'btn small', disabled: i === cols.length - 1, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; drawCols(i + 1); announce(t('col.moved', { n: i + 2 })); } }, t('col.down'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
-          h('button', { type: 'button', class: 'btn small danger', disabled: cols.length === 1, onclick: () => { cols.splice(i, 1); drawCols(Math.min(i, cols.length - 1)); announce(t('col.removed')); } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`))));
+          h('button', { type: 'button', class: 'btn small danger', disabled: cols.length === 1, onclick: () => { const [gone] = cols.splice(i, 1); if (gone.id) { removed.push(gone); drawRemoved(); } drawCols(Math.min(i, cols.length - 1)); announce(t('col.removed')); } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`))));
     }));
     if (focusIdx !== undefined) colBox.querySelectorAll('fieldset')[focusIdx]?.querySelector('input')?.focus();
   };
   drawCols();
+  drawRemoved();
   const addCol = h('button', { type: 'button', class: 'btn', onclick: () => { cols.push({ id: '', label: '', type: 'text', required: false }); drawCols(cols.length - 1); } }, t('col.add'));
 
   // type settings from the manifest
@@ -689,7 +700,7 @@ async function editList(id, type) {
     } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
-  h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol),
+  h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
   settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),

@@ -100,6 +100,7 @@ CREATE TABLE lists (
   publish_at   timestamptz,               -- vorher nur für Ersteller und Verwaltung sichtbar
   closes_at    timestamptz,               -- danach keine Einträge oder Änderungen mehr
   reminders    jsonb NOT NULL DEFAULT '[]', -- Minuten vor closes_at, zu denen erinnert wird
+  removed_columns jsonb NOT NULL DEFAULT '[]', -- entfernte Spalten (Werte bleiben), zum Wiederherstellen
   created_at   timestamptz NOT NULL DEFAULT now(),
   updated_at   timestamptz NOT NULL DEFAULT now(),
   deleted_at   timestamptz

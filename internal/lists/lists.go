@@ -56,6 +56,7 @@ type List struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"`
+	Removed       []Column       `json:"removed_columns"` // removed columns, can be restored (managers only)
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	// for the caller
@@ -274,14 +275,14 @@ func setGroups(ctx context.Context, tx pgx.Tx, id int64, groups []int64) error {
 const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,''), u.email), l.title, l.description, l.columns, l.settings,
 	l.visibility, l.allow_guests, l.entries_public, l.closed, l.created_at, l.updated_at, l.deleted_at IS NOT NULL,
 	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
-	l.publish_at, l.closes_at, l.reminders,
+	l.publish_at, l.closes_at, l.reminders, l.removed_columns,
 	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL)`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
 		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
-		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Review.Requested, &l.Review.Confirmed)
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Removed, &l.Review.Requested, &l.Review.Confirmed)
 	now := time.Now()
 	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
 	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
@@ -442,7 +443,7 @@ func (l *List) setRights(p *auth.Principal) {
 
 // redact hides who has access (groups) from those who may not change it.
 func (l *List) redact() {
-	l.GroupIDs = []int64{}
+	l.GroupIDs, l.Removed = []int64{}, []Column{}
 }
 
 func myRoles(l *List) []RoleRef {
@@ -483,7 +484,7 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err != nil {
 			return err
 		}
-		known := append([]Column{}, l.Columns...)
+		known := append(append([]Column{}, l.Columns...), l.Removed...)
 		for _, id := range used {
 			known = append(known, Column{ID: id})
 		}
@@ -493,9 +494,10 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
 		rem, _ := json.Marshal(in.Reminders)
+		removed, _ := json.Marshal(removedColumns(l, in.Columns))
 		if _, err := tx.Exec(ctx, `UPDATE lists SET title=$2, description=$3, columns=$4, settings=$5, visibility=$6, allow_guests=$7,
-			entries_public=$8, closed=$9, publish_at=$10, closes_at=$11, reminders=$12, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
-			in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem); err != nil {
+			entries_public=$8, closed=$9, publish_at=$10, closes_at=$11, reminders=$12, removed_columns=$13, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
+			in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem, removed); err != nil {
 			return err
 		}
 		if err := resetReminders(ctx, tx, l.ID); err != nil {
@@ -506,6 +508,25 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
 	})
+}
+
+// removedColumns keeps the definition of every column that is no longer in
+// the list (newest last), so it can be restored with its values. Columns
+// that are back in the list leave the set.
+func removedColumns(l *List, now []Column) []Column {
+	in := map[string]bool{}
+	for _, c := range now {
+		in[c.ID] = true
+	}
+	out := []Column{}
+	seen := map[string]bool{}
+	for _, c := range append(append([]Column{}, l.Removed...), l.Columns...) {
+		if !in[c.ID] && !seen[c.ID] {
+			seen[c.ID] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Delete moves a list to the trash (deleted_at); entries stay stored.

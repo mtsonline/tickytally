@@ -321,6 +321,16 @@ func TestSignupFlow(t *testing.T) {
 	if err := e.pool.QueryRow(context.Background(), `SELECT "values" FROM entries WHERE id=$1`, entry.ID).Scan(&raw); err != nil || !strings.Contains(string(raw), "Anna") {
 		t.Fatalf("value of removed column lost: %s %v", raw, err)
 	}
+	var edited lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &edited, 200)
+	if len(edited.Removed) != 1 || edited.Removed[0].ID != name || edited.Removed[0].Label != "Name" {
+		t.Fatalf("removed columns: %+v", edited.Removed)
+	}
+	var seen lists.List
+	u.must("GET", "/lists/"+created.ID, nil, &seen, 200)
+	if len(seen.Removed) != 0 {
+		t.Fatal("participants see removed columns")
+	}
 
 	// CSV: formulas are neutralised
 	req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/lists/"+created.ID+"/export.csv?meta=1&sep=semicolon", nil)
@@ -336,6 +346,10 @@ func TestSignupFlow(t *testing.T) {
 		t.Fatalf("csv: %d %q", res.StatusCode, csv)
 	}
 	u.must("GET", "/lists/"+created.ID+"/export.csv", nil, nil, 403)
+	a.must("GET", "/lists/"+created.ID, nil, &edited, 200)
+	if len(edited.Removed) != 0 {
+		t.Fatalf("restored column still removed: %+v", edited.Removed)
+	}
 
 	// closed list: no changes by participants
 	a.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"closed": true, "columns": []map[string]any{{"id": name, "label": "Name", "type": "text"}}}), nil, 200)
