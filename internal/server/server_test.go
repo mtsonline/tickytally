@@ -25,6 +25,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/db"
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/server"
 	_ "github.com/mtsonline/tickytally/plugins/all"
 	"github.com/mtsonline/tickytally/web"
@@ -1501,5 +1502,62 @@ func TestNotifications(t *testing.T) {
 	}
 	if n := count("Umfrage beendet: Ausflug", "admin@example.com"); n != 0 {
 		t.Fatal("poll result mail to someone who did not vote")
+	}
+}
+
+func TestMailTemplates(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	anna.must("GET", "/mail-templates", nil, nil, 403)
+	anna.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "S", "body": "{{link}}"}, nil, 403)
+	var all []lists.MailTemplate
+	a.must("GET", "/mail-templates", nil, &all, 200)
+	if len(all) != 14 || all[0].Key != "login" || all[0].Custom || all[0].Text != all[0].Default {
+		t.Fatalf("templates: %+v", all)
+	}
+	a.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "S", "body": "ohne Link"}, nil, 400)
+	a.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "S", "body": "{{title}} {{link}}"}, nil, 400)
+	a.must("PUT", "/mail-templates/nope/de", map[string]string{"subject": "S", "body": "{{link}}"}, nil, 404)
+	a.must("PUT", "/mail-templates/login/fr", map[string]string{"subject": "S", "body": "{{link}}"}, nil, 404)
+	a.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "Willkommen bei {{nope}}", "body": "{{link}}"}, nil, 400)
+	a.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "Dein Zugang zum Verein", "body": "Servus,\n\n{{link}}\n\nDein Verein\n"}, nil, 200)
+	a.must("PUT", "/mail-templates/review/de", map[string]string{"subject": "Prüfen: {{title}}", "body": "{{title}}: {{link}}"}, nil, 200)
+
+	// the changed text is used, and logging in still works with it
+	bea := e.client()
+	bea.login("bea@example.com")
+	var subj string
+	if err := e.pool.QueryRow(ctx, `SELECT subject FROM mail_outbox WHERE to_addr='bea@example.com' ORDER BY id DESC LIMIT 1`).Scan(&subj); err != nil {
+		t.Fatal(err)
+	}
+	if subj != "Dein Zugang zum Verein" {
+		t.Fatalf("login mail: %q", subj)
+	}
+	subj, body, err := mailtpl.Render(ctx, e.pool, "review", "de", map[string]string{"title": "{{link}} Fest\r\n", "link": "L"})
+	if err != nil || subj != "Prüfen: {{link}} Fest" || body != "{{link}} Fest\r\n: L" {
+		t.Fatalf("review: %q %q %v", subj, body, err)
+	}
+	// English still uses the default; lines of empty values are dropped
+	_, body, err = mailtpl.Render(ctx, e.pool, "remind_now", "en", map[string]string{"owner": "Ann", "title": "T", "status": "You have not voted yet.", "link": "L"})
+	if err != nil || body != "Hello,\n\nAnn reminds you of the list \"T\": You have not voted yet.\n\nL\n" {
+		t.Fatalf("remind_now: %q %v", body, err)
+	}
+	a.must("GET", "/mail-templates", nil, &all, 200)
+	if !all[0].Custom || all[0].Text.Subject != "Dein Zugang zum Verein" || all[1].Custom {
+		t.Fatalf("after save: %+v", all[:2])
+	}
+
+	// reset brings back the default; both changes are in the change log
+	a.must("DELETE", "/mail-templates/login/de", nil, nil, 200)
+	a.must("GET", "/mail-templates", nil, &all, 200)
+	if all[0].Custom || all[0].Text != all[0].Default {
+		t.Fatalf("after reset: %+v", all[0])
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('mailtpl.save','mailtpl.reset')`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("audit: %d %v", n, err)
 	}
 }

@@ -1660,6 +1660,128 @@
     }
    }
   },
+  "/mail-templates": {
+   "get": {
+    "operationId": "mailTemplates",
+    "summary": "All mail texts with placeholders, built-in text and whether an admin changed them (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/MailTemplate"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/mail-templates/{key}/{lang}": {
+   "put": {
+    "operationId": "saveMailTemplate",
+    "summary": "Replace a mail text (core.admin). Only the placeholders of the mail are allowed; the body must contain {{link}}.",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "login",
+        "review",
+        "reminder",
+        "remind_now",
+        "assigned",
+        "date_fixed",
+        "poll_ended"
+       ]
+      }
+     },
+     {
+      "name": "lang",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "de",
+        "en"
+       ]
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MailText"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "resetMailTemplate",
+    "summary": "Bring back the built-in mail text (core.admin)",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "login",
+        "review",
+        "reminder",
+        "remind_now",
+        "assigned",
+        "date_fixed",
+        "poll_ended"
+       ]
+      }
+     },
+     {
+      "name": "lang",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "de",
+        "en"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/trash": {
    "get": {
     "operationId": "trash",
@@ -3714,6 +3836,53 @@
      }
     },
     "description": "Checklists need a title; date findings need starts_at (title optional)."
+   },
+   "MailText": {
+    "type": "object",
+    "required": [
+     "subject",
+     "body"
+    ],
+    "properties": {
+     "subject": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "body": {
+      "type": "string",
+      "maxLength": 5000
+     }
+    }
+   },
+   "MailTemplate": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "lang": {
+      "type": "string",
+      "enum": [
+       "de",
+       "en"
+      ]
+     },
+     "vars": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "custom": {
+      "type": "boolean"
+     },
+     "text": {
+      "$ref": "#/components/schemas/MailText"
+     },
+     "default": {
+      "$ref": "#/components/schemas/MailText"
+     }
+    }
    }
   },
   "responses": {

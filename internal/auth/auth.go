@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/mail"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -170,16 +170,12 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 			return err
 		}
 		link := s.BaseURL.String() + "/#/login/" + token
-		subj, body := linkMail(lang, link)
+		subj, body, err := mailtpl.Render(ctx, tx, "login", lang, map[string]string{"link": link})
+		if err != nil {
+			return err
+		}
 		return imail.Enqueue(ctx, tx, email, subj, body)
 	})
-}
-
-func linkMail(lang, link string) (string, string) {
-	if lang == "en" {
-		return "Your login link for Tickytally", fmt.Sprintf("Hello,\n\nopen this link to log in to Tickytally:\n\n%s\n\nThe link works once and for 15 minutes. On the page, confirm with the button \"Log in\".\nIf you did not ask for it, you can ignore this mail.\n", link)
-	}
-	return "Dein Anmelde-Link für Tickytally", fmt.Sprintf("Hallo,\n\nmit diesem Link meldest du dich bei Tickytally an:\n\n%s\n\nDer Link gilt einmal und 15 Minuten lang. Bestätige auf der Seite mit „Anmelden“.\nWenn du ihn nicht angefordert hast, kannst du diese Mail ignorieren.\n", link)
 }
 
 // ConsumeLink redeems a login link (POST from the page, never on GET, so

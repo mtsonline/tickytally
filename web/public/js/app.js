@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=2';
-import { api, get, post, put, del, ApiError } from './api.js?v=2';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=2';
-import * as passkey from './passkey.js?v=2';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=3';
+import { api, get, post, put, del, ApiError } from './api.js?v=3';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=3';
+import * as passkey from './passkey.js?v=3';
 
-export const APP_VERSION = '2';
+export const APP_VERSION = '3';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1150,7 +1150,7 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention')]);
+  const [users, groups, roles, trash, ret, mails] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -1265,6 +1265,33 @@ async function adminView() {
   } }, h('p', { class: 'help' }, t('retention.help')),
     field(t('retention.trash'), rTrash, { required: true }), field(t('retention.audit'), rAudit, { required: true, help: t('retention.audit_help') }),
     field(t('retention.mail'), rMail, { required: true }), retErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const langName = (l) => (l === 'en' ? 'English' : 'Deutsch');
+  const mailName = (m) => `${t('mailtpl.' + m.key)} (${langName(m.lang)})`;
+  const mailDialog = (m) => {
+    const subject = h('input', { type: 'text', maxlength: '200', value: m.text.subject, lang: m.lang, spellcheck: true });
+    const body = h('textarea', { rows: '12', maxlength: '5000', lang: m.lang, spellcheck: true }, m.text.body);
+    const vars = m.vars.map(v => `{{${v}}} ${t('mailtpl.var.' + v)}`).join(', ');
+    const err = errBox();
+    const dlg = dialog(t('mailtpl.edit_title', { name: mailName(m) }), [
+      h('p', { class: 'help' }, t('mailtpl.help')),
+      field(t('mailtpl.subject'), subject, { required: true }),
+      field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }), err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        try { await put(`/mail-templates/${m.key}/${m.lang}`, { subject: subject.value, body: body.value }); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
+      } }, t('save')),
+      h('button', { class: 'btn', onclick: () => { subject.value = m.default.subject; body.value = m.default.body; announce(t('mailtpl.default_filled')); } }, t('mailtpl.fill_default')),
+      h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
+  const mCap = uid('cap');
+  const mTable = h('table', { 'aria-labelledby': mCap },
+    h('thead', {}, h('tr', {}, [t('mailtpl.mail'), t('mailtpl.subject'), t('mailtpl.state'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, mails.map(m => h('tr', {}, h('th', { scope: 'row' }, mailName(m)), h('td', {}, m.text.subject),
+      h('td', {}, m.custom ? t('mailtpl.custom') : t('mailtpl.builtin')),
+      h('td', {}, h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', onclick: () => mailDialog(m) }, t('edit'), h('span', { class: 'sr-only' }, ` ${mailName(m)}`)),
+        m.custom ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('mailtpl.reset_title'), t('mailtpl.reset_text', { name: mailName(m) }), t('mailtpl.reset'),
+          async () => { await del(`/mail-templates/${m.key}/${m.lang}`); announce(t('mailtpl.reset_done')); adminView(); }) },
+          t('mailtpl.reset'), h('span', { class: 'sr-only' }, ` ${mailName(m)}`)) : null))))));
   page(t('admin.title'),
     h('section', {}, h('h2', { id: uCap }, t('admin.users')), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
       field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': uCap }, uTable)),
@@ -1273,6 +1300,8 @@ async function adminView() {
     h('section', {}, h('h2', { id: rCap }, t('admin.roles')), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)),
     h('section', {}, h('h2', { id: tCap }, t('trash.title')), h('p', { class: 'help' }, t('trash.help')), tTable),
+    h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
 }
 
