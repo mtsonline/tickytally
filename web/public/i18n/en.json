@@ -116,6 +116,8 @@
  "edit.entries_public_help": "Otherwise everyone sees only their own entries. Only the list manager sees e-mail addresses.",
  "edit.guests": "Allow sign-up without account",
  "edit.guests_help": "Only for public lists. The person confirms the e-mail address with a link.",
+ "edit.more": "More settings (rules, guests, invitation, publishing, reminders)",
+ "edit.more_access": "Participation",
  "edit.rules": "Rules",
  "edit.schedule": "Schedule",
  "edit.title": "Title",

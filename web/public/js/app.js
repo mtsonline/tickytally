@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=7';
-import { api, get, post, put, del, ApiError } from './api.js?v=7';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=7';
-import * as passkey from './passkey.js?v=7';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=8';
+import { api, get, post, put, del, ApiError } from './api.js?v=8';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=8';
+import * as passkey from './passkey.js?v=8';
 
-export const APP_VERSION = '7';
+export const APP_VERSION = '8';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1061,6 +1061,14 @@ async function editList(id, type) {
   };
   drawInvite();
 
+  // less important, optional settings: folded away so the form stays clear
+  const more = h('details', { class: 'more-settings' }, h('summary', {}, t('edit.more')),
+    settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
+    h('section', {}, h('h2', {}, t('edit.more_access')),
+      field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
+      field(t('edit.closed'), closed), inviteBox),
+    h('section', {}, h('h2', {}, t('edit.schedule')),
+      field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }), remFs));
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
@@ -1076,18 +1084,14 @@ async function editList(id, type) {
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
-    } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
+    } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
   isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
-  settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
-    groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
-    field(t('edit.closed'), closed), inviteBox),
-  h('section', {}, h('h2', {}, t('edit.schedule')),
-    field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
-    field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
+    groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') })),
+  more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);

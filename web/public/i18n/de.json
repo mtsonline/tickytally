@@ -116,6 +116,8 @@
  "edit.entries_public_help": "Sonst sieht jede Person nur ihre eigenen Einträge. Mail-Adressen sieht nur, wer die Liste verwaltet.",
  "edit.guests": "Eintragen ohne Konto erlauben",
  "edit.guests_help": "Nur bei öffentlichen Listen. Die Person bestätigt ihre Mail-Adresse über einen Link.",
+ "edit.more": "Weitere Einstellungen (Regeln, Gäste, Einladung, Veröffentlichung, Erinnerungen)",
+ "edit.more_access": "Teilnahme",
  "edit.rules": "Regeln",
  "edit.schedule": "Zeitplan",
  "edit.title": "Titel",
