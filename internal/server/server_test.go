@@ -1926,8 +1926,8 @@ func TestPushNotifications(t *testing.T) {
 	ua, _ := ecdh.P256().GenerateKey(rand.Reader)
 	secret := make([]byte, 16)
 	_, _ = rand.Read(secret)
-	sub := func(endpoint string) map[string]any {
-		return map[string]any{"endpoint": endpoint, "keys": map[string]string{
+	sub := func(endpoint string) map[string]any { // as PushSubscription.toJSON() sends it
+		return map[string]any{"endpoint": endpoint, "expirationTime": nil, "keys": map[string]string{
 			"p256dh": base64.RawURLEncoding.EncodeToString(ua.PublicKey().Bytes()), "auth": base64.RawURLEncoding.EncodeToString(secret)}}
 	}
 	anna.must("POST", "/me/push", sub("https://example.com/push/1"), nil, 400) // not a push service

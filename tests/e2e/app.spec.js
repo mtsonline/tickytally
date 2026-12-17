@@ -58,6 +58,15 @@ test('a login link works once and only after the click on the page', async ({ pa
 
 test('guide in the menu is accessible', async ({ page }) => {
   await page.goto('/');
+  // skip link: shown on keyboard focus, jumps to the content and stays on the page
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const skip = page.getByRole('link', { name: 'Zum Inhalt springen' });
+  await page.keyboard.press('Shift'); // keyboard use, so the focus is visible
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+  await skip.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'Seite nicht gefunden' })).toHaveCount(0);
   await menu(page, 'Anleitung');
   await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
   await page.getByRole('link', { name: 'Gruppen' }).click();
