@@ -104,6 +104,23 @@ test('admin creates a group and a user', async ({ page }) => {
   await page.getByLabel('Änderungsprotokoll (Tage)').fill('365');
   await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Protokoll 30 bis 3650')).toBeHidden();
+  // mail templates: wrong placeholders are refused, a change can be reset
+  const reminderRow = page.getByRole('row', { name: /Geplante Erinnerung \(Deutsch\)/ });
+  await expect(reminderRow).toContainText('Standard');
+  await reminderRow.getByRole('button', { name: 'Bearbeiten' }).click();
+  await dlg.getByLabel('Text').fill('Hallo {{name}}');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(dlg.getByRole('alert')).toContainText('Unbekannter Platzhalter');
+  await checkA11y(page, 'mail template dialog');
+  await dlg.getByRole('button', { name: 'Standardtext einfügen' }).click();
+  await dlg.getByLabel('Betreff').fill('Nicht vergessen: {{title}}');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(reminderRow).toContainText('Angepasst');
+  await expect(reminderRow).toContainText('Nicht vergessen: {{title}}');
+  await reminderRow.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
+  await dlg.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
+  await expect(reminderRow).toContainText('Standard');
+  await expect(reminderRow).not.toContainText('Angepasst');
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

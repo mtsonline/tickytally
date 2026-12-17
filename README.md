@@ -31,6 +31,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   nicht reagiert haben (Anmeldeliste: zu wenige Einträge, Terminfindung: keine Antwort, Umfrage: keine Stimme); höchstens einmal pro Stunde.
 - **Benachrichtigungen per Mail:** bei einer Zuweisung in einer Checkliste, wenn eine Umfrage endet (an alle, die
   abgestimmt haben), Erinnerungen vor dem Listenende passend zum Listentyp (keine Antwort, keine Stimme, zu wenige Einträge).
+- **Mailvorlagen:** Admins passen in der Verwaltung Betreff und Text jeder Mail pro Sprache an (nur Text, Platzhalter
+  wie `{{title}}` und `{{link}}`; `{{link}}` ist Pflicht) und können jederzeit auf den Standardtext zurücksetzen.
 - **Einladungslink** pro Liste (auch im QR-Code): Personen ohne Konto können sich darüber registrieren und sehen dann nur
   die Listen, zu denen sie eingeladen wurden, und öffentliche Listen.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf

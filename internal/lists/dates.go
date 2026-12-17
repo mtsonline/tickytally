@@ -12,6 +12,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 )
 
 // Answer sets the caller's answer to a proposed date: yes, maybe, no or
@@ -96,14 +97,10 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		}
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
-			when := fmtTime(start, r.lang)
-			var subj, body string
-			if r.lang == "en" {
-				subj = "Date fixed: " + l.Title
-				body = fmt.Sprintf("Hello,\n\nthe date for \"%s\" has been fixed: %s%s.\nThe calendar file is attached.\n\n%s\n", l.Title, when, suffix(title), link)
-			} else {
-				subj = "Termin festgelegt: " + l.Title
-				body = fmt.Sprintf("Hallo,\n\nder Termin für „%s“ steht fest: %s%s.\nDie Kalenderdatei ist angehängt.\n\n%s\n", l.Title, when, suffix(title), link)
+			subj, body, err := mailtpl.Render(ctx, tx, "date_fixed", r.lang, map[string]string{
+				"title": l.Title, "when": fmtTime(start, r.lang) + suffix(title), "link": link})
+			if err != nil {
+				return err
 			}
 			if err := imail.EnqueueICS(ctx, tx, r.email, subj, body, ics); err != nil {
 				return err

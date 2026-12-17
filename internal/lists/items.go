@@ -3,7 +3,6 @@ package lists
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -430,19 +430,13 @@ func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, email
 	return added, nil
 }
 
-func assignMail(lang, by, list, item string, due *time.Time, link string) (string, string) {
-	if lang == "en" {
-		body := fmt.Sprintf("Hello,\n\n%s assigned you a point in the list \"%s\":\n\n%s\n", by, list, item)
-		if due != nil {
-			body += fmt.Sprintf("Due: %s\n", fmtTime(*due, "en"))
-		}
-		return "Assigned to you: " + item, body + "\n" + link + "\n"
-	}
-	body := fmt.Sprintf("Hallo,\n\n%s hat dir in der Liste „%s“ einen Punkt zugewiesen:\n\n%s\n", by, list, item)
+func assignMail(ctx context.Context, q db.Querier, lang, by, list, item string, due *time.Time, link string) (string, string, error) {
+	lang = langOf(lang)
+	dueLine := ""
 	if due != nil {
-		body += fmt.Sprintf("Fällig: %s\n", fmtTime(*due, "de"))
+		dueLine = map[string]string{"de": "Fällig: ", "en": "Due: "}[lang] + fmtTime(*due, lang)
 	}
-	return "Dir zugewiesen: " + item, body + "\n" + link + "\n"
+	return mailtpl.Render(ctx, q, "assigned", lang, map[string]string{"by": by, "list": list, "item": item, "due_line": dueLine, "link": link})
 }
 
 // SaveItem creates (id 0) or changes a point (managers).
@@ -492,7 +486,10 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			if a[0] == p.Email {
 				continue // assigned oneself
 			}
-			subj, body := assignMail(a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
+			subj, body, err := assignMail(ctx, tx, a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
+			if err != nil {
+				return err
+			}
 			if err := imail.Enqueue(ctx, tx, a[0], subj, body); err != nil {
 				return err
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/lists"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -103,6 +104,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/v1/lists/{id}/comments/{cid}", s.user(s.deleteComment))
 	h("GET /api/v1/retention", s.user(s.getRetention))
 	h("PUT /api/v1/retention", s.user(s.saveRetention))
+	h("GET /api/v1/mail-templates", s.user(s.mailTemplates))
+	h("PUT /api/v1/mail-templates/{key}/{lang}", s.user(s.saveMailTemplate))
+	h("DELETE /api/v1/mail-templates/{key}/{lang}", s.user(s.resetMailTemplate))
 	h("GET /api/v1/trash", s.user(s.trash))
 	h("POST /api/v1/trash/{id}/restore", s.user(s.restoreList))
 	h("PUT /api/v1/lists/{id}", s.user(s.updateList))
@@ -882,6 +886,32 @@ func (s *Server) saveRetention(w http.ResponseWriter, r *http.Request, p *auth.P
 		return err
 	}
 	if err := s.Lists.SaveRetention(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) mailTemplates(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	v, err := s.Lists.MailTemplates(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) saveMailTemplate(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in mailtpl.Text
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.SaveMailTemplate(r.Context(), p, r.PathValue("key"), r.PathValue("lang"), in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) resetMailTemplate(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Lists.ResetMailTemplate(r.Context(), p, r.PathValue("key"), r.PathValue("lang")); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

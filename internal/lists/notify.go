@@ -12,6 +12,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -110,30 +111,14 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 		}
 		link := s.BaseURL + "/#/l/" + pid
 		for _, r := range to {
-			var subj, body string
-			missing := r.n < need
-			if r.lang == "en" {
-				subj = "Reminder: " + title
-				body = fmt.Sprintf("Hello,\n\nthe list \"%s\" closes on %s.\n", title, fmtTime(closes, "en"))
-				if missing {
-					body += map[string]string{"entries": "You have not signed up yet (or not with enough entries).\n",
-						"dates": "You have not answered the proposed dates yet.\n", "poll": "You have not voted yet.\n",
-						"items": "You have not checked any point yet.\n"}[model]
-				} else {
-					body += "You can check and change your entries until then.\n"
-				}
-				body += "\n" + link + "\n"
-			} else {
-				subj = "Erinnerung: " + title
-				body = fmt.Sprintf("Hallo,\n\ndie Liste „%s“ schließt am %s.\n", title, fmtTime(closes, "de"))
-				if missing {
-					body += map[string]string{"entries": "Du hast dich noch nicht (oder noch nicht oft genug) eingetragen.\n",
-						"dates": "Du hast auf die Terminvorschläge noch nicht geantwortet.\n", "poll": "Du hast noch nicht abgestimmt.\n",
-						"items": "Du hast noch keinen Punkt abgehakt.\n"}[model]
-				} else {
-					body += "Bis dahin kannst du deine Einträge prüfen und ändern.\n"
-				}
-				body += "\n" + link + "\n"
+			status := map[string]string{"de": "Bis dahin kannst du deine Einträge prüfen und ändern.", "en": "You can check and change your entries until then."}
+			if r.n < need {
+				status = map[string]string{"de": missingText["de"][model], "en": missingText["en"][model]}
+			}
+			subj, body, err := mailtpl.Render(ctx, tx, "reminder", r.lang, map[string]string{
+				"title": title, "closes": fmtTime(closes, r.lang), "status": status[langOf(r.lang)], "link": link})
+			if err != nil {
+				return err
 			}
 			if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
 				return err
@@ -192,9 +177,9 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 				return err
 			}
 			link := s.BaseURL + "/#/review/" + token
-			subj, body := "Bitte prüfen: "+l.Title, fmt.Sprintf("Hallo,\n\nbitte prüfe deine Einträge in der Liste „%s“ und bestätige sie mit „Alles korrekt“. Bei Bedarf kannst du sie vorher noch ändern:\n\n%s\n\nDer Link gilt 30 Tage.\n", l.Title, link)
-			if x.lang == "en" {
-				subj, body = "Please check: "+l.Title, fmt.Sprintf("Hello,\n\nplease check your entries in the list \"%s\" and confirm them with \"All correct\". You can still change them before:\n\n%s\n\nThe link works for 30 days.\n", l.Title, link)
+			subj, body, err := mailtpl.Render(ctx, tx, "review", x.lang, map[string]string{"title": l.Title, "link": link})
+			if err != nil {
+				return err
 			}
 			if err := imail.Enqueue(ctx, tx, x.email, subj, body); err != nil {
 				return err
@@ -406,7 +391,10 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 		}
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
-			subj, body := remindMail(r.lang, model, l, link)
+			subj, body, err := remindMail(ctx, tx, r.lang, model, l, link)
+			if err != nil {
+				return err
+			}
 			if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
 				return err
 			}
@@ -417,21 +405,32 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 	return n, err
 }
 
-func remindMail(lang, model string, l *List, link string) (string, string) {
-	if lang == "en" {
-		what := map[string]string{"entries": "signed up", "dates": "answered the proposed dates", "poll": "voted"}[model]
-		body := fmt.Sprintf("Hello,\n\n%s reminds you of the list \"%s\": you have not %s yet.\n", l.OwnerName, l.Title, what)
-		if l.ClosesAt != nil {
-			body += fmt.Sprintf("The list closes on %s.\n", fmtTime(*l.ClosesAt, "en"))
-		}
-		return "Reminder: " + l.Title, body + "\n" + link + "\n"
+// missingText says what a person has not done yet, per model.
+var missingText = map[string]map[string]string{
+	"de": {"entries": "Du hast dich noch nicht (oder noch nicht oft genug) eingetragen.",
+		"dates": "Du hast auf die Terminvorschläge noch nicht geantwortet.", "poll": "Du hast noch nicht abgestimmt.",
+		"items": "Du hast noch keinen Punkt abgehakt."},
+	"en": {"entries": "You have not signed up yet (or not with enough entries).",
+		"dates": "You have not answered the proposed dates yet.", "poll": "You have not voted yet.",
+		"items": "You have not checked any point yet."},
+}
+
+func langOf(l string) string {
+	if l == "en" {
+		return "en"
 	}
-	what := map[string]string{"entries": "eingetragen", "dates": "auf die Terminvorschläge geantwortet", "poll": "abgestimmt"}[model]
-	body := fmt.Sprintf("Hallo,\n\n%s erinnert dich an die Liste „%s“: Du hast noch nicht %s.\n", l.OwnerName, l.Title, what)
+	return "de"
+}
+
+func remindMail(ctx context.Context, q db.Querier, lang, model string, l *List, link string) (string, string, error) {
+	lang = langOf(lang)
+	closes := ""
 	if l.ClosesAt != nil {
-		body += fmt.Sprintf("Die Liste schließt am %s.\n", fmtTime(*l.ClosesAt, "de"))
+		closes = map[string]string{"de": "Die Liste schließt am %s.", "en": "The list closes on %s."}[lang]
+		closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang))
 	}
-	return "Erinnerung: " + l.Title, body + "\n" + link + "\n"
+	return mailtpl.Render(ctx, q, "remind_now", lang, map[string]string{
+		"owner": l.OwnerName, "title": l.Title, "status": missingText[lang][model], "closes_line": closes, "link": link})
 }
 
 // sendPollResults tells everyone who voted in a poll that it has ended
@@ -471,9 +470,9 @@ func (s *Service) sendPollResults(ctx context.Context) (int, error) {
 			}
 			link := s.BaseURL + "/#/l/" + pid
 			for _, r := range to {
-				subj, body := "Umfrage beendet: "+title, fmt.Sprintf("Hallo,\n\ndie Umfrage „%s“ ist beendet. Das Ergebnis siehst du hier:\n\n%s\n", title, link)
-				if r.lang == "en" {
-					subj, body = "Poll ended: "+title, fmt.Sprintf("Hello,\n\nthe poll \"%s\" has ended. See the result here:\n\n%s\n", title, link)
+				subj, body, err := mailtpl.Render(ctx, tx, "poll_ended", r.lang, map[string]string{"title": title, "link": link})
+				if err != nil {
+					return err
 				}
 				if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
 					return err
