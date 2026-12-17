@@ -44,7 +44,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
 - **Datenschutz (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON) und „Konto löschen“ (Einträge bleiben anonym);
   Aufbewahrungsfristen und Papierkorb mit Wiederherstellen in der Verwaltung.
-- **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`).
+- **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`, Anleitung mit
+  Beispielen für alle Listentypen: `docs/api.md`).
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.
 - **Selbst-Update** auf den Geräten (PWA mit Service Worker), Abhängigkeiten über Renovate.
