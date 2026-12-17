@@ -223,3 +223,61 @@ dialog h2 { margin-top: 0; }
   .ball { forced-color-adjust: none; border: 2px solid CanvasText; }
 }
 @media print { .seg, .swatch, .ball { print-color-adjust: exact; } }
+
+/* Modern look for signed-in people (html.fancy; the login page keeps its plain look):
+   glass for the top bar, menu and dialogs, a soft gradient behind it, softer cards, gentle transitions.
+   "Reduce transparency", "more contrast" and forced colours get solid surfaces; "reduce motion" no animation. */
+html.fancy body {
+  background:
+    radial-gradient(70rem 40rem at 0% -10%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 65%),
+    radial-gradient(50rem 30rem at 100% 0%, color-mix(in oklab, var(--accent) 8%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+html.fancy {
+  --glass: color-mix(in oklab, var(--surface) 80%, transparent);
+  --glass-strong: color-mix(in oklab, var(--surface) 86%, transparent);
+  --glass-edge: color-mix(in oklab, var(--border) 45%, transparent);
+  --shadow: 0 1px 2px rgb(20 18 60 / .06), 0 8px 24px rgb(20 18 60 / .08);
+  --shadow-hover: 0 2px 4px rgb(20 18 60 / .08), 0 14px 32px rgb(20 18 60 / .14);
+}
+@media (prefers-color-scheme: dark) {
+  html.fancy body {
+    background:
+      radial-gradient(70rem 40rem at 0% -10%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 65%),
+      radial-gradient(50rem 30rem at 100% 0%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  html.fancy { --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px rgb(0 0 0 / .35); --shadow-hover: 0 2px 4px rgb(0 0 0 / .45), 0 14px 32px rgb(0 0 0 / .5); }
+}
+html.fancy .topbar { background: var(--glass); border-bottom-color: var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+html.fancy dialog { background: var(--glass-strong); border-color: var(--glass-edge); box-shadow: var(--shadow-hover);
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); border-radius: 20px; }
+html.fancy dialog.drawer { border-radius: 0 20px 20px 0; }
+html.fancy dialog::backdrop { background: rgb(10 8 30 / .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+html.fancy .card, html.fancy .cards li { border-color: var(--glass-edge); border-radius: 18px; box-shadow: var(--shadow); }
+html.fancy .btn { border-radius: 14px; }
+html.fancy .btn.primary { background-image: linear-gradient(to bottom, rgb(255 255 255 / .14), transparent 60%); box-shadow: 0 2px 8px color-mix(in oklab, var(--accent) 35%, transparent); }
+html.fancy .bar { border-radius: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  html.fancy .card, html.fancy .cards li, html.fancy .btn { transition: transform .18s ease, box-shadow .18s ease; }
+  html.fancy .card:has(a[href]):hover, html.fancy .cards li:has(a[href]):hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  html.fancy .btn:active { transform: scale(.98); }
+  html.fancy dialog[open]:not(.drawer) { animation: pop-in .18s ease-out; }
+  @keyframes pop-in { from { transform: translateY(8px) scale(.98); } to { transform: none; } }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html.fancy body { background: var(--bg); }
+  html.fancy .topbar, html.fancy dialog { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.fancy dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(0 0 0 / .5); }
+  html.fancy .card, html.fancy .cards li, html.fancy .topbar, html.fancy dialog { border-color: var(--border); }
+}
+@media (forced-colors: active) {
+  html.fancy .topbar, html.fancy dialog { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media print {
+  html.fancy body { background: #fff; }
+  html.fancy .card { box-shadow: none; }
+}
