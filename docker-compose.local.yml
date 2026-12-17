@@ -1,0 +1,44 @@
+# Nur zum Ausprobieren auf dem eigenen Rechner (nicht für den Betrieb):
+#   docker compose -f docker-compose.local.yml up -d
+# Dann http://localhost:8080 öffnen. Mails werden nicht verschickt, sondern als .eml-Dateien
+# in den Ordner ./mails geschrieben (mit Doppelklick im Mailprogramm öffnen, Link anklicken).
+# Alles ist nur auf diesem Rechner erreichbar (127.0.0.1). Entfernen samt Daten:
+#   docker compose -f docker-compose.local.yml down -v
+name: tickytally-local
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: tickytally
+      POSTGRES_DB: tickytally
+      POSTGRES_PASSWORD: nur-lokal-zum-ausprobieren
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tickytally -d tickytally"]
+      interval: 5s
+      retries: 20
+
+  app:
+    image: ghcr.io/mtsonline/tickytally:${TT_IMAGE_TAG:-latest}
+    pull_policy: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TT_DATABASE_URL: postgres://tickytally:nur-lokal-zum-ausprobieren@db:5432/tickytally?sslmode=disable
+      TT_BASE_URL: http://localhost:8080
+      TT_SMTP_URL: file:///mails
+      TT_MAIL_FROM: Tickytally <tickytally@example.com>
+      TT_REGISTRATION: open
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./mails:/mails
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  db:

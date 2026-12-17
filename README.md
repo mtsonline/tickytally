@@ -28,6 +28,25 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.
 - **Selbst-Update** auf den Geräten (PWA mit Service Worker), Abhängigkeiten über Renovate.
 
+## Ausprobieren auf dem eigenen Rechner
+
+Braucht nur [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, macOS) oder Docker
+mit Compose (Linux). Keine Domain, kein Mailserver: Mails landen als Dateien im Ordner `mails`.
+
+1. Die Datei `docker-compose.local.yml` in einen leeren Ordner legen und dort eine Eingabeaufforderung
+   (Terminal) öffnen. Unter Linux vorher `mkdir -m 777 mails`.
+2. Starten: `docker compose -f docker-compose.local.yml up -d`
+3. Ersten Administrator anlegen:
+   `docker compose -f docker-compose.local.yml run --rm app admin du@example.com "Dein Name"`
+4. Im Browser **http://localhost:8080** öffnen (genau diese Adresse, nicht 127.0.0.1), die Mail-Adresse
+   eingeben und „Anmelde-Link senden“ wählen.
+5. Im Ordner `mails` die neueste `.eml`-Datei öffnen (Doppelklick öffnet das Mailprogramm) und den Link
+   anklicken. Danach kann im Profil ein Passkey angelegt werden.
+
+Neue Version holen: `docker compose -f docker-compose.local.yml up -d` (lädt das Image jedes Mal neu).
+Beenden: `docker compose -f docker-compose.local.yml down`, alles samt Daten löschen: zusätzlich `-v`.
+Weitere Personen können sich mit beliebigen Adressen anmelden; ihre Mails liegen ebenfalls in `mails`.
+
 ## Betrieb mit Docker
 
 ```bash
