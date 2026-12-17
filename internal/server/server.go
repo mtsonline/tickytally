@@ -18,6 +18,7 @@ import (
 
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/branding"
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
@@ -104,6 +105,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/v1/lists/{id}/comments/{cid}", s.user(s.deleteComment))
 	h("GET /api/v1/retention", s.user(s.getRetention))
 	h("PUT /api/v1/retention", s.user(s.saveRetention))
+	h("PUT /api/v1/branding", s.user(s.saveBranding))
+	h("PUT /api/v1/branding/logo", s.user(s.saveLogo))
+	h("DELETE /api/v1/branding/logo", s.user(s.deleteLogo))
 	h("GET /api/v1/mail-templates", s.user(s.mailTemplates))
 	h("PUT /api/v1/mail-templates/{key}/{lang}", s.user(s.saveMailTemplate))
 	h("DELETE /api/v1/mail-templates/{key}/{lang}", s.user(s.resetMailTemplate))
@@ -143,6 +147,8 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(s.OpenAPI)
 	})
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, r, apperr.NotFound("err.not_found")) })
+	m.HandleFunc("GET /theme.css", s.themeCSS)
+	m.HandleFunc("GET /logo.png", s.logo)
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.Handle("/", s.static())
 	return s.wrap(m)
@@ -329,10 +335,77 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) error {
 	for _, p := range plugin.All() {
 		types = append(types, p.Manifest.ListTypes...)
 	}
+	b, err := s.brand().Get(r.Context())
+	if err != nil {
+		return err
+	}
 	return writeJSON(w, 200, map[string]any{
 		"version": s.Version, "registration": s.Auth.Registration,
 		"list_types": types, "permissions": plugin.Permissions(),
+		"brand": b, "brand_name": b.DisplayName(), "theme_color": b.ThemeColor(),
 	})
+}
+
+func (s *Server) brand() *branding.Service { return &branding.Service{Pool: s.Lists.Pool} }
+
+// themeCSS serves the accent colours set by admins (after app.css).
+func (s *Server) themeCSS(w http.ResponseWriter, r *http.Request) {
+	b, err := s.brand().Get(r.Context())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, b.CSS())
+}
+
+// logo serves the uploaded logo (always a PNG made by the server).
+func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
+	img, err := s.brand().Logo(r.Context())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if img == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	_, _ = w.Write(img)
+}
+
+func (s *Server) saveBranding(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in branding.Branding
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.brand().Save(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) saveLogo(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Data string `json:"data"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.brand().SetLogo(r.Context(), p, in.Data); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) deleteLogo(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.brand().DeleteLogo(r.Context(), p); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
