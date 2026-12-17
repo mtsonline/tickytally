@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1805,4 +1806,83 @@ func TestDurationColumn(t *testing.T) {
 	if !strings.Contains(string(raw), "1:30:00") || !strings.Contains(string(raw), "99999:59:59") {
 		t.Fatalf("csv: %s", raw)
 	}
+}
+
+func TestSuggestPeople(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert, carl := e.client(), e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	carl.login("carl@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	uid := map[string]int64{}
+	for _, u := range users {
+		uid[u.Email] = u.ID
+	}
+	var role struct{ ID int64 }
+	a.must("POST", "/roles", map[string]any{"name": "Eigene Gruppen", "scope": "global", "perms": []string{"core.groups.own", "signup.create"}}, &role, 200)
+	a.must("PUT", fmt.Sprintf("/users/%d", uid["anna@example.com"]), map[string]any{"name": "Anna", "lang": "de", "groups": []int64{}, "roles": []int64{role.ID}}, nil, 200)
+	anna.login("anna@example.com")
+	find := func(c *client, q string) []string {
+		t.Helper()
+		var got []auth.Person
+		c.must("GET", "/people?q="+url.QueryEscape(q), nil, &got, 200)
+		out := []string{}
+		for _, p := range got {
+			out = append(out, p.Email)
+		}
+		return out
+	}
+	// admins search everyone; under 3 characters there is nothing
+	if got := find(a, "ber"); !slices.Equal(got, []string{"bert@example.com"}) {
+		t.Fatalf("admin: %v", got)
+	}
+	if got := find(a, "be"); len(got) != 0 {
+		t.Fatalf("short: %v", got)
+	}
+	if got := find(a, "%%%"); len(got) != 0 { // wildcards are plain text
+		t.Fatalf("wildcards: %v", got)
+	}
+	// others only find people they share a list or group with
+	if got := find(anna, "ber"); len(got) != 0 {
+		t.Fatalf("anna before sharing: %v", got)
+	}
+	var created struct{ ID string }
+	anna.must("POST", "/lists", signupList(nil), &created, 201)
+	var l lists.List
+	anna.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	bert.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Bert"}}, nil, 201)
+	if got := find(anna, "ber"); !slices.Equal(got, []string{"bert@example.com"}) {
+		t.Fatalf("anna after entry: %v", got)
+	}
+	// members of someone else's private group do not see each other
+	anna.must("POST", "/my-groups", map[string]any{"name": "Chor", "members": []map[string]string{{"email": "carl@example.com"}, {"email": "bert@example.com"}}}, nil, 201)
+	if got := find(anna, "carl"); !slices.Equal(got, []string{"carl@example.com"}) {
+		t.Fatalf("anna own group: %v", got)
+	}
+	if got := find(bert, "carl"); len(got) != 0 {
+		t.Fatalf("bert sees a member of a private group: %v", got)
+	}
+	// switched off in the profile: never suggested
+	bert.must("PUT", "/me", map[string]any{"name": "Bert", "lang": "de", "suggest": false}, nil, 200)
+	if got := find(anna, "ber"); len(got) != 0 {
+		t.Fatalf("switched off: %v", got)
+	}
+	var me struct {
+		User       auth.Principal
+		CanSuggest bool `json:"can_suggest"`
+	}
+	bert.must("PUT", "/me", map[string]any{"name": "Bert", "lang": "en"}, nil, 200) // without suggest: unchanged
+	bert.must("GET", "/me", nil, &me, 200)
+	if me.User.Suggest || !me.CanSuggest {
+		t.Fatalf("me: %+v", me)
+	}
+	// guests get no suggestions
+	if _, err := e.pool.Exec(context.Background(), `UPDATE users SET kind='guest' WHERE email='carl@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	carl.login("carl@example.com")
+	carl.must("GET", "/people?q=ann", nil, nil, 403)
 }

@@ -238,12 +238,12 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 }
 
 // UpdateProfile changes the own name and language.
-func (s *Service) UpdateProfile(ctx context.Context, p *Principal, name, lang string) error {
+func (s *Service) UpdateProfile(ctx context.Context, p *Principal, name, lang string, suggest *bool) error {
 	name, err := cleanName(name)
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `UPDATE users SET name=$2, lang=$3 WHERE id=$1`, p.UserID, name, cleanLang(lang))
+	_, err = s.Pool.Exec(ctx, `UPDATE users SET name=$2, lang=$3, suggest=coalesce($4, suggest) WHERE id=$1`, p.UserID, name, cleanLang(lang), suggest)
 	return err
 }
 
