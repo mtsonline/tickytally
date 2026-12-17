@@ -11,8 +11,8 @@ import (
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
-	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 // Answer sets the caller's answer to a proposed date: yes, maybe, no or
@@ -102,7 +102,7 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 			if err != nil {
 				return err
 			}
-			if err := imail.EnqueueICS(ctx, tx, r.email, subj, body, ics); err != nil {
+			if err := push.Notify(ctx, tx, r.email, subj, body, link, ics); err != nil {
 				return err
 			}
 		}

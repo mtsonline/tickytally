@@ -1,10 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=12';
-import { api, get, post, put, del, ApiError } from './api.js?v=12';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=12';
-import * as passkey from './passkey.js?v=12';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=13';
+import { api, get, post, put, del, ApiError } from './api.js?v=13';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=13';
+import * as passkey from './passkey.js?v=13';
+import * as notify from './notify.js?v=13';
 
-export const APP_VERSION = '12';
+export const APP_VERSION = '13';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -20,7 +21,8 @@ async function start() {
   setupMenu();
   window.addEventListener('hashchange', route);
   registerSW();
-  route();
+  await route();
+  offerPush(); // people who were already logged in get the one offer too
 }
 
 const setTitle = () => { document.title = state.title ? `${state.title} – ${state.site.brand_name}` : state.site.brand_name; };
@@ -201,7 +203,7 @@ function loginForm({ list, invite, next } = {}) {
     const perr = errBox();
     parts.push(h('div', { class: 'card' }, h('h2', {}, t('login.passkey_heading')), h('p', {}, t('login.passkey_text')), perr,
       h('button', { class: 'btn', type: 'button', onclick: async () => {
-        try { await passkey.login(); await refreshMe(); announce(t('logged_in')); route(); } catch (e) { formError(perr, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
+        try { await passkey.login(); await refreshMe(); announce(t('logged_in')); await route(); offerPush(); } catch (e) { formError(perr, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
       } }, t('login.passkey'))));
   }
   return parts;
@@ -220,7 +222,8 @@ async function loginLink(token) {
         await refreshMe();
         announce(t('logged_in'));
         location.hash = '#' + (r.next || '/');
-        offerPasskey();
+        await offerPasskey();
+        offerPush();
       } catch (e) { formError(err, e); }
     } }, t('login.confirm')));
 }
@@ -232,11 +235,30 @@ async function offerPasskey() {
   if (!keys || keys.length) return;
   localStorage.setItem('tt-pk-asked', '1');
   const err = errBox();
+  let done;
+  const closed = new Promise(r => { done = r; });
   const dlg = dialog(t('passkey.offer_title'), [h('p', {}, t('passkey.text')), h('p', { class: 'help' }, t('passkey.offer_later')), err], [
     h('button', { class: 'btn primary', onclick: async () => {
       try { await passkey.register(''); dlg.close(); announce(t('passkey.added')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
     } }, t('passkey.add')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('passkey.offer_no'))]);
+  dlg.addEventListener('close', () => done());
+  return closed;
+}
+
+/** The one offer to allow notifications on this device: only once per
+ *  account, never again (afterwards only in the profile). */
+async function offerPush() {
+  const me = state.me;
+  if (!me || me.push_asked || !me.notify_push || !notify.supported() || Notification.permission !== 'default' || document.querySelector('dialog[open]')) return;
+  me.push_asked = true;
+  try { await post('/me/push-asked'); } catch { return; }
+  const err = errBox();
+  const dlg = dialog(t('push.offer_title'), [h('p', {}, t('push.offer_text')), h('p', { class: 'help' }, t('push.offer_later')), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      try { await notify.enable(); dlg.close(); announce(t('push.on_done')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'push', Notification.permission === 'denied' ? 'push.denied' : 'err.push')); }
+    } }, t('push.allow')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('push.offer_no'))]);
 }
 
 // ------------------------------------------------------------ status
@@ -1313,6 +1335,37 @@ async function profile() {
   } }, h('h2', {}, t('profile.data')), h('p', {}, t('profile.email', { email: state.me.email })),
   field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
 
+  // notifications: by mail, on devices, and this device
+  const byMail = h('input', { type: 'checkbox', checked: state.me.notify_mail !== false });
+  const byPush = h('input', { type: 'checkbox', checked: state.me.notify_push !== false });
+  const nErr = errBox();
+  const device = h('div', {});
+  const drawDevice = async (focus) => {
+    let parts;
+    if (!notify.supported()) parts = [h('p', { class: 'notice' }, t(notify.needsInstall() ? 'push.ios_install' : 'push.unsupported'))];
+    else if (notify.blocked()) parts = [h('p', { class: 'notice' }, t('push.blocked'))];
+    else {
+      const on = await notify.active().catch(() => false);
+      const dErr = errBox();
+      parts = [h('p', {}, t(on ? 'push.device_on' : 'push.device_off')), dErr,
+        h('button', { type: 'button', class: 'btn', onclick: async () => {
+          try {
+            if (on) { await notify.disable(); announce(t('push.off_done')); } else { await notify.enable(); announce(t('push.on_done')); }
+            drawDevice('button');
+          } catch (e) { formError(dErr, e instanceof ApiError ? e : new ApiError(0, 'push', notify.blocked() ? 'push.denied' : 'err.push')); }
+        } }, t(on ? 'push.device_disable' : 'push.allow'))];
+    }
+    device.replaceChildren(h('h3', {}, t('push.device')), ...parts);
+    if (focus) device.querySelector(focus)?.focus();
+  };
+  await drawDevice();
+  const notif = h('form', { class: 'card', onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await put('/me', { name: state.me.name, lang: state.me.lang, notify_mail: byMail.checked, notify_push: byPush.checked }); await refreshMe(); announce(t('saved')); } catch (e) { formError(nErr, e); }
+  } }, h('h2', {}, t('push.title')),
+  h('fieldset', {}, h('legend', {}, t('push.how')), field(t('push.by_mail'), byMail), field(t('push.by_push'), byPush)),
+  h('p', { class: 'help' }, t('push.how_help')), nErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')), device);
+
   const keys = await get('/me/passkeys');
   const pkErr = errBox();
   const pkName = h('input', { type: 'text', maxlength: '100', value: '' });
@@ -1381,7 +1434,7 @@ async function profile() {
       await refreshMe(); announce(t('logged_out'));
       if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
     }) }, t('session.all_button')));
-  page(t('profile.title'), form, pk, everywhere, ak, mydata, delAcc);
+  page(t('profile.title'), form, notif, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin

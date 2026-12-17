@@ -64,7 +64,7 @@
    },
    "put": {
     "operationId": "updateMe",
-    "summary": "Change own name, language and whether one is suggested to others",
+    "summary": "Change own name, language, suggestions and how notifications come",
     "requestBody": {
      "required": true,
      "content": {
@@ -2861,6 +2861,145 @@
      }
     }
    }
+  },
+  "/push/key": {
+   "get": {
+    "operationId": "pushKey",
+    "summary": "Public VAPID key of the server (applicationServerKey)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/push": {
+   "post": {
+    "operationId": "pushSubscribe",
+    "summary": "Get notifications on this device (Web Push); at most 20 devices per person",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushSubscription"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/push/status": {
+   "post": {
+    "operationId": "pushStatus",
+    "summary": "Number of own devices with notifications and whether the given one is among them",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "endpoint": {
+          "type": "string",
+          "maxLength": 2000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "devices": {
+           "type": "integer"
+          },
+          "this": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/push/remove": {
+   "post": {
+    "operationId": "pushUnsubscribe",
+    "summary": "No more notifications on this device",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "endpoint": {
+          "type": "string",
+          "maxLength": 2000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/push-asked": {
+   "post": {
+    "operationId": "pushAsked",
+    "summary": "Note that the one offer to allow notifications was shown",
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -3003,6 +3142,14 @@
      "suggest": {
       "type": "boolean",
       "description": "may be suggested to others while they type an address; missing = unchanged"
+     },
+     "notify_mail": {
+      "type": "boolean",
+      "description": "notifications by mail; missing = unchanged"
+     },
+     "notify_push": {
+      "type": "boolean",
+      "description": "notifications on devices; without a device the mail always goes; missing = unchanged"
      }
     }
    },
@@ -4344,6 +4491,28 @@
       "minimum": 0,
       "maximum": 3650,
       "description": "0 = until logout"
+     }
+    }
+   },
+   "PushSubscription": {
+    "type": "object",
+    "description": "PushSubscription.toJSON() of the browser; the endpoint must belong to a known push service (Google, Mozilla, Apple, Microsoft)",
+    "properties": {
+     "endpoint": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2000
+     },
+     "keys": {
+      "type": "object",
+      "properties": {
+       "p256dh": {
+        "type": "string"
+       },
+       "auth": {
+        "type": "string"
+       }
+      }
      }
     }
    }

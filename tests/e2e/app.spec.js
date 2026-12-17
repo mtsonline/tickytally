@@ -16,6 +16,13 @@ test('login view is accessible, also in dark mode and English', async ({ page })
 });
 
 test('a login link works once and only after the click on the page', async ({ page }) => {
+  // the browser has not decided yet: the one offer to allow notifications appears
+  await page.context().clearPermissions();
+  // (headless browsers differ in their start value and some lack PushManager, so both are set here)
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    if (!('PushManager' in window)) window.PushManager = function PushManager() {};
+  });
   const t0 = Date.now();
   await page.goto('/');
   await page.getByLabel('E-Mail-Adresse').fill('admin@example.com');
@@ -31,6 +38,17 @@ test('a login link works once and only after the click on the page', async ({ pa
   await checkA11y(page, 'passkey offer');
   await offer.getByRole('button', { name: 'Nicht jetzt' }).click();
   await expect(offer).toBeHidden();
+  // then, only once per account, notifications are offered
+  const push = page.getByRole('dialog', { name: 'Mitteilungen erlauben?' });
+  await expect(push).toBeVisible();
+  await expect(push).toContainText('nur dieses eine Mal');
+  await checkA11y(page, 'notification offer');
+  await push.getByRole('button', { name: 'Nein, danke' }).click();
+  await expect(push).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('dialog')).toHaveCount(0); // never asked again
   await menu(page, 'Abmelden', 'button');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await page.goto('/#/login/' + token);
@@ -54,7 +72,16 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await loginByMail(page, 'admin@example.com');
   await menu(page, 'Profil');
   await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
+  await expect(page.getByLabel('Per Mail')).toBeChecked();
+  await expect(page.getByLabel('Als Mitteilung auf meinen Geräten')).toBeChecked();
+  await expect(page.getByRole('heading', { level: 3, name: 'Dieses Gerät' })).toBeVisible(); // its state depends on the browser
   await checkA11y(page, 'profile');
+  await page.getByLabel('Per Mail').uncheck();
+  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+  await page.reload();
+  await expect(page.getByLabel('Per Mail')).not.toBeChecked();
+  await page.getByLabel('Per Mail').check();
+  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));

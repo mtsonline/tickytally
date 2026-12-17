@@ -11,8 +11,8 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/db"
-	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 // Limits for private groups.
@@ -215,7 +215,7 @@ func (s *Service) SaveMyGroup(ctx context.Context, p *Principal, id int64, name 
 			if err != nil {
 				return err
 			}
-			if err := imail.Enqueue(ctx, tx, e, subj, body); err != nil {
+			if err := push.Notify(ctx, tx, e, subj, body, link, ""); err != nil {
 				return err
 			}
 		}

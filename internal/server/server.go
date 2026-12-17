@@ -22,6 +22,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 const (
@@ -38,7 +39,8 @@ type Server struct {
 	OpenAPI    []byte
 	Version    string
 	TrustProxy bool
-	Wake       func()   // mail sender
+	Wake       func() // mail and push senders
+	Push       *push.Service
 	limiter    *limiter // requests that send mails (login links)
 	tokens     *limiter // other requests without login that check a token
 	lookups    *limiter // e-mail lookups per account (role assignment)
@@ -72,6 +74,11 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/me", s.me)
 	h("PUT /api/v1/me", s.updateMe)
 	h("GET /api/v1/people", s.user(s.people))
+	h("GET /api/v1/push/key", s.user(s.pushKey))
+	h("POST /api/v1/me/push", s.user(s.pushSubscribe))
+	h("POST /api/v1/me/push/status", s.user(s.pushStatus))
+	h("POST /api/v1/me/push/remove", s.user(s.pushUnsubscribe))
+	h("POST /api/v1/me/push-asked", s.user(s.pushAsked))
 	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
 	h("POST /api/v1/auth/link/consume", s.limitedTokens(s.consumeLink))
@@ -434,6 +441,63 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, 200, map[string]any{"user": p, "perms": p.Perms(), "admin": p.Admin(), "can_suggest": can})
 }
 
+// pushKey is the server key the browser needs to allow notifications.
+func (s *Server) pushKey(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	k, err := s.Push.PublicKey(r.Context())
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]string{"key": k})
+}
+
+// pushSubscribe stores this device for notifications (rate limited like lookups).
+func (s *Server) pushSubscribe(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if !s.lookups.allow(strconv.FormatInt(p.UserID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		return apperr.RateLimited("err.rate_limited")
+	}
+	var in push.Subscription
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Push.Subscribe(r.Context(), p.UserID, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// pushStatus tells how many devices get notifications and whether this one does.
+func (s *Server) pushStatus(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct{ Endpoint string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	n, this, err := s.Push.Devices(r.Context(), p.UserID, in.Endpoint)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]any{"devices": n, "this": this})
+}
+
+// pushUnsubscribe removes this device (the endpoint is sent in the body, not the address).
+func (s *Server) pushUnsubscribe(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct{ Endpoint string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Push.Unsubscribe(r.Context(), p.UserID, in.Endpoint); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) pushAsked(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Auth.PushAsked(r.Context(), p); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // people suggests names and addresses while typing (managers only, limited).
 func (s *Server) people(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	if !s.suggests.allow(strconv.FormatInt(p.UserID, 10)) {
@@ -452,14 +516,16 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) error {
 	if p == nil {
 		return apperr.Unauthorized("err.login_needed")
 	}
-	var in struct {
+	var in struct { // missing booleans stay unchanged
 		Name, Lang string
-		Suggest    *bool `json:"suggest"` // missing: unchanged
+		Suggest    *bool `json:"suggest"`
+		NotifyMail *bool `json:"notify_mail"`
+		NotifyPush *bool `json:"notify_push"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if err := s.Auth.UpdateProfile(r.Context(), p, in.Name, in.Lang, in.Suggest); err != nil {
+	if err := s.Auth.UpdateProfile(r.Context(), p, auth.Profile{Name: in.Name, Lang: in.Lang, Suggest: in.Suggest, NotifyMail: in.NotifyMail, NotifyPush: in.NotifyPush}); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

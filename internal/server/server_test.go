@@ -3,6 +3,12 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -30,6 +36,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
+	"github.com/mtsonline/tickytally/internal/push"
 	"github.com/mtsonline/tickytally/internal/server"
 	_ "github.com/mtsonline/tickytally/plugins/all"
 	"github.com/mtsonline/tickytally/web"
@@ -43,6 +50,7 @@ type env struct {
 	auth   *auth.Service
 	lists  *lists.Service
 	sender *mail.Sender
+	push   *push.Service
 	mails  string
 }
 
@@ -90,7 +98,8 @@ func newEnv(t *testing.T, registration bool) *env {
 		t.Fatal(err)
 	}
 	e.lists = &lists.Service{Pool: pool, BaseURL: base.String()}
-	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}}
+	e.push = push.New(pool, base.String())
+	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}, Push: e.push}
 	e.srv.Config.Handler = s.Handler()
 	e.srv.Start()
 	t.Cleanup(e.srv.Close)
@@ -1885,4 +1894,143 @@ func TestSuggestPeople(t *testing.T) {
 	}
 	carl.login("carl@example.com")
 	carl.must("GET", "/people?q=ann", nil, nil, 403)
+}
+
+func TestPushNotifications(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	anna := e.client()
+	anna.login("anna@example.com")
+
+	// fake push service: answers with the next status and keeps what it got
+	var mu sync.Mutex
+	status := http.StatusCreated
+	var got []*http.Request
+	var bodies [][]byte
+	ps := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		got, bodies = append(got, r), append(bodies, b)
+		w.WriteHeader(status)
+	}))
+	defer ps.Close()
+	e.push.Client = ps.Client()
+	e.push.AllowEndpoint = func(u string) bool { return strings.HasPrefix(u, ps.URL+"/") }
+
+	var key struct{ Key string }
+	anna.must("GET", "/push/key", nil, &key, 200)
+	if k, err := base64.RawURLEncoding.DecodeString(key.Key); err != nil || len(k) != 65 {
+		t.Fatalf("key: %q %v", key.Key, err)
+	}
+	ua, _ := ecdh.P256().GenerateKey(rand.Reader)
+	secret := make([]byte, 16)
+	_, _ = rand.Read(secret)
+	sub := func(endpoint string) map[string]any {
+		return map[string]any{"endpoint": endpoint, "keys": map[string]string{
+			"p256dh": base64.RawURLEncoding.EncodeToString(ua.PublicKey().Bytes()), "auth": base64.RawURLEncoding.EncodeToString(secret)}}
+	}
+	anna.must("POST", "/me/push", sub("https://example.com/push/1"), nil, 400) // not a push service
+	anna.must("POST", "/me/push", sub(ps.URL+"/push/1"), nil, 200)
+	var st struct {
+		Devices int
+		This    bool
+	}
+	anna.must("POST", "/me/push/status", map[string]string{"endpoint": ps.URL + "/push/1"}, &st, 200)
+	if st.Devices != 1 || !st.This {
+		t.Fatalf("status: %+v", st)
+	}
+
+	mails := func(subject string) int {
+		var n int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE to_addr='anna@example.com' AND subject=$1`, subject).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	notify := func(subject string) {
+		t.Helper()
+		if err := push.Notify(ctx, e.pool, "anna@example.com", subject, "Text "+subject, "https://listen.example.com/#/l/x", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.push.SendDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// default: mail and device
+	notify("Eins")
+	if mails("Eins") != 1 || len(got) != 1 {
+		t.Fatalf("both: mails %d, pushes %d", mails("Eins"), len(got))
+	}
+	r := got[0]
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "vapid t=") || r.Header.Get("Content-Encoding") != "aes128gcm" || r.Header.Get("TTL") == "" {
+		t.Fatalf("headers: %v", r.Header)
+	}
+	var msg struct{ Title, Body, URL string }
+	if err := json.Unmarshal(decryptPush(t, ua, secret, bodies[0]), &msg); err != nil || msg.Title != "Tickytally" || msg.Body != "Eins" || msg.URL != "https://listen.example.com/#/l/x" {
+		t.Fatalf("message: %+v %v", msg, err)
+	}
+
+	// only to devices
+	anna.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "notify_mail": false}, nil, 200)
+	notify("Zwei")
+	if mails("Zwei") != 0 || len(got) != 2 {
+		t.Fatalf("push only: mails %d, pushes %d", mails("Zwei"), len(got))
+	}
+	// the device is gone: it is removed and the mail goes instead
+	status = http.StatusGone
+	notify("Drei")
+	if mails("Drei") != 1 {
+		t.Fatal("no mail after the device was gone")
+	}
+	anna.must("POST", "/me/push/status", map[string]string{"endpoint": ps.URL + "/push/1"}, &st, 200)
+	if st.Devices != 0 {
+		t.Fatalf("device not removed: %+v", st)
+	}
+	// without devices the mail always goes
+	notify("Vier")
+	if mails("Vier") != 1 || len(got) != 3 {
+		t.Fatalf("no device: mails %d, pushes %d", mails("Vier"), len(got))
+	}
+	// the push service is busy: try again later; nothing waits with a token after giving up
+	status = http.StatusCreated
+	anna.must("POST", "/me/push", sub(ps.URL+"/push/2"), nil, 200)
+	status = http.StatusServiceUnavailable
+	notify("Fünf")
+	var waiting int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM push_outbox WHERE attempts=1`).Scan(&waiting); err != nil || waiting != 1 {
+		t.Fatalf("retry: %d %v", waiting, err)
+	}
+	// remove the device; the one offer is noted; the data export lists devices
+	anna.must("POST", "/me/push/remove", map[string]string{"endpoint": ps.URL + "/push/2"}, nil, 200)
+	anna.must("POST", "/me/push-asked", nil, nil, 200)
+	var me struct{ User auth.Principal }
+	anna.must("GET", "/me", nil, &me, 200)
+	if !me.User.PushAsked || me.User.NotifyMail || !me.User.NotifyPush {
+		t.Fatalf("me: %+v", me.User)
+	}
+}
+
+// decryptPush reads an aes128gcm message as a browser does (RFC 8291).
+func decryptPush(t *testing.T, ua *ecdh.PrivateKey, secret, msg []byte) []byte {
+	t.Helper()
+	salt, idlen := msg[:16], int(msg[20])
+	asPub := msg[21 : 21+idlen]
+	as, err := ecdh.P256().NewPublicKey(asPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, _ := ua.ECDH(as)
+	info := append(append([]byte("WebPush: info\x00"), ua.PublicKey().Bytes()...), asPub...)
+	ikm, _ := hkdf.Key(sha256.New, shared, secret, string(info), 32)
+	cek, _ := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: aes128gcm\x00", 16)
+	nonce, _ := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: nonce\x00", 12)
+	block, _ := aes.NewCipher(cek)
+	gcm, _ := cipher.NewGCM(block)
+	plain, err := gcm.Open(nil, nonce, msg[21+idlen:], nil)
+	if err != nil || plain[len(plain)-1] != 2 {
+		t.Fatalf("decrypt: %v", err)
+	}
+	return plain[:len(plain)-1]
 }

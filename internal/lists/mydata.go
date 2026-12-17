@@ -21,6 +21,7 @@ type MyData struct {
 	Roles      []map[string]any `json:"roles"`
 	Passkeys   []map[string]any `json:"passkeys"`
 	APIKeys    []map[string]any `json:"api_keys"`
+	Devices    []map[string]any `json:"devices"` // devices that get notifications (push service, not the full address)
 	Sessions   []map[string]any `json:"sessions"`
 	OwnLists   []map[string]any `json:"own_lists"`
 	Entries    []map[string]any `json:"entries"`
@@ -55,7 +56,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	d := &MyData{ExportedAt: time.Now().UTC()}
-	acc, err := rowsToMaps(tx.Query(ctx, `SELECT email, name, kind, lang, suggest, created_at FROM users WHERE id=$1`, p.UserID))
+	acc, err := rowsToMaps(tx.Query(ctx, `SELECT email, name, kind, lang, suggest, notify_mail, notify_push, created_at FROM users WHERE id=$1`, p.UserID))
 	if err != nil || len(acc) != 1 {
 		return nil, err
 	}
@@ -81,6 +82,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			WHERE m.user_id=$1 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$1) ORDER BY m.id`},
 		{&d.Passkeys, `SELECT name, created_at, last_used FROM passkeys WHERE user_id=$1 ORDER BY created_at`},
 		{&d.APIKeys, `SELECT name, created_at, last_used FROM api_keys WHERE user_id=$1 ORDER BY created_at`},
+		{&d.Devices, `SELECT substring(endpoint from '^https://[^/]+') AS push_service, created_at, last_ok FROM push_subscriptions WHERE user_id=$1 ORDER BY created_at`},
 		{&d.Sessions, `SELECT created_at, expires_at FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY created_at`},
 		{&d.OwnLists, `SELECT public_id AS id, title, type, created_at, updated_at, deleted_at FROM lists WHERE owner_id=$1 ORDER BY created_at`},
 		{&d.Reviews, `SELECT l.public_id AS list_id, l.title AS list_title, r.requested_at, r.confirmed_at FROM reviews r JOIN lists l ON l.id=r.list_id
