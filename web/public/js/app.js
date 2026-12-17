@@ -1,6 +1,6 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
 import { h, field, setFieldError, announce, dialog, uid } from './dom.js';
-import { get, post, put, del, ApiError } from './api.js';
+import { api, get, post, put, del, ApiError } from './api.js';
 import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js';
 import * as passkey from './passkey.js';
 
@@ -324,7 +324,7 @@ function entriesTable(list, entries, reload) {
   const st = { q: '', sort: saved.sort || '', dir: saved.dir === 'desc' ? 'desc' : 'asc', view: saved.view === 'cards' ? 'cards' : 'table' };
   const save = () => { try { localStorage.setItem(key, JSON.stringify({ sort: st.sort, dir: st.dir, view: st.view })); } catch { /* ignore */ } };
   const rows = entries.map((e, i) => ({ e, n: i + 1 }));
-  const who = (e) => e.name || t('entries.no_name');
+  const who = (e) => e.deleted ? t('entries.deleted_person') : e.name || t('entries.no_name');
   const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de', { numeric: true, sensitivity: 'base' });
   const sortVal = (e, id) => (id === '_who' ? who(e) : e.values[id]);
   const cmp = (a, b) => {
@@ -770,7 +770,26 @@ async function profile() {
         announce(t('mydata.done'));
       } catch (e) { formError(dataErr, e); }
     } }, t('mydata.download')));
-  page(t('profile.title'), form, pk, ak, mydata);
+  const delEmail = h('input', { type: 'email', autocomplete: 'off', spellcheck: false });
+  const delErr = errBox();
+  const delAcc = h('section', { class: 'card' }, h('h2', {}, t('account.delete_title')), h('p', {}, t('account.delete_text')),
+    h('button', { class: 'btn danger', onclick: () => {
+      delEmail.value = '';
+      formError(delErr, null);
+      const dlg = dialog(t('account.delete_title'), [h('p', {}, t('account.delete_confirm_text')),
+        field(t('account.delete_confirm', { email: state.me.email }), delEmail, { required: true }), delErr], [
+        h('button', { class: 'btn danger', onclick: async () => {
+          try {
+            await api('DELETE', '/me', { confirm: delEmail.value });
+            dlg.close();
+            await refreshMe();
+            announce(t('account.deleted'));
+            if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
+          } catch (e) { formError(delErr, e); }
+        } }, t('account.delete_button')),
+        h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    } }, t('account.delete_button')));
+  page(t('profile.title'), form, pk, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin
@@ -847,7 +866,7 @@ async function adminView() {
   const uTable = h('table', { 'aria-labelledby': uCap },
     h('thead', {}, h('tr', {}, [t('login.email'), t('profile.name'), t('admin.kind'), t('admin.groups'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, users.map(u => h('tr', { dataset: { q: (u.email + ' ' + u.name).toLowerCase() } },
-      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind)),
+      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.kind === 'deleted' ? t('admin.kind.deleted') : u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind)),
       h('td', {}, u.groups.map(id => groups.find(g => g.id === id)?.name).filter(Boolean).join(', ')),
       h('td', {}, h('button', { class: 'btn small', onclick: () => userDialog(u) }, t('edit'), h('span', { class: 'sr-only' }, ` ${u.email}`)))))));
   uFilter.addEventListener('input', () => {

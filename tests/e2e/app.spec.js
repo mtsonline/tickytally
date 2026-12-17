@@ -44,6 +44,14 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
   expect(data.account.email).toBe('admin@example.com');
+  await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  const delDlg = page.getByRole('dialog', { name: 'Konto löschen' });
+  await checkA11y(page, 'delete account dialog');
+  await delDlg.getByLabel(/Deine E-Mail-Adresse/).fill('jemand@example.com');
+  await delDlg.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(delDlg.getByText('stimmt nicht mit deinem Konto überein')).toBeVisible();
+  await delDlg.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(delDlg).toBeHidden();
   await page.getByLabel('Name für den Passkey').fill('Testgerät');
   await page.getByRole('button', { name: 'Passkey anlegen' }).click();
   await expect(page.getByText(/^Testgerät – angelegt am/)).toBeVisible();

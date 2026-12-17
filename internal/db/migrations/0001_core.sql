@@ -4,7 +4,7 @@ CREATE TABLE users (
   id          bigserial PRIMARY KEY,
   email       text NOT NULL CHECK (email = lower(email) AND length(email) BETWEEN 3 AND 254),
   name        text NOT NULL DEFAULT '' CHECK (length(name) <= 200),
-  kind        text NOT NULL DEFAULT 'user' CHECK (kind IN ('user', 'guest')),
+  kind        text NOT NULL DEFAULT 'user' CHECK (kind IN ('user', 'guest', 'deleted')), -- deleted: anonymisiert, Einträge bleiben
   lang        text NOT NULL DEFAULT 'de' CHECK (lang IN ('de', 'en')),
   webauthn_id bytea NOT NULL DEFAULT decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex'),
   created_at  timestamptz NOT NULL DEFAULT now(),

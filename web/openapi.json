@@ -83,6 +83,37 @@
       "$ref": "#/components/responses/Error"
      }
     }
+   },
+   "delete": {
+    "operationId": "deleteMe",
+    "summary": "Delete the own account (GDPR Art. 17). Entries stay anonymised; own lists must be deleted first. Ends the session.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "confirm"
+        ],
+        "properties": {
+         "confirm": {
+          "type": "string",
+          "description": "The own e-mail address, as confirmation"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Deleted"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
    }
   },
   "/auth/link": {
@@ -2119,6 +2150,10 @@
      "updated_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "deleted": {
+      "type": "boolean",
+      "description": "The person deleted the account; the entry is anonymised"
      }
     }
    },
