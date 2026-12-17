@@ -42,3 +42,8 @@ Branch `v1-aufbewahrung`: Aufbewahrungsfristen (empfohlene Variante, Karte an Ma
 - Nächster Listentyp: Checklisten (Umfang erst mit Martin besprechen).
 - Lizenz festlegen (Vorschlag Apache-2.0). CLAUDE.md für das Repo vorschlagen (braucht Martins Freigabe).
 - Branches `kern-mvp` und `v1-zeitplan-review` auf GitHub löschen (Proxy verbietet es hier, Martin macht es).
+
+## Stand bei der Pause (17.12.2026, 03:00 Wiener Zeit)
+- main enthält PR #1 bis #11. PR #12 (Aufbewahrung, Papierkorb) ist grün und wartet nur auf Martins Antwort zu den Fristen (Karte, empfohlen: im Admin einstellbar). Danach mergen.
+- Vorschlag Checklisten an Martin gestellt (Punkte mit Fälligkeit, Abhaken mit Wer/Wann, pro Liste gemeinsam oder pro Person, Fortschritt, Export/Druck/QR); Antwort offen, erst danach bauen.
+- Hinweis Git: `git fetch origin +main:refs/remotes/origin/main` (keine fetch-Refspec im Klon).
