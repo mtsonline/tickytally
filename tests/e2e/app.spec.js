@@ -775,6 +775,16 @@ test('entries: search, sort and card view', async ({ page }) => {
   await goal.getByRole('radio', { name: 'See' }).check();
   await expect(goal.getByText('Berg 0 · See 1')).toBeVisible();
   await checkA11y(page, 'complex survey');
+  // chart view: bars with the numbers as text; the most given answer is named
+  await page.getByRole('radio', { name: 'Diagramm' }).check();
+  const chart = page.getByRole('region', { name: 'Ergebnis' });
+  await expect(chart.getByText('Berg 0, See 1. am häufigsten: See')).toBeAttached();
+  await expect(chart.locator('.ball')).toHaveCount(1);
+  await checkA11y(page, 'survey chart');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkA11y(page, 'survey chart dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByRole('radio', { name: 'Liste' }).check();
 
   await menu(page, 'Listen');
   await menu(page, 'Neue Abstimmung');
@@ -801,6 +811,10 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByText('1 Stimme (100 %) · meiste Stimmen · deine Stimme')).toBeVisible();
   await expect(page.getByText(/^0 Stimmen \(0 %\)$/)).toBeVisible();
   await checkA11y(page, 'poll');
+  await page.getByRole('radio', { name: 'Diagramm' }).check();
+  await expect(page.getByRole('region', { name: 'Ergebnis' }).getByText(/^See · 1 Stimme \(100 %\)/)).toBeVisible();
+  await checkA11y(page, 'poll chart');
+  await page.getByRole('radio', { name: 'Liste' }).check();
   await vote.getByRole('radio', { name: 'Keine Stimme' }).check();
   await expect(page.getByText('0 Personen haben abgestimmt.')).toBeVisible();
 });

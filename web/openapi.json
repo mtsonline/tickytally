@@ -2210,7 +2210,7 @@
           },
           "default_view": {
            "type": "string",
-           "description": "Date finding, survey: view shown first (list, grid or table)"
+           "description": "Date finding, survey: view shown first (list, grid, table or chart)"
           }
          }
         }

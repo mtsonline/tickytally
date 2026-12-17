@@ -1,26 +1,97 @@
 {
   "id": "poll",
-  "name": { "de": "Abstimmung", "en": "Poll" },
+  "name": {
+    "de": "Abstimmung",
+    "en": "Poll"
+  },
   "version": "0.1.0",
-  "kinds": ["list_type"],
+  "kinds": [
+    "list_type"
+  ],
   "permissions": [
-    { "key": "poll.create", "label": { "de": "Abstimmungen anlegen", "en": "Create polls" }, "default": true }
+    {
+      "key": "poll.create",
+      "label": {
+        "de": "Abstimmungen anlegen",
+        "en": "Create polls"
+      },
+      "default": true
+    }
   ],
   "list_types": [
     {
       "id": "poll",
-      "label": { "de": "Abstimmung", "en": "Poll" },
-      "description": { "de": "Antworten vorgeben, alle stimmen ab; Ergebnisse sofort oder erst nach dem Ende, auf Wunsch anonym.", "en": "Give answers, everyone votes; results right away or after the end, anonymous if you like." },
+      "label": {
+        "de": "Abstimmung",
+        "en": "Poll"
+      },
+      "description": {
+        "de": "Antworten vorgeben, alle stimmen ab; Ergebnisse sofort oder erst nach dem Ende, auf Wunsch anonym.",
+        "en": "Give answers, everyone votes; results right away or after the end, anonymous if you like."
+      },
       "create_perm": "poll.create",
       "model": "poll",
       "settings": [
-        { "key": "multiple", "type": "boolean", "default": false,
-          "label": { "de": "Mehrere Antworten erlaubt", "en": "Several answers allowed" } },
-        { "key": "results_after_close", "type": "boolean", "default": false,
-          "label": { "de": "Ergebnisse erst nach dem Ende zeigen", "en": "Show results only after the end" },
-          "help": { "de": "Bis die Abstimmung geschlossen oder abgelaufen ist, sehen nur die Verwaltenden die Ergebnisse.", "en": "Until the poll is closed or has expired, only the managers see the results." } },
-        { "key": "anonymous", "type": "boolean", "default": false,
-          "label": { "de": "Anonym (Namen sehen nur die Verwaltenden)", "en": "Anonymous (only managers see names)" } }
+        {
+          "key": "multiple",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Mehrere Antworten erlaubt",
+            "en": "Several answers allowed"
+          }
+        },
+        {
+          "key": "results_after_close",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Ergebnisse erst nach dem Ende zeigen",
+            "en": "Show results only after the end"
+          },
+          "help": {
+            "de": "Bis die Abstimmung geschlossen oder abgelaufen ist, sehen nur die Verwaltenden die Ergebnisse.",
+            "en": "Until the poll is closed or has expired, only the managers see the results."
+          }
+        },
+        {
+          "key": "anonymous",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Anonym (Namen sehen nur die Verwaltenden)",
+            "en": "Anonymous (only managers see names)"
+          }
+        },
+        {
+          "key": "default_view",
+          "type": "choice",
+          "default": "list",
+          "label": {
+            "de": "Standardansicht",
+            "en": "Default view"
+          },
+          "help": {
+            "de": "So wird die Abstimmung zuerst angezeigt. Jede Person kann selbst umschalten; ihre Wahl bleibt im Browser gespeichert.",
+            "en": "How the poll is shown first. Everyone can switch; their choice stays in their browser."
+          },
+          "options": [
+            {
+              "value": "list",
+              "label": {
+                "de": "Liste",
+                "en": "List"
+              }
+            },
+            {
+              "value": "chart",
+              "label": {
+                "de": "Diagramm",
+                "en": "Chart"
+              }
+            }
+          ]
+        }
       ]
     }
   ]
