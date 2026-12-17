@@ -18,6 +18,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/push"
 	"github.com/mtsonline/tickytally/internal/server"
 	_ "github.com/mtsonline/tickytally/plugins/all"
 	"github.com/mtsonline/tickytally/web"
@@ -61,6 +62,7 @@ type app struct {
 	auth   *auth.Service
 	lists  *lists.Service
 	sender *mail.Sender
+	push   *push.Service
 }
 
 func setup(ctx context.Context) (*config.Config, *app, error) {
@@ -92,7 +94,8 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err := as.EnsureRoles(ctx); err != nil {
 		return nil, nil, err
 	}
-	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender}, nil
+	ps := push.New(pool, cfg.BaseURL.Scheme+"://"+cfg.BaseURL.Host)
+	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender, push: ps}, nil
 }
 
 func serve(ctx context.Context) error {
@@ -108,6 +111,8 @@ func serve(ctx context.Context) error {
 		}
 	}
 	go a.sender.Run(ctx)
+	go a.push.Run(ctx)
+	wake := func() { a.sender.Wake(); a.push.Wake() }
 	go func() { // reminders before lists close
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -115,7 +120,7 @@ func serve(ctx context.Context) error {
 			if n, err := a.lists.SendReminders(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("reminders", "err", err)
 			} else if n > 0 {
-				a.sender.Wake()
+				wake()
 			}
 			select {
 			case <-ctx.Done():
@@ -142,7 +147,7 @@ func serve(ctx context.Context) error {
 		}
 	}()
 	s := &server.Server{Auth: a.auth, Lists: a.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: version,
-		TrustProxy: cfg.TrustProxy, Wake: a.sender.Wake}
+		TrustProxy: cfg.TrustProxy, Wake: wake, Push: a.push}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {

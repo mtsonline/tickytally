@@ -31,6 +31,7 @@ B=https://listen.example.com/api/v1
 
 Listentypen und Rechte (ohne Anmeldung): `curl $B/site`. Eigene und sichtbare Listen: `curl -H "$H" $B/lists`.
 Personen vorschlagen (ab 3 Zeichen, höchstens 10, nur wer Listen oder Gruppen verwaltet): `curl -H "$H" "$B/people?q=ann"`.
+Mitteilungen aufs Gerät (Web Push) laufen nur über den Browser (`/push/key`, `/me/push`); per API stellst du mit `PUT /me` und `notify_mail`/`notify_push` ein, wie du benachrichtigt wirst.
 
 ### Anmeldeliste
 

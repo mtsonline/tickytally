@@ -40,8 +40,12 @@ type Principal struct {
 	Groups []int64 `json:"groups"`
 	// Suggest: the person may be suggested to others while they type an address.
 	Suggest bool `json:"suggest"`
-	perms   map[string]bool
-	admin   bool
+	// How notifications come: by mail, to devices (push), or both.
+	NotifyMail bool `json:"notify_mail"`
+	NotifyPush bool `json:"notify_push"`
+	PushAsked  bool `json:"push_asked"` // the one offer to allow notifications was shown
+	perms      map[string]bool
+	admin      bool
 }
 
 // Guest reports an account that was created only to sign up on a list.
@@ -342,8 +346,8 @@ func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, err
 func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	p := &Principal{UserID: uid, perms: map[string]bool{}, Groups: []int64{}}
 	var disabled *time.Time
-	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, suggest, disabled_at FROM users WHERE id=$1`, uid).
-		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.Suggest, &disabled); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, suggest, notify_mail, notify_push, push_asked, disabled_at FROM users WHERE id=$1`, uid).
+		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.Suggest, &p.NotifyMail, &p.NotifyPush, &p.PushAsked, &disabled); err != nil {
 		return nil, err
 	}
 	if disabled != nil {

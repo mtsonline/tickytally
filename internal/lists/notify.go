@@ -11,9 +11,9 @@ import (
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
-	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 const reviewTTL = 30 * 24 * time.Hour
@@ -112,7 +112,7 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
+			if err := push.Notify(ctx, tx, r.email, subj, body, link, ""); err != nil {
 				return err
 			}
 		}
@@ -175,7 +175,7 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 			if err != nil {
 				return err
 			}
-			if err := imail.Enqueue(ctx, tx, x.email, subj, body); err != nil {
+			if err := push.Notify(ctx, tx, x.email, subj, body, link, ""); err != nil {
 				return err
 			}
 			n++
@@ -389,7 +389,7 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 			if err != nil {
 				return err
 			}
-			if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
+			if err := push.Notify(ctx, tx, r.email, subj, body, link, ""); err != nil {
 				return err
 			}
 		}
@@ -468,7 +468,7 @@ func (s *Service) sendPollResults(ctx context.Context) (int, error) {
 				if err != nil {
 					return err
 				}
-				if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
+				if err := push.Notify(ctx, tx, r.email, subj, body, link, ""); err != nil {
 					return err
 				}
 			}

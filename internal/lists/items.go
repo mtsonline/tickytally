@@ -12,9 +12,9 @@ import (
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
-	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 const (
@@ -490,7 +490,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			if err != nil {
 				return err
 			}
-			if err := imail.Enqueue(ctx, tx, a[0], subj, body); err != nil {
+			if err := push.Notify(ctx, tx, a[0], subj, body, s.BaseURL+"/#/l/"+l.PublicID, ""); err != nil {
 				return err
 			}
 		}

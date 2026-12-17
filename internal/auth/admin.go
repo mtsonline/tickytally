@@ -238,12 +238,26 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 }
 
 // UpdateProfile changes the own name and language.
-func (s *Service) UpdateProfile(ctx context.Context, p *Principal, name, lang string, suggest *bool) error {
-	name, err := cleanName(name)
+// Profile is a change of the own profile; nil fields stay as they are.
+type Profile struct {
+	Name, Lang                      string
+	Suggest, NotifyMail, NotifyPush *bool
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) error {
+	name, err := cleanName(in.Name)
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `UPDATE users SET name=$2, lang=$3, suggest=coalesce($4, suggest) WHERE id=$1`, p.UserID, name, cleanLang(lang), suggest)
+	_, err = s.Pool.Exec(ctx, `UPDATE users SET name=$2, lang=$3, suggest=coalesce($4, suggest),
+		notify_mail=coalesce($5, notify_mail), notify_push=coalesce($6, notify_push) WHERE id=$1`,
+		p.UserID, name, cleanLang(in.Lang), in.Suggest, in.NotifyMail, in.NotifyPush)
+	return err
+}
+
+// PushAsked notes that the one offer to allow notifications was shown.
+func (s *Service) PushAsked(ctx context.Context, p *Principal) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE users SET push_asked=true WHERE id=$1`, p.UserID)
 	return err
 }
 

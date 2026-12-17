@@ -37,6 +37,8 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 			`DELETE FROM sessions WHERE user_id=$1`,
 			`DELETE FROM passkeys WHERE user_id=$1`,
 			`DELETE FROM api_keys WHERE user_id=$1`,
+			`DELETE FROM push_subscriptions WHERE user_id=$1`,
+			`DELETE FROM push_outbox WHERE user_id=$1`,
 			`DELETE FROM webauthn_challenges WHERE user_id=$1`,
 			`DELETE FROM user_groups WHERE user_id=$1`,
 			`DELETE FROM groups WHERE owner_id=$1`, // own private groups (lists shared with them stay with their owners)
