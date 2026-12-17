@@ -276,7 +276,7 @@ function entryForm(list, entry, onDone) {
     entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
 }
 
-const isItems = (type) => state.site.list_types.find(x => x.id === type)?.model === 'items';
+const isItems = (type) => ['items', 'dates'].includes(state.site.list_types.find(x => x.id === type)?.model);
 
 // buttons above a list (both list models)
 function listActions(list) {
@@ -583,8 +583,92 @@ function itemDialog(list, it, reload) {
   title.focus();
 }
 
+function commentsBlock(list, it, name, reload) {
+  const id = list.id;
+  const body = h('textarea', { rows: '2', maxlength: '2000' });
+  const cErr = errBox();
+  return h('details', { class: 'comments no-print' }, h('summary', {}, t('items.comments', { n: it.comments.length })),
+    it.comments.length ? h('ul', {}, it.comments.map(c => h('li', {}, h('p', {}, h('strong', {}, personName(c.author)), ' · ', h('span', { class: 'muted' }, fmtDate(c.created_at))), h('p', { class: 'comment-body' }, c.body),
+      c.can_delete ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.comment_delete_title'), t('items.comment_delete_text'), t('delete'), async () => { await del(`/lists/${id}/comments/${c.id}`); announce(t('items.comment_deleted')); reload(); }) },
+        t('delete'), h('span', { class: 'sr-only' }, ` ${t('items.comment_of', { name: personName(c.author) })}`)) : null))) : null,
+    state.me && (list.can_enter || list.can_manage) ? [field(t('items.comment_new', { title: name }), body), cErr,
+      h('button', { class: 'btn small', onclick: async () => {
+        try { await post(`/lists/${id}/items/${it.id}/comments`, { body: body.value }); announce(t('items.comment_added')); reload(); } catch (e) { formError(cErr, e); }
+      } }, t('items.comment_send'))] : null);
+}
+
+const dateText = (it) => (it.ends_at ? t('dates.range', { from: fmtDate(it.starts_at), to: fmtDate(it.ends_at) }) : fmtDate(it.starts_at)) + (it.title ? ` – ${it.title}` : '');
+
+function dateDialog(list, it, reload) {
+  const start = h('input', { type: 'datetime-local', value: toLocalInput(it?.starts_at) });
+  const end = h('input', { type: 'datetime-local', value: toLocalInput(it?.ends_at) });
+  const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
+  const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
+  const err = errBox();
+  const dlg = dialog(it ? t('dates.edit_title') : t('dates.add'), [
+    field(t('dates.start'), start, { required: true }), field(t('dates.end'), end, { help: t('dates.end_help') }),
+    field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('items.description'), desc), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      const body = { title: title.value, description: desc.value, starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value) };
+      try {
+        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
+        dlg.close(); announce(t('saved')); reload();
+      } catch (e) { formError(err, e); }
+    } }, t('save')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  start.focus();
+}
+
+function showDates(v, focusId) {
+  const list = v.list, id = list.id;
+  const reload = (fid) => showChecklist(id, fid);
+  const chosen = v.items.find(it => it.chosen);
+  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
+  if (chosen) parts.push(h('p', { class: 'notice chosen', role: 'status' }, t('dates.fixed', { date: dateText(chosen) }), ' ',
+    h('a', { href: `/api/v1/lists/${id}/event.ics`, download: 'termin.ics' }, t('dates.ics'))));
+  if (list.description) parts.push(h('p', { class: 'description' }, list.description));
+  parts.push(...listActions(list));
+  if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
+  if (list.can_manage) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => dateDialog(list, null, reload) }, t('dates.add'))));
+  const answers = ['yes', 'maybe', 'no', ''];
+  const li = v.items.map(it => {
+    const label = dateText(it);
+    const facts = [t('dates.counts', it)];
+    if (it.chosen) facts.push(t('dates.chosen'));
+    else if (it.best) facts.push(t('dates.best'));
+    const stateId = `date-${it.id}-state`;
+    const group = it.may_check ? h('fieldset', { class: 'inline answers', 'aria-describedby': stateId }, h('legend', {}, t('dates.your_answer')),
+      answers.map(a => {
+        const r = h('input', { type: 'radio', name: `date-${it.id}`, id: `date-${it.id}-${a || 'none'}`, value: a, checked: it.my_answer === a });
+        r.addEventListener('change', async () => {
+          try { await put(`/lists/${id}/items/${it.id}/answer`, { answer: a }); announce(t('dates.answered', { date: label, answer: t('dates.a_' + (a || 'none')) })); reload(r.id); }
+          catch (e) { announce(errText(e)); reload(); }
+        });
+        return field(t('dates.a_' + (a || 'none')), r);
+      })) : (it.my_answer ? h('p', {}, t('dates.your_answer_is', { answer: t('dates.a_' + it.my_answer) })) : null);
+    return h('li', { class: 'item card' + (it.chosen ? ' done' : '') },
+      h('h2', { class: 'h3' }, label),
+      h('p', { id: stateId, class: 'muted' }, facts.join(' · ')),
+      it.description ? h('p', { class: 'description' }, it.description) : null,
+      group,
+      it.checkers.length ? h('p', { class: 'muted' }, t('dates.who', { names: it.checkers.map(c => `${personName(c)}: ${t('dates.a_' + c.answer)}`).join(', ') })) : null,
+      list.can_manage ? h('div', { class: 'row-actions' },
+        it.chosen ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/choose`, { item: 0 }); announce(t('dates.unfixed')); reload(); } }, t('dates.unfix'))
+          : h('button', { class: 'btn small', onclick: () => confirmDialog(t('dates.fix_title'), t('dates.fix_text', { date: label }), t('dates.fix'), async () => { await post(`/lists/${id}/choose`, { item: it.id }); announce(t('dates.fixed', { date: label })); reload(); }) },
+            t('dates.fix'), h('span', { class: 'sr-only' }, ` ${label}`)),
+        h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
+        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+          t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null,
+      commentsBlock(list, it, label, reload));
+  });
+  parts.push(v.items.length ? h('ul', { class: 'items', 'aria-label': t('dates.list') }, li) : h('p', { class: 'notice' }, t('dates.empty')));
+  page(list.title, ...parts);
+  if (focusId) document.getElementById(focusId)?.focus();
+}
+
 async function showChecklist(id, focusId) {
   const v = await get(`/lists/${id}/items`);
+  if (v.model === 'dates') return showDates(v, focusId);
   const list = v.list;
   const reload = (fid) => showChecklist(id, fid);
   const progress = h('p', { class: 'progress' }, v.needed === 0 && state.me ? t('items.progress_mine', v) : t('items.progress', v));
@@ -611,16 +695,7 @@ async function showChecklist(id, focusId) {
       try { await put(`/lists/${id}/items/${it.id}/check`, { checked: box.checked }); announce(box.checked ? t('items.checked', { title: it.title }) : t('items.unchecked', { title: it.title })); reload(box.id); }
       catch (e) { box.checked = !box.checked; announce(errText(e)); }
     });
-    const body = h('textarea', { rows: '2', maxlength: '2000' });
-    const cErr = errBox();
-    const comments = h('details', { class: 'comments no-print' }, h('summary', {}, t('items.comments', { n: it.comments.length })),
-      it.comments.length ? h('ul', {}, it.comments.map(c => h('li', {}, h('p', {}, h('strong', {}, personName(c.author)), ' · ', h('span', { class: 'muted' }, fmtDate(c.created_at))), h('p', { class: 'comment-body' }, c.body),
-        c.can_delete ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.comment_delete_title'), t('items.comment_delete_text'), t('delete'), async () => { await del(`/lists/${id}/comments/${c.id}`); announce(t('items.comment_deleted')); reload(); }) },
-          t('delete'), h('span', { class: 'sr-only' }, ` ${t('items.comment_of', { name: personName(c.author) })}`)) : null))) : null,
-      state.me && (list.can_enter || list.can_manage) ? [field(t('items.comment_new', { title: it.title }), body), cErr,
-        h('button', { class: 'btn small', onclick: async () => {
-          try { await post(`/lists/${id}/items/${it.id}/comments`, { body: body.value }); announce(t('items.comment_added')); reload(); } catch (e) { formError(cErr, e); }
-        } }, t('items.comment_send'))] : null);
+    const comments = commentsBlock(list, it, it.title, reload);
     return h('li', { class: 'item card' + (it.done ? ' done' : '') },
       h('div', { class: 'field check' }, box, h('label', { for: box.id }, it.title)),
       h('p', { id: stateId, class: 'muted' }, facts.join(' · ')),
@@ -818,7 +893,7 @@ async function editList(id, type) {
     } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
-  lt.model === 'items' ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
+  isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
   settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),

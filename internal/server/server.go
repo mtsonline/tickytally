@@ -87,6 +87,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/v1/lists/{id}/items/{iid}", s.user(s.deleteItem))
 	h("POST /api/v1/lists/{id}/items/{iid}/move", s.user(s.moveItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/check", s.user(s.checkItem))
+	h("PUT /api/v1/lists/{id}/items/{iid}/answer", s.user(s.answerItem))
+	h("POST /api/v1/lists/{id}/choose", s.user(s.chooseDate))
+	h("GET /api/v1/lists/{id}/event.ics", s.eventICS)
 	h("POST /api/v1/lists/{id}/items/{iid}/comments", s.user(s.addComment))
 	h("DELETE /api/v1/lists/{id}/comments/{cid}", s.user(s.deleteComment))
 	h("GET /api/v1/retention", s.user(s.getRetention))
@@ -977,4 +980,47 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request, p *auth.P
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) answerItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Answer string `json:"answer"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Answer(r.Context(), p, r.PathValue("id"), id, in.Answer); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) chooseDate(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Item int64 `json:"item"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Choose(r.Context(), p, r.PathValue("id"), in.Item); err != nil {
+		return err
+	}
+	s.Wake()
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) eventICS(w http.ResponseWriter, r *http.Request) error {
+	ics, err := s.Lists.EventICS(r.Context(), principal(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="termin.ics"`)
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, err = w.Write([]byte(ics))
+	return err
 }

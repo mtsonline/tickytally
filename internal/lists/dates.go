@@ -1,0 +1,181 @@
+package lists
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/mtsonline/tickytally/internal/apperr"
+	"github.com/mtsonline/tickytally/internal/audit"
+	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/db"
+	imail "github.com/mtsonline/tickytally/internal/mail"
+)
+
+// Answer sets the caller's answer to a proposed date: yes, maybe, no or
+// "" (remove). Answers are closed once the date is fixed.
+func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id int64, answer string) error {
+	if p == nil {
+		return apperr.Unauthorized("err.login_needed")
+	}
+	switch answer {
+	case "", "yes", "maybe", "no":
+	default:
+		return apperr.BadRequest("err.answer")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		l, it, err := s.itemFor(ctx, tx, p, pid, id)
+		if err != nil {
+			return err
+		}
+		if def, _ := itemDef(l); !def.Dates() {
+			return apperr.BadRequest("err.answer")
+		}
+		if !it.MayCheck {
+			if l.CanEnter {
+				return apperr.Conflict("err.date_fixed")
+			}
+			return apperr.Forbidden("err.forbidden")
+		}
+		if answer == "" {
+			_, err = tx.Exec(ctx, `DELETE FROM item_marks WHERE item_id=$1 AND user_id=$2`, id, p.UserID)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO item_marks (item_id, user_id, answer) VALUES ($1,$2,$3)
+				ON CONFLICT (item_id, user_id) DO UPDATE SET answer=EXCLUDED.answer, at=now()`, id, p.UserID, answer)
+		}
+		return err
+	})
+}
+
+// Choose fixes the date (id) or takes the choice back (id 0); managers.
+// Everybody who answered gets a mail with a calendar file.
+func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id int64) error {
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		l, err := s.manageItems(ctx, tx, p, pid)
+		if err != nil {
+			return err
+		}
+		if def, _ := itemDef(l); !def.Dates() {
+			return apperr.BadRequest("err.answer")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE list_items SET chosen=false WHERE list_id=$1 AND chosen`, l.ID); err != nil {
+			return err
+		}
+		if id == 0 {
+			return audit.Log(ctx, tx, p.UserID, "date.unchoose", "list", l.ID, nil, nil)
+		}
+		var title string
+		var start time.Time
+		var end *time.Time
+		err = tx.QueryRow(ctx, `UPDATE list_items SET chosen=true WHERE id=$1 AND list_id=$2 RETURNING title, starts_at, ends_at`, id, l.ID).Scan(&title, &start, &end)
+		if err == pgx.ErrNoRows {
+			return apperr.NotFound("err.not_found")
+		}
+		if err != nil {
+			return err
+		}
+		if err := audit.Log(ctx, tx, p.UserID, "date.choose", "item", id, nil, map[string]any{"list": l.ID, "starts_at": start}); err != nil {
+			return err
+		}
+		ics := s.eventICS(l, id, title, start, end)
+		rows, err := tx.Query(ctx, `SELECT DISTINCT u.email, u.lang FROM item_marks m JOIN list_items i ON i.id=m.item_id JOIN users u ON u.id=m.user_id
+			WHERE i.list_id=$1 AND u.kind <> 'deleted' AND u.disabled_at IS NULL ORDER BY u.email`, l.ID)
+		if err != nil {
+			return err
+		}
+		type rcpt struct{ email, lang string }
+		to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
+			var x rcpt
+			err := r.Scan(&x.email, &x.lang)
+			return x, err
+		})
+		if err != nil {
+			return err
+		}
+		link := s.BaseURL + "/#/l/" + l.PublicID
+		for _, r := range to {
+			when := fmtTime(start, r.lang)
+			var subj, body string
+			if r.lang == "en" {
+				subj = "Date fixed: " + l.Title
+				body = fmt.Sprintf("Hello,\n\nthe date for \"%s\" has been fixed: %s%s.\nThe calendar file is attached.\n\n%s\n", l.Title, when, suffix(title), link)
+			} else {
+				subj = "Termin festgelegt: " + l.Title
+				body = fmt.Sprintf("Hallo,\n\nder Termin für „%s“ steht fest: %s%s.\nDie Kalenderdatei ist angehängt.\n\n%s\n", l.Title, when, suffix(title), link)
+			}
+			if err := imail.EnqueueICS(ctx, tx, r.email, subj, body, ics); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func suffix(title string) string {
+	if title == "" {
+		return ""
+	}
+	return " (" + title + ")"
+}
+
+// EventICS returns the calendar file of the fixed date of a list.
+func (s *Service) EventICS(ctx context.Context, p *auth.Principal, pid string) (string, error) {
+	l, err := s.itemList(ctx, s.Pool, p, pid, false)
+	if err != nil {
+		return "", err
+	}
+	var id int64
+	var title string
+	var start time.Time
+	var end *time.Time
+	err = s.Pool.QueryRow(ctx, `SELECT id, title, starts_at, ends_at FROM list_items WHERE list_id=$1 AND chosen`, l.ID).Scan(&id, &title, &start, &end)
+	if err == pgx.ErrNoRows {
+		return "", apperr.NotFound("err.not_found")
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.eventICS(l, id, title, start, end), nil
+}
+
+// icsText escapes a TEXT value (RFC 5545 3.3.11) and folds long lines.
+func icsText(name, v string) string {
+	v = strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`, "\r", "").Replace(v)
+	line := name + ":" + v
+	var b strings.Builder
+	for len(line) > 74 {
+		cut := 74
+		for cut > 0 && (line[cut]&0xC0) == 0x80 { // do not split UTF-8 sequences
+			cut--
+		}
+		b.WriteString(line[:cut] + "\r\n ")
+		line = line[cut:]
+	}
+	b.WriteString(line + "\r\n")
+	return b.String()
+}
+
+func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end *time.Time) string {
+	const f = "20060102T150405Z"
+	host := strings.TrimPrefix(strings.TrimPrefix(s.BaseURL, "https://"), "http://")
+	host, _, _ = strings.Cut(host, "/")
+	summary := l.Title
+	if title != "" {
+		summary += " – " + title
+	}
+	var b strings.Builder
+	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tickytally//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nBEGIN:VEVENT\r\n")
+	fmt.Fprintf(&b, "UID:%s-%d@%s\r\nDTSTAMP:%s\r\nDTSTART:%s\r\n", l.PublicID, id, host, time.Now().UTC().Format(f), start.UTC().Format(f))
+	if end != nil {
+		fmt.Fprintf(&b, "DTEND:%s\r\n", end.UTC().Format(f))
+	}
+	b.WriteString(icsText("SUMMARY", summary))
+	if l.Description != "" {
+		b.WriteString(icsText("DESCRIPTION", l.Description))
+	}
+	b.WriteString(icsText("URL", s.BaseURL+"/#/l/"+l.PublicID))
+	b.WriteString("END:VEVENT\r\nEND:VCALENDAR\r\n")
+	return b.String()
+}

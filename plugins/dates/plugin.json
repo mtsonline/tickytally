@@ -1,0 +1,18 @@
+{
+  "id": "dates",
+  "name": { "de": "Terminfindung", "en": "Date finding" },
+  "version": "0.1.0",
+  "kinds": ["list_type"],
+  "permissions": [
+    { "key": "dates.create", "label": { "de": "Terminfindungen anlegen", "en": "Create date findings" }, "default": true }
+  ],
+  "list_types": [
+    {
+      "id": "dates",
+      "label": { "de": "Terminfindung", "en": "Date finding" },
+      "description": { "de": "Termine vorschlagen, alle antworten mit Ja, Vielleicht oder Nein, dann den Termin festlegen.", "en": "Propose dates, everyone answers yes, maybe or no, then fix the date." },
+      "create_perm": "dates.create",
+      "model": "dates"
+    }
+  ]
+}

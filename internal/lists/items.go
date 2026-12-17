@@ -25,6 +25,7 @@ type Person struct {
 	Name    string     `json:"name"`
 	Email   string     `json:"email,omitempty"`
 	At      *time.Time `json:"at,omitempty"`
+	Answer  string     `json:"answer,omitempty"`  // date finding: yes, maybe, no
 	Deleted bool       `json:"deleted,omitempty"` // the account was deleted
 	id      int64
 }
@@ -45,6 +46,14 @@ type Item struct {
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
 	DueAt       *time.Time `json:"due_at"`
+	StartsAt    *time.Time `json:"starts_at"` // date finding
+	EndsAt      *time.Time `json:"ends_at"`
+	Chosen      bool       `json:"chosen"` // the final date
+	Yes         int        `json:"yes"`    // date finding: answers
+	Maybe       int        `json:"maybe"`
+	No          int        `json:"no"`
+	MyAnswer    string     `json:"my_answer"` // date finding: own answer (empty: none)
+	Best        bool       `json:"best"`      // most yes (maybe counts half)
 	Assignees   []Person   `json:"assignees"`
 	Marks       int        `json:"marks"`    // how many have checked
 	Checkers    []Person   `json:"checkers"` // who checked (only if the caller may see names)
@@ -59,6 +68,7 @@ type Item struct {
 type ItemsView struct {
 	List   *List  `json:"list"`
 	Items  []Item `json:"items"`
+	Model  string `json:"model"`  // items (checklist) or dates (date finding)
 	Needed int    `json:"needed"` // checks per point; 0 = each person for themselves
 	Done   int    `json:"done"`   // done points (for needed 0: own)
 	Total  int    `json:"total"`  // points that count (for needed 0: those for the caller)
@@ -69,6 +79,8 @@ type ItemInput struct {
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
 	DueAt       *time.Time `json:"due_at"`
+	StartsAt    *time.Time `json:"starts_at"` // date finding: required
+	EndsAt      *time.Time `json:"ends_at"`
 	Assignees   []string   `json:"assignees"` // e-mail addresses of existing accounts
 }
 
@@ -82,10 +94,18 @@ func (s *Service) itemList(ctx context.Context, q db.Querier, p *auth.Principal,
 	if err != nil {
 		return nil, err
 	}
-	if def, _, ok := plugin.Type(l.Type); !ok || !def.Items() {
-		return nil, apperr.BadRequest("err.no_items")
+	if _, err := itemDef(l); err != nil {
+		return nil, err
 	}
 	return l, nil
+}
+
+func itemDef(l *List) (plugin.ListTypeDef, error) {
+	def, _, ok := plugin.Type(l.Type)
+	if !ok || !def.Items() {
+		return def, apperr.BadRequest("err.no_items")
+	}
+	return def, nil
 }
 
 func uid(p *auth.Principal) int64 {
@@ -107,14 +127,23 @@ func (s *Service) Items(ctx context.Context, p *auth.Principal, pid string) (*It
 func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal, l *List) (*ItemsView, error) {
 	me := uid(p)
 	names := l.CanRead || l.EntriesPublic || l.CanManage
-	v := &ItemsView{List: l, Items: []Item{}, Needed: needed(l)}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at FROM list_items WHERE list_id=$1 ORDER BY pos, id`, l.ID)
+	def, err := itemDef(l)
+	if err != nil {
+		return nil, err
+	}
+	dates := def.Dates()
+	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
+	order := "pos, id"
+	if dates {
+		order = "starts_at, id"
+	}
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt)
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen)
 		return it, err
 	})
 	if err != nil {
@@ -152,16 +181,16 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	}
 	rows.Close()
 	// checks
-	rows, err = q.Query(ctx, `SELECT m.item_id, u.id, u.name, u.email, u.kind, m.at FROM item_marks m JOIN list_items i ON i.id=m.item_id
+	rows, err = q.Query(ctx, `SELECT m.item_id, u.id, u.name, u.email, u.kind, m.at, m.answer FROM item_marks m JOIN list_items i ON i.id=m.item_id
 		JOIN users u ON u.id=m.user_id WHERE i.list_id=$1 ORDER BY m.at`, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var item, id int64
-		var name, email, kind string
+		var name, email, kind, answer string
 		var at time.Time
-		if err := rows.Scan(&item, &id, &name, &email, &kind, &at); err != nil {
+		if err := rows.Scan(&item, &id, &name, &email, &kind, &at, &answer); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -169,12 +198,26 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		if it == nil {
 			continue
 		}
-		it.Marks++
+		switch answer {
+		case "yes":
+			it.Yes++
+		case "maybe":
+			it.Maybe++
+		default:
+			it.No++
+		}
+		if !dates || answer == "yes" {
+			it.Marks++
+		}
 		if id == me {
-			it.Mine = true
+			it.Mine, it.MyAnswer = true, answer
 		}
 		if names || id == me {
-			it.Checkers = append(it.Checkers, person(id, name, email, kind, &at))
+			pp := person(id, name, email, kind, &at)
+			if dates {
+				pp.Answer = answer
+			}
+			it.Checkers = append(it.Checkers, pp)
 		}
 	}
 	rows.Close()
@@ -202,6 +245,25 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if dates {
+		chosen := false
+		best := 0
+		for i := range items {
+			if sc := 2*items[i].Yes + items[i].Maybe; sc > best {
+				best = sc
+			}
+			chosen = chosen || items[i].Chosen
+		}
+		for i := range items {
+			it := &items[i]
+			it.Best = best > 0 && 2*it.Yes+it.Maybe == best
+			it.ForMe = true
+			it.MayCheck = l.CanEnter && !chosen // answers are closed once the date is fixed
+			it.Done = it.Chosen
+		}
+		v.Items = items
+		return v, nil
 	}
 	for i := range items {
 		it := &items[i]
@@ -252,11 +314,19 @@ func (s *Service) manageItems(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 	return l, nil
 }
 
-func cleanItem(in *ItemInput) error {
+func cleanItem(in *ItemInput, dates bool) error {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Description = strings.TrimSpace(in.Description)
-	if in.Title == "" || len([]rune(in.Title)) > 200 {
+	if (in.Title == "" && !dates) || len([]rune(in.Title)) > 200 {
 		return apperr.BadRequest("err.item_title")
+	}
+	if dates {
+		if in.StartsAt == nil || (in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt)) {
+			return apperr.BadRequest("err.date_times")
+		}
+		in.DueAt, in.Assignees = nil, nil
+	} else {
+		in.StartsAt, in.EndsAt = nil, nil
 	}
 	if len([]rune(in.Description)) > 2000 {
 		return apperr.BadRequest("err.description")
@@ -293,12 +363,13 @@ func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, email
 
 // SaveItem creates (id 0) or changes a point (managers).
 func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, id int64, in ItemInput) (int64, error) {
-	if err := cleanItem(&in); err != nil {
-		return 0, err
-	}
 	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		l, err := s.manageItems(ctx, tx, p, pid)
 		if err != nil {
+			return err
+		}
+		def, _ := itemDef(l)
+		if err := cleanItem(&in, def.Dates()); err != nil {
 			return err
 		}
 		action := "item.update"
@@ -311,13 +382,13 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.too_many_items")
 			}
 			action = "item.create"
-			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at)
-				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4) RETURNING id`,
-				l.ID, in.Title, in.Description, in.DueAt).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at)
+				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6) RETURNING id`,
+				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt).Scan(&id)
 		} else {
 			var tag interface{ RowsAffected() int64 }
-			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, updated_at=now() WHERE id=$1 AND list_id=$2`,
-				id, l.ID, in.Title, in.Description, in.DueAt)
+			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, updated_at=now() WHERE id=$1 AND list_id=$2`,
+				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt)
 			if err == nil && tag.RowsAffected() == 0 {
 				return apperr.NotFound("err.not_found")
 			}
@@ -328,7 +399,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 		if err := s.setAssignees(ctx, tx, id, in.Assignees); err != nil {
 			return err
 		}
-		return audit.Log(ctx, tx, p.UserID, action, "item", id, nil, map[string]any{"list": l.ID, "title": in.Title})
+		return audit.Log(ctx, tx, p.UserID, action, "item", id, nil, map[string]any{"list": l.ID, "title": in.Title, "starts_at": in.StartsAt})
 	})
 	return id, err
 }
@@ -413,9 +484,12 @@ func (s *Service) Check(ctx context.Context, p *auth.Principal, pid string, id i
 		return apperr.Unauthorized("err.login_needed")
 	}
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		_, it, err := s.itemFor(ctx, tx, p, pid, id)
+		l, it, err := s.itemFor(ctx, tx, p, pid, id)
 		if err != nil {
 			return err
+		}
+		if def, _ := itemDef(l); def.Dates() {
+			return apperr.BadRequest("err.no_items")
 		}
 		if on == it.Mine {
 			return nil

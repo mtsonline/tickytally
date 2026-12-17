@@ -374,5 +374,33 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('link', { name: 'Listen' }).click();
   await expect(page.getByText(/0 von 2 erledigt/)).toBeVisible();
+
+  // date finding: propose, answer, fix
+  await page.getByRole('link', { name: 'Neue Terminfindung' }).click();
+  await page.getByLabel('Titel').fill('Probe');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Noch keine Terminvorschläge.')).toBeVisible();
+  for (const day of ['2030-05-06T18:00', '2030-05-07T18:00']) {
+    await page.getByRole('button', { name: 'Termin vorschlagen' }).click();
+    const d = page.getByRole('dialog', { name: 'Termin vorschlagen' });
+    await d.getByLabel('Beginn').fill(day);
+    if (day.startsWith('2030-05-07')) {
+      await d.getByLabel('Notiz (optional)').fill('Saal 2');
+      await checkA11y(page, 'date dialog');
+    }
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  const first = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) }).first();
+  await first.getByRole('radio', { name: 'Ja' }).check();
+  await expect(first.getByRole('radio', { name: 'Ja' })).toBeFocused();
+  await expect(first.getByText('Ja 1 · Vielleicht 0 · Nein 0 · beste Wahl')).toBeVisible();
+  await checkA11y(page, 'date finding');
+  await first.getByRole('button', { name: /^Diesen Termin festlegen/ }).click();
+  await page.getByRole('dialog', { name: 'Termin festlegen?' }).getByRole('button', { name: 'Diesen Termin festlegen' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Der Termin steht fest' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Kalenderdatei herunterladen' })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await checkA11y(page, 'date finding fixed');
 });
 
