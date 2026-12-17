@@ -32,6 +32,7 @@ type Person struct {
 	Answer  string     `json:"answer,omitempty"`  // date finding: id of the (first) answer option
 	Answers []string   `json:"answers,omitempty"` // date finding: all answers of the person (several with multiple answers)
 	Deleted bool       `json:"deleted,omitempty"` // the account was deleted
+	Hidden  bool       `json:"hidden,omitempty"`  // anonymous list: someone else, without name
 	Ref     int        `json:"ref,omitempty"`     // the same number for the same person within one view
 	Me      bool       `json:"me,omitempty"`      // the caller
 	id      int64
@@ -85,6 +86,7 @@ type ItemsView struct {
 	// polls
 	Multiple      bool         `json:"multiple"`          // several answers allowed
 	Anonymous     bool         `json:"anonymous"`         // names only for managers
+	Secret        bool         `json:"secret"`            // poll, survey: names for nobody, not even managers
 	ResultsHidden bool         `json:"results_hidden"`    // results only after the poll closes
 	Voters        int          `json:"voters"`            // people who voted (0 while hidden)
 	Needed        int          `json:"needed"`            // checks per point; 0 = each person for themselves
@@ -113,6 +115,14 @@ type ItemInput struct {
 	Capacity    int          `json:"capacity"`  // date finding, survey: places (0 = unlimited)
 	Assignees   []string     `json:"assignees"` // e-mail addresses of existing accounts
 	Answers     []DateAnswer `json:"answers"`   // complex survey: answer options of the point (nil keeps them)
+}
+
+// anonymity of a list: anonymous (names only for managers) and secret
+// (names for nobody; secret includes anonymous).
+func anonymity(l *List) (anonymous, secret bool) {
+	anonymous, _ = l.Settings["anonymous"].(bool)
+	secret, _ = l.Settings["secret"].(bool)
+	return anonymous || secret, secret
 }
 
 func needed(l *List) int {
@@ -164,6 +174,13 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	}
 	dates, poll := def.Answers(), def.Model == "poll"
 	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
+	v.Anonymous, v.Secret = anonymity(l)
+	if v.Anonymous {
+		names = l.CanManage
+	}
+	if v.Secret {
+		names = false
+	}
 	if dates {
 		v.Answers = l.dateAnswers()
 		v.DefaultView, _ = l.Settings["default_view"].(string)
@@ -176,12 +193,8 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	}
 	if poll {
 		v.Multiple, _ = l.Settings["multiple"].(bool)
-		v.Anonymous, _ = l.Settings["anonymous"].(bool)
 		after, _ := l.Settings["results_after_close"].(bool)
 		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
-		if v.Anonymous {
-			names = l.CanManage
-		}
 	}
 	order := "pos, id"
 	if def.Dates() {
@@ -240,7 +253,11 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 			return nil, err
 		}
 		if it := idx[item]; it != nil {
-			it.Assignees = append(it.Assignees, person(id, name, email, kind, nil))
+			pp := person(id, name, email, kind, nil)
+			if v.Anonymous && !names && id != me { // participants of anonymous lists see no names
+				pp = Person{Hidden: true, id: id}
+			}
+			it.Assignees = append(it.Assignees, pp)
 		}
 	}
 	rows.Close()
@@ -330,6 +347,9 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		}
 		if it := idx[item]; it != nil {
 			c.Author = person(id, name, email, kind, nil)
+			if !names && id != me && v.Anonymous { // written before the list became anonymous
+				c.Author = Person{Hidden: true}
+			}
 			c.Mine = id == me && me != 0
 			c.CanDelete = c.Mine || l.CanManage
 			it.Comments = append(it.Comments, c)
@@ -796,7 +816,10 @@ func (s *Service) AddComment(ctx context.Context, p *auth.Principal, pid string,
 		if !l.CanEnter && !l.CanManage {
 			return apperr.Forbidden("err.forbidden")
 		}
-		if def, _ := itemDef(l); def.Model == "poll" { // comments would reveal voters of anonymous polls
+		if anon, _ := anonymity(l); anon { // comments would reveal who took part
+			return apperr.BadRequest("err.no_comments")
+		}
+		if def, _ := itemDef(l); def.Model == "poll" { // polls have no comments
 			return apperr.BadRequest("err.no_comments")
 		}
 		return tx.QueryRow(ctx, `INSERT INTO item_comments (item_id, user_id, body) VALUES ($1,$2,$3) RETURNING id`, id, p.UserID, body).Scan(&cid)

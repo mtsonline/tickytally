@@ -755,8 +755,13 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'survey point dialog');
   await pd.getByRole('button', { name: 'Speichern' }).click();
   await expect(pd).toBeHidden();
+  await moreSettings(page);
+  await page.getByLabel('Geheim (niemand sieht Namen, auch die Verwaltung nicht)').check();
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sommerfest' })).toBeVisible();
+  await expect(page.getByText(/^Geheim: Niemand sieht/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /^Neuer Kommentar/ })).toHaveCount(0);
+  await checkA11y(page, 'secret survey');
   const grill = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'Grillen' }) });
   await grill.getByRole('radio', { name: 'Ja' }).check();
   await expect(grill.getByText('Ja 1 · Vielleicht 0 · Nein 0 · beste Wahl')).toBeVisible();
@@ -807,7 +812,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await d.getByRole('button', { name: 'Speichern' }).click();
     await expect(d).toBeHidden();
   }
-  await expect(page.getByText(/Anonyme Abstimmung/)).toBeVisible();
+  await expect(page.getByText(/^Anonym: Nur die Verwaltenden/)).toBeVisible();
   const vote = page.getByRole('group', { name: 'Deine Stimme' });
   await vote.getByRole('radio', { name: 'Berg' }).check();
   await expect(vote.getByRole('radio', { name: 'Berg' })).toBeFocused();

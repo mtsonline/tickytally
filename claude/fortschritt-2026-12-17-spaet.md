@@ -19,6 +19,11 @@ Technik-Hinweise:
 - Keine Animationen mit `opacity` auf Text und keine Farb-Übergänge: axe misst sonst mitten in der Animation.
 - `defaultAnswers` nie als Ziel von `json.Unmarshal` verwenden (gemeinsames Slice), immer kopieren.
 
+- 47 „Anonym“ bei allen Listentypen (Martin 21:53: Namen sehen nur die Verwaltenden; Kommentare aus;
+  Zugewiesene und Einträge anderer ohne Namen) und „Geheim“ bei Umfragen und Abstimmung (niemand sieht Namen,
+  auch Export und API nicht). Beides lässt sich nicht ausschalten, sobald jemand mitgemacht hat
+  (`err.anonymity_kept`). Ehrlich beschrieben: die Zuordnung bleibt in der Datenbank gespeichert
+  (Ändern der Antwort, keine doppelten Stimmen), wer Datenbankzugriff hat, könnte sie sehen.
+
 Offen:
-- „Anonym“ bei allen Listentypen: mit Martin klären, was das bei Anmeldelisten und Checklisten heißt.
 - Backup; Einbettung ins Wiki (nur nach Absprache); Martin testet mit NVDA/VoiceOver.

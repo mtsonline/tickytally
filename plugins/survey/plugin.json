@@ -72,6 +72,32 @@
           }
         },
         {
+          "key": "anonymous",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Anonym (Namen sehen nur die Verwaltenden)",
+            "en": "Anonymous (only managers see names)"
+          },
+          "help": {
+            "de": "Teilnehmende sehen keine Namen anderer, Kommentare sind ausgeschaltet. Lässt sich nicht mehr ausschalten, sobald jemand mitgemacht hat.",
+            "en": "Participants see no names of others; comments are off. Cannot be switched off once someone took part."
+          }
+        },
+        {
+          "key": "secret",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Geheim (niemand sieht Namen, auch die Verwaltung nicht)",
+            "en": "Secret (nobody sees names, not even managers)"
+          },
+          "help": {
+            "de": "Oberfläche, Export und Schnittstelle zeigen niemandem, wer wie geantwortet hat, nur Zahlen. Gespeichert wird die Zuordnung trotzdem, damit jede Person ihre Antwort ändern und nur einmal antworten kann: Wer direkten Zugriff auf die Datenbank des Servers hat, könnte sie technisch einsehen. Lässt sich nicht mehr ausschalten, sobald jemand geantwortet hat.",
+            "en": "Screens, export and API show nobody who answered what, only numbers. The link is still stored so that everyone can change their answer and answer only once: whoever has direct access to the server's database could technically see it. Cannot be switched off once someone answered."
+          }
+        },
+        {
           "key": "default_view",
           "type": "choice",
           "default": "list",
@@ -167,6 +193,32 @@
           "help": {
             "de": "Pro Punkt können mehrere Antworten gewählt werden (Kontrollkästchen statt Auswahl).",
             "en": "Several answers can be picked per point (checkboxes instead of a choice)."
+          }
+        },
+        {
+          "key": "anonymous",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Anonym (Namen sehen nur die Verwaltenden)",
+            "en": "Anonymous (only managers see names)"
+          },
+          "help": {
+            "de": "Teilnehmende sehen keine Namen anderer, Kommentare sind ausgeschaltet. Lässt sich nicht mehr ausschalten, sobald jemand mitgemacht hat.",
+            "en": "Participants see no names of others; comments are off. Cannot be switched off once someone took part."
+          }
+        },
+        {
+          "key": "secret",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Geheim (niemand sieht Namen, auch die Verwaltung nicht)",
+            "en": "Secret (nobody sees names, not even managers)"
+          },
+          "help": {
+            "de": "Oberfläche, Export und Schnittstelle zeigen niemandem, wer wie geantwortet hat, nur Zahlen. Gespeichert wird die Zuordnung trotzdem, damit jede Person ihre Antwort ändern und nur einmal antworten kann: Wer direkten Zugriff auf die Datenbank des Servers hat, könnte sie technisch einsehen. Lässt sich nicht mehr ausschalten, sobald jemand geantwortet hat.",
+            "en": "Screens, export and API show nobody who answered what, only numbers. The link is still stored so that everyone can change their answer and answer only once: whoever has direct access to the server's database could technically see it. Cannot be switched off once someone answered."
           }
         },
         {
