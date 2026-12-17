@@ -2034,3 +2034,59 @@ func decryptPush(t *testing.T, ua *ecdh.PrivateKey, secret, msg []byte) []byte {
 	}
 	return plain[:len(plain)-1]
 }
+
+func TestTodos(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	bea, carl := e.client(), e.client()
+	bea.login("bea@example.com")
+	carl.login("carl@example.com")
+	var team struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &team, 200)
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	for _, x := range users {
+		if x.Email == "bea@example.com" {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": []int64{team.ID}}, nil, 200)
+		}
+	}
+	var signup, poll, check struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"title": "Ausflug", "visibility": "groups", "group_ids": []int64{team.ID}}), &signup, 201)
+	a.must("POST", "/lists", map[string]any{"type": "poll", "title": "Wohin", "visibility": "groups", "group_ids": []int64{team.ID},
+		"columns": []any{}, "settings": map[string]any{}}, &poll, 201)
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated",
+		"columns": []any{}, "settings": map[string]any{"checks_needed": 1}}, &check, 201)
+	var opt, task, other struct{ ID int64 }
+	a.must("POST", "/lists/"+poll.ID+"/items", map[string]any{"title": "See"}, &opt, 201)
+	a.must("POST", "/lists/"+check.ID+"/items", map[string]any{"title": "Saal", "assignees": []string{"bea@example.com"}}, &task, 201)
+	a.must("POST", "/lists/"+check.ID+"/items", map[string]any{"title": "Essen"}, &other, 201)
+	todos := func(c *client) map[string]string {
+		var ov []lists.Summary
+		c.must("GET", "/lists", nil, &ov, 200)
+		out := map[string]string{}
+		for _, s := range ov {
+			if s.Todo != nil {
+				out[s.Title] = fmt.Sprintf("%s:%d", s.Todo.Kind, s.Todo.N)
+			}
+		}
+		return out
+	}
+	if got := todos(bea); len(got) != 3 || got["Ausflug"] != "signup:0" || got["Wohin"] != "vote:0" || got["Aufgaben"] != "items:1" {
+		t.Fatalf("bea todos: %v", got)
+	}
+	if got := todos(carl); len(got) != 0 { // not addressed, nothing assigned
+		t.Fatalf("carl todos: %v", got)
+	}
+	if got := todos(a); len(got) != 0 { // the owner
+		t.Fatalf("owner todos: %v", got)
+	}
+	var l lists.List
+	bea.must("GET", "/lists/"+signup.ID, nil, &l, 200)
+	bea.must("POST", "/lists/"+signup.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Bea"}}, nil, 201)
+	bea.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", poll.ID, opt.ID), map[string]bool{"checked": true}, nil, 200)
+	carl.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", check.ID, task.ID), map[string]bool{"checked": true}, nil, 403) // assigned to bea
+	bea.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", check.ID, task.ID), map[string]bool{"checked": true}, nil, 200)
+	if got := todos(bea); len(got) != 0 {
+		t.Fatalf("bea todos after: %v", got)
+	}
+}

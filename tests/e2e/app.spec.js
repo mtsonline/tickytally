@@ -597,6 +597,12 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await menu(page, 'Listen');
   await expect(page.getByText(/0 von 2 erledigt/)).toBeVisible();
+  // start page: points assigned to me are open for me
+  const todo = page.locator('section.todo');
+  await expect(todo.getByRole('heading', { level: 2, name: /Für dich offen/ })).toBeVisible();
+  await expect(todo.getByRole('link', { name: 'Aufbau' })).toBeVisible();
+  await expect(todo.getByText('1 Punkt für dich offen')).toBeVisible();
+  await checkA11y(page, 'home with open points');
 
   // date finding: propose, answer, fix
   await menu(page, 'Neue Terminfindung');

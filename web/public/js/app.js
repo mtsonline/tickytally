@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=16';
-import { api, get, post, put, del, ApiError } from './api.js?v=16';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=16';
-import * as passkey from './passkey.js?v=16';
-import * as notify from './notify.js?v=16';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=17';
+import { api, get, post, put, del, ApiError } from './api.js?v=17';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=17';
+import * as passkey from './passkey.js?v=17';
+import * as notify from './notify.js?v=17';
 
-export const APP_VERSION = '16';
+export const APP_VERSION = '17';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -304,12 +304,19 @@ async function home() {
     return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
       items.length ? ul : h('p', { class: 'muted' }, empty));
   };
+  // what is still open for me: lists addressed to me without my reaction, points assigned to me
+  const todo = lists.filter(l => l.todo);
+  const todoText = (d) => d.kind === 'items' ? t(d.n === 1 ? 'todo.items_1' : 'todo.items_n', { n: d.n }) : t(`todo.${d.kind}`);
+  const todoSection = h('section', { class: 'todo' },
+    h('h2', {}, t('todo.title'), ' ', h('span', { class: 'muted' }, `(${todo.length})`)),
+    todo.length ? h('ul', { class: 'cards' }, todo.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title),
+      h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : '')))) : h('p', { class: 'muted' }, t('todo.empty')));
   const status = h('p', { role: 'status', class: 'sr-only' });
   const stateSel = h('select', {}, ['', 'open', 'closed', 'scheduled', 'confirmed'].map(v => h('option', { value: v }, t('filter.state_' + (v || 'all')))));
   const apply = () => {
     const q = filter.value.trim().toLowerCase(), want = stateSel.value;
     let n = 0;
-    for (const li of main().querySelectorAll('.cards li')) {
+    for (const li of main().querySelectorAll('section:not(.todo) > .cards > li')) {
       const show = li.dataset.title.includes(q) && (!want || (want === 'confirmed' ? li.dataset.confirmed === '1' : li.dataset.state === want));
       li.hidden = !show; n += show;
     }
@@ -317,7 +324,7 @@ async function home() {
   };
   filter.addEventListener('input', apply);
   stateSel.addEventListener('change', apply);
-  page(t('home.title'), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
+  page(t('home.title'), todoSection, h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
     state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
     section(t('home.other'), other, t('home.other_empty')));
 }

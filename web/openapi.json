@@ -3556,6 +3556,36 @@
       "items": {
        "$ref": "#/components/schemas/RoleRef"
       }
+     },
+     "todo": {
+      "type": "object",
+      "description": "what is still open for the caller: signup, answer (dates), vote (poll) for lists addressed to the caller; items = number of open checklist points assigned to the caller",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "signup",
+         "answer",
+         "vote",
+         "items"
+        ]
+       },
+       "n": {
+        "type": "integer"
+       }
+      }
+     },
+     "progress": {
+      "type": "object",
+      "description": "checklists: done points of those that count",
+      "properties": {
+       "done": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "integer"
+       }
+      }
      }
     }
    },

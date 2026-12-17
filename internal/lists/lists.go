@@ -602,7 +602,16 @@ type Summary struct {
 	MyEntries  int        `json:"my_entries"`
 	MyRoles    []RoleRef  `json:"my_roles"`           // own roles in the list
 	Progress   *Progress  `json:"progress,omitempty"` // checklists
+	Todo       *Todo      `json:"todo,omitempty"`     // what the caller still has to do here
 	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// Todo says what is still open for the caller in a list: sign up, answer the
+// proposed dates, vote (lists addressed to the caller, as for reminders) or
+// points assigned to the caller (checklists, N = number of points).
+type Todo struct {
+	Kind string `json:"kind"` // signup, answer, vote, items
+	N    int    `json:"n,omitempty"`
 }
 
 // Progress of a checklist: done points of those that count.
@@ -685,6 +694,9 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 				return nil, err
 			}
 			out[i].Progress = &Progress{Done: v.Done, Total: v.Total}
+			if n := openForMe(v.Items, p.UserID); n > 0 && l.open() {
+				out[i].Todo = &Todo{Kind: "items", N: n}
+			}
 		}
 	}
 	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
@@ -701,10 +713,105 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 		}
 		byID[id] = [2]int{a, b}
 	}
+	if err := counts.Err(); err != nil {
+		return nil, err
+	}
 	for i, id := range ids {
 		out[i].EntryCount, out[i].MyEntries = byID[id][0], byID[id][1]
 	}
-	return out, counts.Err()
+	if err := s.todos(ctx, p, ids, visible, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// open: people can still take part (published, not closed, not over).
+func (l *List) open() bool { return l.Published && !l.Closed && !l.Expired }
+
+// openForMe counts checklist points assigned to the caller that are not done
+// and not checked by the caller.
+func openForMe(items []Item, me int64) int {
+	n := 0
+	for _, it := range items {
+		if it.Done || it.Mine {
+			continue
+		}
+		for _, a := range it.Assignees {
+			if a.id == me {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// todos marks the open lists addressed to the caller (groups of the list,
+// invitation, a role without edit right; same people as for reminders) where
+// the caller has not reacted yet.
+func (s *Service) todos(ctx context.Context, p *auth.Principal, ids []int64, visible []*List, out []Summary) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT l.id FROM lists l WHERE l.id = ANY($1) AND l.owner_id <> $2 AND (
+		  (l.visibility = 'groups' AND EXISTS (SELECT 1 FROM list_groups lg JOIN user_groups ug ON ug.group_id=lg.group_id
+		    WHERE lg.list_id=l.id AND ug.user_id=$2))
+		  OR EXISTS (SELECT 1 FROM list_invitees i WHERE i.list_id=l.id AND i.user_id=$2)
+		  OR EXISTS (SELECT 1 FROM role_members m JOIN roles r ON r.id=m.role_id WHERE m.list_id=l.id
+		    AND NOT ('core.list.edit' = ANY(r.perms))
+		    AND (m.user_id=$2 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$2))))`, ids, p.UserID)
+	if err != nil {
+		return err
+	}
+	addressed, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	if len(addressed) == 0 {
+		return nil
+	}
+	rows, err = s.Pool.Query(ctx, `SELECT DISTINCT i.list_id FROM item_marks m JOIN list_items i ON i.id=m.item_id
+		WHERE i.list_id = ANY($1) AND m.user_id=$2`, addressed, p.UserID)
+	if err != nil {
+		return err
+	}
+	marked, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	is := func(set []int64, id int64) bool {
+		for _, x := range set {
+			if x == id {
+				return true
+			}
+		}
+		return false
+	}
+	for i, l := range visible {
+		if !is(addressed, l.ID) || !l.open() || out[i].Todo != nil {
+			continue
+		}
+		def, _, _ := plugin.Type(l.Type)
+		switch def.Model {
+		case "", "entries":
+			need := 1
+			if v, _ := l.Settings["per_user_min"].(float64); int(v) > need {
+				need = int(v)
+			}
+			if out[i].MyEntries < need {
+				out[i].Todo = &Todo{Kind: "signup"}
+			}
+		case "dates", "poll":
+			if !is(marked, l.ID) {
+				kind := "answer"
+				if def.Model == "poll" {
+					kind = "vote"
+				}
+				out[i].Todo = &Todo{Kind: kind}
+			}
+		}
+	}
+	return nil
 }
 
 // MaxDuration is the longest duration in seconds (99999:59:59).
