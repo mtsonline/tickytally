@@ -742,7 +742,7 @@ test('entries: search, sort and card view', async ({ page }) => {
 
   // poll: one answer, anonymous; the new vote replaces the old one
   await menu(page, 'Listen');
-  await menu(page, 'Neue Umfrage');
+  await menu(page, 'Neue Abstimmung');
   await page.getByLabel('Titel').fill('Ausflugsziel');
   await moreSettings(page);
   await page.getByLabel('Anonym (Namen sehen nur die Verwaltenden)').check();
@@ -756,7 +756,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await d.getByRole('button', { name: 'Speichern' }).click();
     await expect(d).toBeHidden();
   }
-  await expect(page.getByText(/Anonyme Umfrage/)).toBeVisible();
+  await expect(page.getByText(/Anonyme Abstimmung/)).toBeVisible();
   const vote = page.getByRole('group', { name: 'Deine Stimme' });
   await vote.getByRole('radio', { name: 'Berg' }).check();
   await expect(vote.getByRole('radio', { name: 'Berg' })).toBeFocused();

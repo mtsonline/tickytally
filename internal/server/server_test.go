@@ -1501,7 +1501,7 @@ func TestNotifications(t *testing.T) {
 	if _, err := e.lists.SendReminders(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := count("Umfrage beendet: Ausflug", "anna@example.com"); n != 0 {
+	if n := count("Abstimmung beendet: Ausflug", "anna@example.com"); n != 0 {
 		t.Fatal("poll result mail before the end")
 	}
 	a.must("PUT", "/lists/"+poll.ID, map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}, "settings": map[string]any{}, "closed": true}, nil, 200)
@@ -1510,10 +1510,10 @@ func TestNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := count("Umfrage beendet: Ausflug", "anna@example.com"); n != 1 {
+	if n := count("Abstimmung beendet: Ausflug", "anna@example.com"); n != 1 {
 		t.Fatalf("poll result mails: %d", n)
 	}
-	if n := count("Umfrage beendet: Ausflug", "admin@example.com"); n != 0 {
+	if n := count("Abstimmung beendet: Ausflug", "admin@example.com"); n != 0 {
 		t.Fatal("poll result mail to someone who did not vote")
 	}
 }

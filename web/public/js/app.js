@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=22';
-import { api, get, post, put, del, ApiError } from './api.js?v=22';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=22';
-import * as passkey from './passkey.js?v=22';
-import * as notify from './notify.js?v=22';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=23';
+import { api, get, post, put, del, ApiError } from './api.js?v=23';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=23';
+import * as passkey from './passkey.js?v=23';
+import * as notify from './notify.js?v=23';
 
-export const APP_VERSION = '22';
+export const APP_VERSION = '23';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
