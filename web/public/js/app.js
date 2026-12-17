@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=24';
-import { api, get, post, put, del, ApiError } from './api.js?v=24';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=24';
-import * as passkey from './passkey.js?v=24';
-import * as notify from './notify.js?v=24';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=26';
+import { api, get, post, put, del, ApiError } from './api.js?v=26';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=26';
+import * as passkey from './passkey.js?v=26';
+import * as notify from './notify.js?v=26';
 
-export const APP_VERSION = '24';
+export const APP_VERSION = '26';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -968,8 +968,9 @@ function showDates(v, focusId) {
   if (hiddenFull) parts.push(h('p', { class: 'notice' }, D(hiddenFull === 1 ? 'full_hidden_1' : 'full_hidden_n', { n: hiddenFull })));
   // view: list, grid or table; the default comes from the list, everyone may switch
   const viewKey = survey ? 'tt-survey-view' : 'tt-dates-view';
-  const view = savedView(viewKey, ['list', 'grid', 'table'], ['grid', 'table'].includes(v.default_view) ? v.default_view : 'list');
-  if (items.length) parts.push(viewSwitch(viewKey, ['list', 'grid', 'table'], view, (fid) => showDates(v, fid)));
+  const views = ['list', 'grid', 'table', 'chart'];
+  const view = savedView(viewKey, views, views.includes(v.default_view) ? v.default_view : 'list');
+  if (items.length) parts.push(viewSwitch(viewKey, views, view, (fid) => showDates(v, fid)));
   // answers the caller may pick for a date (full dates offer no counting answer to newcomers)
   const choices = (it) => answersOf(v, it).filter(a => !(a.counts && it.full && !myPromise(v, it))).map(a => a.id);
   const options = (it) => ['', ...choices(it)]; // '' = no answer
@@ -1007,6 +1008,8 @@ function showDates(v, focusId) {
     if (it.capacity) f.push(it.full ? t('dates.full') : v.results_hidden ? t('dates.places_n', { n: it.capacity }) : t('dates.places_free', { free: it.capacity - it.yes, n: it.capacity }));
     if (it.chosen) f.push(t('dates.chosen'));
     else if (it.best) f.push(t('dates.best'));
+    const top = complex && !v.results_hidden ? topAnswers(v, it) : [];
+    if (top.length) f.push(t('survey.top', { answer: top.map(a => ansLabel(a)).join(', ') }));
     return f.filter(Boolean).join(' · ');
   };
   const moveButtons = (it) => {
@@ -1016,6 +1019,7 @@ function showDates(v, focusId) {
       i < v.items.length - 1 ? h('button', { class: 'btn small', id: `move-down-${it.id}`, onclick: () => move(1, `move-down-${it.id}`) }, t('items.down'), h('span', { class: 'sr-only' }, ` ${label}`)) : null];
   };
   if (!items.length) parts.push(h('p', { class: 'notice' }, D('empty')));
+  else if (view === 'chart') parts.push(answersChart(v, items, nameOf, complex));
   else if (view === 'table') parts.push(datesTable(v, items, { options, answersText, answerControls, save, facts, nameOf, D }));
   else {
     const li = items.map(it => {
@@ -1031,7 +1035,7 @@ function showDates(v, focusId) {
               return field(answerText(a, it), r);
             }));
       return h('li', { class: 'item card' + (it.chosen ? ' done' : '') },
-        h('h2', { class: 'h3' }, label),
+        h('h2', { class: 'h3' }, it.best && !it.chosen ? bestBall() : null, label),
         h('p', { id: stateId, class: 'muted' }, facts(it)),
         it.description ? h('p', { class: 'description' }, it.description) : null,
         group,
@@ -1055,6 +1059,57 @@ function showDates(v, focusId) {
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
+/** Green ball for the best option; the text next to it says it (never colour alone). */
+const bestBall = () => h('span', { class: 'ball', 'aria-hidden': 'true' });
+
+/** Complex survey: the answers given most often for a point (all of them on a tie). */
+function topAnswers(v, it) {
+  const opts = answersOf(v, it);
+  const max = Math.max(0, ...opts.map(a => it.counts?.[a.id] || 0));
+  return max ? opts.filter(a => (it.counts?.[a.id] || 0) === max) : [];
+}
+
+/** Colour of an answer in the chart: built-in ones fixed, own ones by position. */
+function answerColor(a, i) {
+  return { yes: 1, maybe: 2, no: 3 }[a.id] || 4 + (i % 4);
+}
+
+/** One part of a bar; the width is set through the CSSOM (the content security policy forbids style attributes). */
+function segment(cls, n, max, title) {
+  const el = h('span', { class: cls, title: title || undefined }, h('span', { class: 'seg-n' }, String(n)));
+  el.style.inlineSize = `${(n * 100 / max).toFixed(2)}%`;
+  return el;
+}
+
+/** Chart view: one stacked bar per date or point; numbers in text for screen readers. */
+function answersChart(v, items, nameOf, complex) {
+  if (v.results_hidden) return h('p', { class: 'notice' }, t('chart.hidden'));
+  const total = (it) => answersOf(v, it).reduce((n, a) => n + (it.counts?.[a.id] || 0), 0);
+  const max = Math.max(1, ...items.map(total));
+  const shared = !complex;
+  const legend = shared ? h('ul', { class: 'chart-legend', 'aria-hidden': 'true' },
+    v.answers.map((a, i) => h('li', {}, h('span', { class: `swatch c${answerColor(a, i)}` }), ansLabel(a)))) : null;
+  const rows = items.map(it => {
+    const opts = answersOf(v, it), top = complex ? topAnswers(v, it) : [];
+    const summary = opts.map(a => `${ansLabel(a)} ${it.counts?.[a.id] || 0}`).join(', ');
+    const segs = opts.map((a, i) => {
+      const n = it.counts?.[a.id] || 0;
+      if (!n) return null;
+      return segment(`seg c${answerColor(a, i)}`, n, max, `${ansLabel(a)}: ${n}`);
+    });
+    return h('li', { class: 'chart-row' },
+      h('p', { class: 'chart-label' }, it.best ? bestBall() : null, h('strong', {}, nameOf(it)),
+        it.best ? h('span', { class: 'muted' }, ` · ${t('dates.best')}`) : null),
+      h('div', { class: 'bar', 'aria-hidden': 'true' }, segs),
+      complex ? h('ul', { class: 'chart-legend', 'aria-hidden': 'true' }, opts.map((a, i) => h('li', {},
+        h('span', { class: `swatch c${answerColor(a, i)}` }), ansLabel(a), ` ${it.counts?.[a.id] || 0}`, top.includes(a) ? bestBall() : null))) : null,
+      h('p', { class: 'sr-only' }, summary, top.length ? `. ${t('survey.top', { answer: top.map(a => ansLabel(a)).join(', ') })}` : ''));
+  });
+  return h('section', { class: 'chart', 'aria-labelledby': 'chart-title' },
+    h('h2', { id: 'chart-title', class: 'h3' }, t('chart.title')), legend, h('ul', { class: 'chart-rows' }, rows),
+    h('p', { class: 'help no-print' }, t('chart.help')));
+}
+
 /** Table view: people as rows, dates as columns, the own row to answer, totals below. */
 function datesTable(v, items, { options, answersText, answerControls, save, facts, nameOf, D }) {
   const capId = uid('cap');
@@ -1066,7 +1121,7 @@ function datesTable(v, items, { options, answersText, answerControls, save, fact
     people.get(c.ref).answers[it.id] = theirAnswers(c);
   }
   const head = h('tr', {}, h('th', { scope: 'col' }, t('dates.person')), items.map(it => h('th', { scope: 'col' }, nameOf(it),
-    it.chosen ? h('span', { class: 'badge ok' }, ' ', t('dates.chosen')) : it.best ? h('span', { class: 'muted' }, ` (${t('dates.best')})`) : null)));
+    it.chosen ? h('span', { class: 'badge ok' }, ' ', t('dates.chosen')) : it.best ? h('span', { class: 'muted' }, ' ', bestBall(), t('dates.best')) : null)));
   const mine = state.me ? h('tr', { class: 'mine' }, h('th', { scope: 'row' }, t('dates.you')), items.map(it => {
     if (!it.may_check) return h('td', {}, myAnswers(it).length ? answersText(myAnswers(it), it) : none());
     const special = answerControls(it, `date-${it.id}-cell`, nameOf(it));
@@ -1100,6 +1155,23 @@ function pollDialog(list, it, reload) {
     } }, t('save')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   title.focus();
+}
+
+/** Poll results as bars (share of the people who voted). */
+function pollChart(v) {
+  if (v.results_hidden) return h('p', { class: 'notice' }, t('chart.hidden'));
+  const max = Math.max(1, ...v.items.map(it => it.yes));
+  const rows = v.items.map(it => {
+    const pct = v.voters ? Math.round(it.yes * 100 / v.voters) : 0;
+    const text = it.yes === 1 ? t('poll.votes_one', { pct }) : t('poll.votes', { n: it.yes, pct });
+    return h('li', { class: 'chart-row' },
+      h('p', { class: 'chart-label' }, it.best ? bestBall() : null, h('strong', {}, it.title), ` · ${text}`,
+        it.best ? h('span', { class: 'muted' }, ` · ${t('poll.best')}`) : null),
+      h('div', { class: 'bar', 'aria-hidden': 'true' }, it.yes ? segment('seg c4', it.yes, max, '') : null));
+  });
+  return h('section', { class: 'chart', 'aria-labelledby': 'chart-title' },
+    h('h2', { id: 'chart-title', class: 'h3' }, t('chart.title')), h('ul', { class: 'chart-rows' }, rows),
+    h('p', { class: 'help no-print' }, t('chart.help_poll')));
 }
 
 function showPoll(v, focusId) {
@@ -1137,7 +1209,8 @@ function showPoll(v, focusId) {
       input.addEventListener('change', () => vote(it, v.multiple ? input.checked : true, input));
     }
     return h('li', { class: 'item card' + (it.best ? ' done' : '') },
-      input ? h('div', { class: 'field check' }, input, h('label', { for: input.id }, it.title)) : h('h2', { class: 'h3' }, it.title),
+      input ? h('div', { class: 'field check' }, input, h('label', { for: input.id }, it.best ? bestBall() : null, it.title))
+        : h('h2', { class: 'h3' }, it.best ? bestBall() : null, it.title),
       facts.length ? h('p', { id: stateId, class: 'muted' }, facts.join(' · ')) : h('span', { id: stateId, hidden: true }),
       it.description ? h('p', { class: 'description' }, it.description) : null,
       !v.results_hidden && it.checkers.length ? h('p', { class: 'muted' }, t('poll.who', { names: it.checkers.map(personName).join(', ') })) : null,
@@ -1149,7 +1222,11 @@ function showPoll(v, focusId) {
           t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`))) : null);
   });
   const mine = v.items.find(it => it.mine);
+  const views = ['list', 'chart'];
+  const view = savedView('tt-poll-view', views, list.settings?.default_view === 'chart' ? 'chart' : 'list');
+  if (v.items.length) parts.push(viewSwitch('tt-poll-view', views, view, (fid) => showPoll(v, fid)));
   if (!v.items.length) parts.push(h('p', { class: 'notice' }, t('poll.empty')));
+  else if (view === 'chart') parts.push(pollChart(v));
   else if (canVote) {
     const none = !v.multiple ? h('input', { type: 'radio', name: group, id: `poll-${id}-none`, checked: !mine }) : null;
     if (none) none.addEventListener('change', () => mine && vote(mine, false, none));

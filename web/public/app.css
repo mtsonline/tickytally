@@ -191,3 +191,35 @@ dialog h2 { margin-top: 0; }
 .progress { font-weight: 600; }
 .h3 { font-size: 1.15rem; margin: 0 0 .25rem; }
 .answers { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+
+/* charts: stacked bars with a light 3D look; numbers also as text for screen readers */
+:root { --c1: #1d7a3a; --c2: #8a5300; --c3: #5f5d70; --c4: #2f5fb3; --c5: #6b3fa0; --c6: #0f6e6e; --c7: #a3271f; --seg-text: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --c1: #7ddc95; --c2: #ffcc80; --c3: #c4c2d4; --c4: #9cc0ff; --c5: #d4b8ff; --c6: #7fd6d6; --c7: #ff9a90; --seg-text: #14131a; }
+}
+.chart-rows { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 1rem; }
+.chart-label { margin: 0 0 .35rem; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.bar { display: flex; min-block-size: 2rem; border-radius: 10px; background: var(--surface-2); overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .18); }
+.seg { display: flex; align-items: center; justify-content: center; min-inline-size: 1.8rem; color: var(--seg-text); font-weight: 700;
+  background-image: linear-gradient(to bottom, transparent 55%, rgba(0, 0, 0, .14));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .35), inset 0 -3px 0 rgba(0, 0, 0, .22), inset -1px 0 0 rgba(0, 0, 0, .2); }
+.seg-n { padding-inline: .3rem; }
+.c1 { background-color: var(--c1); } .c2 { background-color: var(--c2); } .c3 { background-color: var(--c3); } .c4 { background-color: var(--c4); }
+.c5 { background-color: var(--c5); } .c6 { background-color: var(--c6); } .c7 { background-color: var(--c7); }
+.chart-legend { list-style: none; padding: 0; margin: .4rem 0 .8rem; display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.chart-legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.swatch { inline-size: 1rem; block-size: 1rem; border-radius: 4px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .25); }
+@media (prefers-reduced-motion: no-preference) {
+  .seg { animation: grow .6s ease-out both; transform-origin: left center; }
+  @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+}
+/* green ball for the best option (the text next to it says so) */
+.ball { display: inline-block; inline-size: .95em; block-size: .95em; border-radius: 50%; vertical-align: -.1em; margin-inline-end: .3em; flex: none;
+  background: radial-gradient(circle at 32% 30%, #d8ffe2 0 12%, #3cc266 40%, #137a34 75%, #0b4d21);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+@media (forced-colors: active) {
+  .seg, .swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .ball { forced-color-adjust: none; border: 2px solid CanvasText; }
+}
+@media print { .seg, .swatch, .ball { print-color-adjust: exact; } }

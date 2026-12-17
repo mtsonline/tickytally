@@ -104,6 +104,13 @@
                 "de": "Tabelle",
                 "en": "Table"
               }
+            },
+            {
+              "value": "chart",
+              "label": {
+                "de": "Diagramm",
+                "en": "Chart"
+              }
             }
           ]
         }
