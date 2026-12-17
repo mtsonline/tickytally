@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=9';
-import { api, get, post, put, del, ApiError } from './api.js?v=9';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=9';
-import * as passkey from './passkey.js?v=9';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=10';
+import { api, get, post, put, del, ApiError } from './api.js?v=10';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=10';
+import * as passkey from './passkey.js?v=10';
 
-export const APP_VERSION = '9';
+export const APP_VERSION = '10';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -65,6 +65,7 @@ function renderChrome() {
     if (state.admin) links.push(['#/admin', t('nav.admin')]);
   }
   if (state.me && state.me.kind === 'guest') links.push(['#/groups', t('nav.groups')]);
+  links.push(['#/help', t('nav.help')]);
   const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
   if (install.prompt) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: installApp }, t('install.button'))));
   else if (install.ios) ul.append(h('li', {}, h('p', { class: 'help install-hint' }, t('install.ios'))));
@@ -130,6 +131,7 @@ const routes = [
   [/^#\/join\/([\w-]+)\/([\w-]+)$/, joinView],
   [/^#\/profile$/, profile],
   [/^#\/groups$/, groupsView],
+  [/^#\/help$/, helpView],
   [/^#\/admin$/, adminView],
 ];
 
@@ -1117,6 +1119,19 @@ async function joinView(id, token) {
 }
 
 // ------------------------------------------------------------ profile
+
+// ------------------------------------------------------------ guide
+
+function helpView() {
+  const n = Number(t('help.count'));
+  const secs = Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, '0'));
+  const toc = h('nav', { 'aria-label': t('help.title') }, h('ul', {}, secs.map(k => h('li', {}, h('a', { href: `#/help`, onclick: (ev) => {
+    ev.preventDefault(); const el = document.getElementById(`help-${k}`); el.scrollIntoView(); el.focus();
+  } }, t(`help.s${k}.title`))))));
+  page(t('help.title'), toc, ...secs.map(k => h('section', { 'aria-labelledby': `help-${k}` },
+    h('h2', { id: `help-${k}`, tabindex: '-1' }, t(`help.s${k}.title`)),
+    ...t(`help.s${k}.text`).split('\n').map(p => h('p', {}, p)))));
+}
 
 // ------------------------------------------------------------ private groups
 

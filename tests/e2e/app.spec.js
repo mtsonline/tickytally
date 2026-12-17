@@ -38,6 +38,15 @@ test('a login link works once and only after the click on the page', async ({ pa
   await expect(page.getByRole('alert')).toContainText('abgelaufen oder wurde schon verwendet');
 });
 
+test('guide in the menu is accessible', async ({ page }) => {
+  await page.goto('/');
+  await menu(page, 'Anleitung');
+  await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
+  await page.getByRole('link', { name: 'Gruppen' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Gruppen' })).toBeFocused();
+  await checkA11y(page, 'guide');
+});
+
 test('passkey: add, log out, log in with it', async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
