@@ -8,7 +8,8 @@ Gemergt seit dem Fortschritt „früh“:
 - PR 24: Mailvorlagen im Admin (Migration 0004, `internal/mailtpl`). PR 25: Aussehen (Migration 0005, `internal/branding`).
 
 - PR 26: private Gruppen (Migration 0006, Recht `core.groups.own`, `internal/auth/mygroups.go`).
-- PR 27: Web-App installieren (Menüpunkt, iPhone-Hinweis), Offline-Hinweis, Update-Prüfung beim Zurückkehren.
+- PR 27: Web-App installieren (Menüpunkt, iPhone-Hinweis), Offline-Hinweis, Update-Prüfung beim Zurückkehren;
+  nach Mail-Link-Anmeldung einmal pro Gerät Passkey anbieten (sonst im Profil unter „Passkeys“).
 
 Sicherheitsprüfung 2026-12-17 (fokussiert, ohne Befund mit Handlungsbedarf):
 - Anmelde-Links und Überprüfungs-Links nur als Hash gespeichert, einmalig, mit Ablauf; Einlösen nur per POST.

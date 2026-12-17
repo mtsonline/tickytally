@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=6';
-import { api, get, post, put, del, ApiError } from './api.js?v=6';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=6';
-import * as passkey from './passkey.js?v=6';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=7';
+import { api, get, post, put, del, ApiError } from './api.js?v=7';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=7';
+import * as passkey from './passkey.js?v=7';
 
-export const APP_VERSION = '6';
+export const APP_VERSION = '7';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -216,8 +216,23 @@ async function loginLink(token) {
         await refreshMe();
         announce(t('logged_in'));
         location.hash = '#' + (r.next || '/');
+        offerPasskey();
       } catch (e) { formError(err, e); }
     } }, t('login.confirm')));
+}
+
+/** After a login by mail link: offer a passkey for this device (once per device). */
+async function offerPasskey() {
+  if (!state.me || state.me.kind === 'guest' || !passkey.supported() || localStorage.getItem('tt-pk-asked')) return;
+  const keys = await get('/me/passkeys').catch(() => null);
+  if (!keys || keys.length) return;
+  localStorage.setItem('tt-pk-asked', '1');
+  const err = errBox();
+  const dlg = dialog(t('passkey.offer_title'), [h('p', {}, t('passkey.text')), h('p', { class: 'help' }, t('passkey.offer_later')), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      try { await passkey.register(''); dlg.close(); announce(t('passkey.added')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
+    } }, t('passkey.add')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('passkey.offer_no'))]);
 }
 
 // ------------------------------------------------------------ status
