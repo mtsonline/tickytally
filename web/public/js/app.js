@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=29';
-import { api, get, post, put, del, ApiError } from './api.js?v=29';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=29';
-import * as passkey from './passkey.js?v=29';
-import * as notify from './notify.js?v=29';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=30';
+import { api, get, post, put, del, ApiError } from './api.js?v=30';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=30';
+import * as passkey from './passkey.js?v=30';
+import * as notify from './notify.js?v=30';
 
-export const APP_VERSION = '29';
+export const APP_VERSION = '30';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1148,15 +1148,20 @@ function datesTable(v, items, { options, answersText, answerControls, save, fact
     h('p', { class: 'help no-print' }, D('table_help')));
 }
 
-function pollDialog(list, it, reload) {
+/** Add or change an answer option of a poll; onSave (new poll, not saved yet) takes it instead of the server. */
+function pollDialog(list, it, reload, onSave) {
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
   const err = errBox();
   const dlg = dialog(it ? t('poll.edit_title', { title: it.title }) : t('poll.add'), [
     field(t('poll.answer'), title, { required: true }), field(t('items.description'), desc), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value, description: desc.value };
+      const body = { title: title.value.trim(), description: desc.value.trim() };
       try {
+        if (onSave) {
+          if (!body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
+          dlg.close(); onSave(body); return;
+        }
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
@@ -1192,7 +1197,7 @@ function showPoll(v, focusId) {
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
-  if (list.can_manage) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => pollDialog(list, null, reload) }, t('poll.add'))));
+  if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => pollDialog(list, null, reload) }, t('poll.add'))));
   const canVote = v.items.some(it => it.may_check);
   const group = `poll-${id}`;
   const vote = async (it, on, el) => {
@@ -1226,7 +1231,11 @@ function showPoll(v, focusId) {
         i > 0 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: -1 }); announce(t('items.moved')); reload(); } }, t('items.up'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
         i < v.items.length - 1 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: 1 }); announce(t('items.moved')); reload(); } }, t('items.down'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('poll.delete_title'), t('poll.delete_text', { title: it.title }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
-          t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`))) : null);
+          t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`)))
+        : it.own ? h('div', { class: 'row-actions' }, // own answer option (others may add)
+          h('button', { class: 'btn small', onclick: () => pollDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${it.title}`)),
+          h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('poll.delete_title'), t('poll.delete_text', { title: it.title }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+            t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`))) : null);
   });
   const mine = v.items.find(it => it.mine);
   const views = ['list', 'chart'];
@@ -1530,16 +1539,16 @@ async function editList(id, type) {
   const pending = [];
   let datesBox = null;
   const model = state.site.list_types.find(x => x.id === lt.id)?.model;
-  if (!id && ['dates', 'items', 'survey'].includes(model)) {
-    const isDates = model === 'dates', isSurvey = model === 'survey';
-    const pre = isDates ? 'dates' : isSurvey ? 'survey' : 'items';
+  if (!id && ['dates', 'items', 'survey', 'poll'].includes(model)) {
+    const isDates = model === 'dates', isSurvey = model === 'survey', isPoll = model === 'poll';
+    const pre = isDates ? 'dates' : isSurvey ? 'survey' : isPoll ? 'poll' : 'items';
     const textOf = (b) => isDates ? dateText(b) + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '')
       : b.title + (b.due_at ? ` (${t('items.due_on', { date: fmtDate(b.due_at) })})` : '') + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '');
     const ul = h('ul', { class: 'pending-dates' });
     const none = h('p', { class: 'muted' }, t(pre + '.empty'));
     const added = (b) => { pending.push(b); draw(); announce(t('dates.added', { date: textOf(b) })); addBtn.focus(); };
     const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => isDates ? dateDialog(null, null, null, added)
-      : isSurvey ? pointDialog(null, null, null, added, !!ltModel?.item_answers) : itemDialog(null, null, null, added) },
+      : isSurvey ? pointDialog(null, null, null, added, !!ltModel?.item_answers) : isPoll ? pollDialog(null, null, null, added) : itemDialog(null, null, null, added) },
     t(isDates ? 'dates.add_new' : pre + '.add'));
     const draw = () => {
       none.hidden = pending.length > 0;

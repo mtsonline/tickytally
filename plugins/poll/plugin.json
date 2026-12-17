@@ -33,6 +33,19 @@
       "model": "poll",
       "settings": [
         {
+          "key": "others_add",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Andere dürfen Antworten hinzufügen",
+            "en": "Others may add answers"
+          },
+          "help": {
+            "de": "Wer mitmachen darf, kann eigene Antwortmöglichkeiten hinzufügen und diese ändern oder löschen.",
+            "en": "Everyone who may take part can add own answer options and change or delete them."
+          }
+        },
+        {
           "key": "multiple",
           "type": "boolean",
           "default": false,
