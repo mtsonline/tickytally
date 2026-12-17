@@ -27,6 +27,10 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Einträge durchsuchen, sortieren** (Spaltenköpfe oder Auswahlfeld) und als **Tabelle oder Karten** ansehen;
   die Ansicht merkt sich das Gerät pro Liste. Die Übersicht filtert nach Status (offen, geschlossen, geplant, alles bestätigt).
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
+- **Erinnerung jetzt senden:** an alle, die zur Liste gehören (Gruppen, Rollen ohne Verwaltung, Eingeladene), aber noch
+  nicht reagiert haben (Anmeldeliste: zu wenige Einträge, Terminfindung: keine Antwort, Umfrage: keine Stimme); höchstens einmal pro Stunde.
+- **Einladungslink** pro Liste (auch im QR-Code): Personen ohne Konto können sich darüber registrieren und sehen dann nur
+  die Listen, zu denen sie eingeladen wurden, und öffentliche Listen.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
 - **Datenschutz (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON) und „Konto löschen“ (Einträge bleiben anonym);

@@ -316,6 +316,11 @@ function listActions(list) {
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
     list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
+    list.can_manage && !list.closed && !list.expired && state.site.list_types.find(x => x.id === list.type)?.model !== 'items'
+      ? h('button', { class: 'btn', onclick: () => confirmDialog(t('remind.title'), t('remind.text'), t('remind.button'), async () => {
+        const r = await post(`/lists/${id}/remind`);
+        announce(r.sent === 0 ? t('remind.none') : r.sent === 1 ? t('remind.sent_one') : t('remind.sent', { n: r.sent }));
+      }) }, t('remind.button')) : null,
     list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
     h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
     list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null)];

@@ -2370,6 +2370,42 @@
      }
     }
    }
+  },
+  "/lists/{id}/remind": {
+   "post": {
+    "operationId": "remindNow",
+    "summary": "Remind everyone who belongs to the list but has not reacted yet (core.list.edit; members of the list's groups, people with a list role without core.list.edit, people invited by link). Not for checklists; at most once per hour (409 err.remind_wait).",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sent": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
