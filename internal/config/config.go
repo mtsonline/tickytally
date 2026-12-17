@@ -4,9 +4,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Config struct {
@@ -14,7 +17,7 @@ type Config struct {
 	Listen       string // TT_LISTEN, default :8080
 	BaseURL      *url.URL
 	SMTP         string // TT_SMTP_URL: smtp://user:pass@host:587, smtps://…:465 or file:///dir (development)
-	MailFrom     string // TT_MAIL_FROM
+	MailFrom     string // TT_MAIL_FROM, with TT_MAIL_NAME as the shown name if set
 	Registration bool   // TT_REGISTRATION=open lets anyone create an account by e-mail
 	TrustProxy   bool   // TT_TRUST_PROXY=true: client address from X-Forwarded-For (only behind a proxy)
 	AdminEmail   string // TT_ADMIN_EMAIL: becomes administrator at start, but only while there is no administrator yet
@@ -46,6 +49,10 @@ func Load() (*Config, error) {
 	}
 	if c.SMTP == "" || c.MailFrom == "" {
 		errs = append(errs, errors.New("TT_SMTP_URL and TT_MAIL_FROM are required (login works by e-mail)"))
+	} else if from, err := withMailName(c.MailFrom, os.Getenv("TT_MAIL_NAME")); err != nil {
+		errs = append(errs, err)
+	} else {
+		c.MailFrom = from
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("configuration: %w", errors.Join(errs...))
@@ -58,4 +65,22 @@ func env(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// withMailName sets the shown sender name (TT_MAIL_NAME), so mail
+// programs do not show the bare address. Without a name, from stays as is.
+func withMailName(from, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return from, nil
+	}
+	if utf8.RuneCountInString(name) > 100 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return "", errors.New("TT_MAIL_NAME: at most 100 characters, no line breaks")
+	}
+	a, err := mail.ParseAddress(from)
+	if err != nil {
+		return "", fmt.Errorf("TT_MAIL_FROM: %w", err)
+	}
+	a.Name = name
+	return a.String(), nil
 }

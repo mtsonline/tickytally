@@ -49,11 +49,26 @@ export function setFieldError(input, msg) {
   if (err) { err.textContent = msg || ''; err.hidden = !msg; }
 }
 
-/** Polite announcement for screen readers. */
+let liveTimers = [];
+let liveAt = 0;
+
+/** Polite announcement for screen readers. It is removed again after a
+ *  while and on a page change, so old messages are not found later. */
 export function announce(text) {
+  clearAnnouncement();
+  liveAt = Date.now();
   const live = document.getElementById('live');
-  live.textContent = '';
-  setTimeout(() => { live.textContent = text; }, 50);
+  liveTimers = [setTimeout(() => { live.textContent = text; }, 50), setTimeout(() => { live.textContent = ''; }, 15000)];
+}
+
+/** Removes the last announcement. With minAge, only one older than that
+ *  (a page change right after an action keeps its message). */
+export function clearAnnouncement(minAge = 0) {
+  if (minAge && Date.now() - liveAt < minAge) return;
+  liveTimers.forEach(clearTimeout);
+  liveTimers = [];
+  const live = document.getElementById('live');
+  if (live) live.textContent = '';
 }
 
 /** Modal dialog with native <dialog> (focus trap and Escape built in). */

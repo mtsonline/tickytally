@@ -19,15 +19,7 @@ import (
 const reviewTTL = 30 * 24 * time.Hour
 
 func fmtTime(t time.Time, lang string) string {
-	loc, err := time.LoadLocation("Europe/Vienna")
-	if err != nil {
-		loc = time.UTC
-	}
-	t = t.In(loc)
-	if lang == "en" {
-		return t.Format("2 January 2006, 15:04 MST")
-	}
-	return t.Format("02.01.2006, 15:04 Uhr (MST)")
+	return mailtpl.FmtTime(t, lang)
 }
 
 // SendReminders sends the due reminders of all lists (called every minute).
@@ -115,7 +107,7 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 			if r.n < need {
 				status = map[string]string{"de": missingText["de"][model], "en": missingText["en"][model]}
 			}
-			subj, body, err := mailtpl.Render(ctx, tx, "reminder", r.lang, map[string]string{
+			subj, body, err := mailtpl.Render(ctx, tx, "reminder", r.lang, r.email, map[string]string{
 				"title": title, "closes": fmtTime(closes, r.lang), "status": status[langOf(r.lang)], "link": link})
 			if err != nil {
 				return err
@@ -169,15 +161,17 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 		if len(people) == 0 {
 			return apperr.BadRequest("err.review_nobody")
 		}
+		expires := time.Now().Add(reviewTTL)
 		for _, x := range people {
 			token, hash := auth.NewToken("")
 			if _, err := tx.Exec(ctx, `INSERT INTO reviews (list_id, user_id, token_hash, requested_by, expires_at) VALUES ($1,$2,$3,$4,$5)
 				ON CONFLICT (list_id, user_id) DO UPDATE SET token_hash=excluded.token_hash, requested_by=excluded.requested_by,
-				requested_at=now(), expires_at=excluded.expires_at, confirmed_at=NULL`, l.ID, x.id, hash, p.UserID, time.Now().Add(reviewTTL)); err != nil {
+				requested_at=now(), expires_at=excluded.expires_at, confirmed_at=NULL`, l.ID, x.id, hash, p.UserID, expires); err != nil {
 				return err
 			}
 			link := s.BaseURL + "/#/review/" + token
-			subj, body, err := mailtpl.Render(ctx, tx, "review", x.lang, map[string]string{"title": l.Title, "link": link})
+			subj, body, err := mailtpl.Render(ctx, tx, "review", x.lang, x.email, map[string]string{
+				"title": l.Title, "expires": mailtpl.FmtTime(expires, x.lang), "link": link})
 			if err != nil {
 				return err
 			}
@@ -391,7 +385,7 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 		}
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
-			subj, body, err := remindMail(ctx, tx, r.lang, model, l, link)
+			subj, body, err := remindMail(ctx, tx, r.email, r.lang, model, l, link)
 			if err != nil {
 				return err
 			}
@@ -422,14 +416,14 @@ func langOf(l string) string {
 	return "de"
 }
 
-func remindMail(ctx context.Context, q db.Querier, lang, model string, l *List, link string) (string, string, error) {
+func remindMail(ctx context.Context, q db.Querier, to, lang, model string, l *List, link string) (string, string, error) {
 	lang = langOf(lang)
 	closes := ""
 	if l.ClosesAt != nil {
 		closes = map[string]string{"de": "Die Liste schließt am %s.", "en": "The list closes on %s."}[lang]
 		closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang))
 	}
-	return mailtpl.Render(ctx, q, "remind_now", lang, map[string]string{
+	return mailtpl.Render(ctx, q, "remind_now", lang, to, map[string]string{
 		"owner": l.OwnerName, "title": l.Title, "status": missingText[lang][model], "closes_line": closes, "link": link})
 }
 
@@ -470,7 +464,7 @@ func (s *Service) sendPollResults(ctx context.Context) (int, error) {
 			}
 			link := s.BaseURL + "/#/l/" + pid
 			for _, r := range to {
-				subj, body, err := mailtpl.Render(ctx, tx, "poll_ended", r.lang, map[string]string{"title": title, "link": link})
+				subj, body, err := mailtpl.Render(ctx, tx, "poll_ended", r.lang, r.email, map[string]string{"title": title, "link": link})
 				if err != nil {
 					return err
 				}

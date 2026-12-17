@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=10';
-import { api, get, post, put, del, ApiError } from './api.js?v=10';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=10';
-import * as passkey from './passkey.js?v=10';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=11';
+import { api, get, post, put, del, ApiError } from './api.js?v=11';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=11';
+import * as passkey from './passkey.js?v=11';
 
-export const APP_VERSION = '10';
+export const APP_VERSION = '11';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -136,6 +136,7 @@ const routes = [
 ];
 
 async function route() {
+  clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
   const hash = location.hash || '#/';
   for (const [re, fn] of routes) {
@@ -293,9 +294,21 @@ async function home() {
 
 // ------------------------------------------------------------ list view
 
+// durations are whole seconds, written as h:mm (h:mm:ss with seconds)
+function fmtDuration(sec) {
+  const hh = Math.floor(sec / 3600), mm = Math.floor(sec / 60) % 60, ss = sec % 60;
+  return `${hh}:${String(mm).padStart(2, '0')}` + (ss ? `:${String(ss).padStart(2, '0')}` : '');
+}
+
+function parseDuration(s) {
+  const m = s.trim().match(/^(\d{1,5}):([0-5]?\d)(?::([0-5]?\d))?$/);
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0) : null;
+}
+
 function valueText(c, v) {
   if (v === undefined || v === null || v === '') return '';
   if (c.type === 'checkbox') return v ? t('yes') : t('no');
+  if (c.type === 'duration' && typeof v === 'number') return fmtDuration(v);
   if (c.type === 'number') return Number(v).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
   if (c.type === 'date') return new Date(v + 'T00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium' });
   return String(v);
@@ -307,6 +320,7 @@ function inputFor(c, value) {
     case 'checkbox': el = h('input', { type: 'checkbox', checked: !!value }); break;
     case 'select': el = h('select', {}, h('option', { value: '' }, t('select.choose')), c.options.map(o => h('option', { value: o, selected: o === value }, o))); break;
     case 'number': el = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: value ?? '' }); break;
+    case 'duration': el = h('input', { type: 'text', maxlength: '12', autocomplete: 'off', spellcheck: 'false', value: typeof value === 'number' ? fmtDuration(value) : value ?? '' }); break;
     case 'date': el = h('input', { type: 'date', value: value ?? '' }); break;
     case 'email': el = h('input', { type: 'email', autocomplete: 'email', value: value ?? '' }); break;
     default: el = h('input', { type: 'text', maxlength: '1000', value: value ?? '' });
@@ -321,6 +335,7 @@ function readValues(inputs, columns) {
     const c = columns.find(x => x.id === el.dataset.col);
     if (c.type === 'checkbox') v[c.id] = el.checked;
     else if (c.type === 'number') { if (el.value !== '') v[c.id] = Number(el.value); }
+    else if (c.type === 'duration') { if (el.value.trim() !== '') v[c.id] = parseDuration(el.value) ?? el.value.trim(); } // the server rejects text
     else if (el.value.trim() !== '') v[c.id] = el.value.trim();
   }
   return v;
@@ -346,7 +361,7 @@ function entryForm(list, entry, onDone) {
     }
   } },
   h('h2', {}, entry ? t('entry.edit') : t('entry.add')),
-  list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required })),
+  list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required, help: c.type === 'duration' ? t('duration.help') : undefined })),
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
 }
@@ -374,7 +389,7 @@ function listActions(list) {
 async function showList(id, editEntry) {
   const { list, entries, missing } = await get(`/lists/${id}/entries`);
   if (isItems(list.type)) return showChecklist(id);
-  const info = h('p', { class: 'muted' }, [
+  const info = h('p', { class: 'muted no-print' }, [
     listStatus(list), ' · ', t('list.by', { owner: list.owner }),
     ' · ', t('list.entries_n', { n: list.entry_count }),
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
@@ -384,17 +399,18 @@ async function showList(id, editEntry) {
   const reload = () => showList(id);
   const max = list.settings.per_user_max || 0;
   if (!state.me) {
-    parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
+    parts.push(h('p', { class: 'no-print' }, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
   } else if (editEntry) {
     parts.push(entryForm(list, editEntry, reload));
   } else if (list.can_enter && (!max || list.my_entries < max) && !(list.settings.capacity && list.entry_count >= list.settings.capacity)) {
     parts.push(entryForm(list, null, reload));
   } else if (list.can_enter) {
-    parts.push(h('p', { class: 'notice' }, list.my_entries >= max && max ? t('entry.max_reached', { n: max }) : t('err.full')));
+    parts.push(h('p', { class: 'notice no-print' }, list.my_entries >= max && max ? t('entry.max_reached', { n: max }) : t('err.full')));
   }
   parts.push(entriesTable(list, entries, reload));
+  if (list.settings.summary && entries.length) parts.push(summarySection(list, entries));
   if (missing && missing.length) {
-    parts.push(h('section', {}, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
+    parts.push(h('section', { class: 'no-print' }, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
   }
   if (list.can_read) parts.push(await reviewSection(list, entries));
   page(list.title, ...parts);
@@ -432,7 +448,7 @@ function entriesTable(list, entries, reload) {
   const cols = [...(showWho ? [{ id: '_who', label: t('entries.who') }] : []), ...list.columns];
 
   const search = h('input', { type: 'search', autocomplete: 'off' });
-  const count = h('p', { role: 'status', class: 'muted' });
+  const count = h('p', { role: 'status', class: 'muted no-print' });
   const viewName = uid('view');
   const views = ['table', 'cards'].map(v => h('input', { type: 'radio', name: viewName, value: v, checked: st.view === v }));
   const box = h('div', {});
@@ -482,6 +498,26 @@ function entriesTable(list, entries, reload) {
     h('fieldset', { class: 'inline' }, h('legend', {}, t('view.legend')), views.map(r => field(t('view.' + r.value), r))),
     h('div', { class: 'inline-fields' }, field(t('sort.by'), sortSel), field(t('sort.dir'), dirSel))) : null;
   return h('section', {}, heading, tools, count, box);
+}
+
+// totals under a list (setting "summary"): count, sums, answers per choice
+function summarySection(list, entries) {
+  const nf = (n) => n.toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
+  const rows = [[t('summary.entries'), nf(entries.length)]];
+  for (const c of list.columns) {
+    const vals = entries.map(e => e.values[c.id]).filter(v => v !== undefined && v !== null && v !== '');
+    if (c.type === 'number' || c.type === 'duration') {
+      const nums = vals.filter(v => typeof v === 'number');
+      const sum = nums.reduce((a, b) => a + b, 0);
+      rows.push([t('summary.sum', { col: c.label }), c.type === 'duration' ? fmtDuration(sum) : nf(Math.round(sum * 1e6) / 1e6)]);
+    } else if (c.type === 'select') {
+      rows.push([c.label, c.options.map(o => t('summary.n', { what: o, n: nf(vals.filter(v => v === o).length) })).join(', ')]);
+    } else if (c.type === 'checkbox') {
+      rows.push([c.label, [true, false].map(b => t('summary.n', { what: t(b ? 'yes' : 'no'), n: nf(vals.filter(v => v === b).length) })).join(', ')]);
+    }
+  }
+  return h('section', { class: 'summary' }, h('h2', {}, t('summary.title')),
+    h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
 
 function confirmDialog(title, text, okLabel, action) {
@@ -557,10 +593,10 @@ async function reviewSection(list, entries) {
           list.can_review ? h('td', {}, h('button', { class: 'btn small', onclick: () => request(r.user_id, t('review.resend_title'), t('review.resend_text', { name: r.name })) },
             t('review.resend'), h('span', { class: 'sr-only' }, ` (${r.name})`))) : null))))));
   }
-  if (!list.can_review) return h('section', {}, parts);
+  if (!list.can_review) return h('section', { class: 'no-print' }, parts);
   if (entries.length) parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => request(0, t('review.all_title'), t('review.all_text')) }, t('review.all'))));
   else parts.push(h('p', { class: 'muted' }, t('review.nobody')));
-  return h('section', {}, parts);
+  return h('section', { class: 'no-print' }, parts);
 }
 
 /** Review link: one person checks, changes and confirms the own entries. No login needed. */
@@ -568,7 +604,7 @@ async function reviewView(token, editEntry) {
   const v = await get(`/reviews/${token}`);
   const { list, entries } = v;
   const reload = () => reviewView(token);
-  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
+  const parts = [h('p', { class: 'muted no-print' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(h('p', {}, t('review.intro', { name: v.name })));
   if (editEntry) {
@@ -704,7 +740,7 @@ function showDates(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
   const chosen = v.items.find(it => it.chosen);
-  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
+  const parts = [h('p', { class: 'muted no-print' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
   if (chosen) parts.push(h('p', { class: 'notice chosen', role: 'status' }, t('dates.fixed', { date: dateText(chosen) }), ' ',
     h('a', { href: `/api/v1/lists/${id}/event.ics`, download: 'termin.ics' }, t('dates.ics'))));
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
@@ -768,7 +804,7 @@ function showPoll(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
   const info = [listStatus(list), t('list.by', { owner: list.owner }), v.multiple ? t('poll.mode_multi') : t('poll.mode_one')];
-  const parts = [h('p', { class: 'muted' }, info.join(' · '))];
+  const parts = [h('p', { class: 'muted no-print' }, info.join(' · '))];
   if (v.anonymous) parts.push(h('p', { class: 'notice' }, t('poll.anonymous')));
   if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('poll.hidden')));
   else parts.push(h('p', { class: 'progress' }, v.voters === 1 ? t('poll.voters_one') : t('poll.voters', { n: v.voters })));
@@ -830,7 +866,7 @@ async function showChecklist(id, focusId) {
   const list = v.list;
   const reload = (fid) => showChecklist(id, fid);
   const progress = h('p', { class: 'progress' }, v.needed === 0 && state.me ? t('items.progress_mine', v) : t('items.progress', v));
-  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }), ' · ',
+  const parts = [h('p', { class: 'muted no-print' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }), ' · ',
     v.needed === 0 ? t('items.mode_each') : v.needed === 1 ? t('items.mode_one') : t('items.mode_n', { n: v.needed })), progress];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
@@ -973,7 +1009,7 @@ async function editList(id, type) {
           cols.push(removed.splice(i, 1)[0]); drawRemoved(); drawCols(cols.length - 1); announce(t('col.restored', { name: c.label }));
         } }, t('col.restore'), h('span', { class: 'sr-only' }, ` (${c.label})`)))))] : []));
   };
-  const types = ['text', 'number', 'email', 'date', 'checkbox', 'select'];
+  const types = ['text', 'number', 'duration', 'email', 'date', 'checkbox', 'select'];
   const drawCols = (focusIdx) => {
     colBox.replaceChildren(...cols.map((c, i) => {
       const lab = h('input', { type: 'text', maxlength: '100', value: c.label, oninput: () => { c.label = lab.value; } });
@@ -1442,10 +1478,22 @@ async function adminView() {
     const body = h('textarea', { rows: '12', maxlength: '5000', lang: m.lang, spellcheck: true }, m.text.body);
     const vars = m.vars.map(v => `{{${v}}} ${t('mailtpl.var.' + v)}`).join(', ');
     const err = errBox();
+    // insert a placeholder where the cursor was last (subject or text)
+    let target = body;
+    subject.addEventListener('focus', () => { target = subject; });
+    body.addEventListener('focus', () => { target = body; });
+    const varSel = h('select', {}, m.vars.map(v => h('option', { value: v }, `{{${v}}} ${t('mailtpl.var.' + v)}`)));
+    const insert = h('button', { type: 'button', class: 'btn', onclick: () => {
+      const text = `{{${varSel.value}}}`;
+      target.setRangeText(text, target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length, 'end');
+      target.focus();
+      announce(t('mailtpl.inserted', { v: text, field: t(target === subject ? 'mailtpl.subject' : 'mailtpl.body') }));
+    } }, t('mailtpl.insert'));
     const dlg = dialog(t('mailtpl.edit_title', { name: mailName(m) }), [
       h('p', { class: 'help' }, t('mailtpl.help')),
       field(t('mailtpl.subject'), subject, { required: true }),
-      field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }), err], [
+      field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }),
+      h('div', { class: 'inline-fields' }, field(t('mailtpl.var_choose'), varSel, { help: t('mailtpl.insert_help') }), h('p', {}, insert)), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         try { await put(`/mail-templates/${m.key}/${m.lang}`, { subject: subject.value, body: body.value }); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')),

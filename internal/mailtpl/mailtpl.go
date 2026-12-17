@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -40,11 +41,11 @@ const (
 
 // Kinds lists every mail in a fixed order. Every mail contains {{link}}.
 var Kinds = []Kind{
-	{Key: "login", Vars: []string{"link"}, Default: map[string]Text{
+	{Key: "login", Vars: []string{"expires", "link"}, Default: map[string]Text{
 		"de": {"Dein Anmelde-Link für Tickytally", "Hallo,\n\nmit diesem Link meldest du dich bei Tickytally an:\n\n{{link}}\n\nDer Link gilt einmal und 15 Minuten lang. Bestätige auf der Seite mit „Anmelden“.\nWenn du ihn nicht angefordert hast, kannst du diese Mail ignorieren.\n"},
 		"en": {"Your login link for Tickytally", "Hello,\n\nopen this link to log in to Tickytally:\n\n{{link}}\n\nThe link works once and for 15 minutes. On the page, confirm with the button \"Log in\".\nIf you did not ask for it, you can ignore this mail.\n"},
 	}},
-	{Key: "review", Vars: []string{"title", "link"}, Default: map[string]Text{
+	{Key: "review", Vars: []string{"title", "expires", "link"}, Default: map[string]Text{
 		"de": {"Bitte prüfen: {{title}}", "Hallo,\n\nbitte prüfe deine Einträge in der Liste „{{title}}“ und bestätige sie mit „Alles korrekt“. Bei Bedarf kannst du sie vorher noch ändern:\n\n{{link}}\n\nDer Link gilt 30 Tage.\n"},
 		"en": {"Please check: {{title}}", "Hello,\n\nplease check your entries in the list \"{{title}}\" and confirm them with \"All correct\". You can still change them before:\n\n{{link}}\n\nThe link works for 30 days.\n"},
 	}},
@@ -75,6 +76,33 @@ var Kinds = []Kind{
 }
 
 // Get returns the kind with the key.
+// Common are the placeholders every mail has: the recipient's name and
+// address and the name of the app (Admin, Aussehen).
+var Common = []string{"name", "email", "site"}
+
+func init() {
+	for i := range Kinds {
+		for _, v := range Common {
+			if !slices.Contains(Kinds[i].Vars, v) {
+				Kinds[i].Vars = append(Kinds[i].Vars, v)
+			}
+		}
+	}
+}
+
+// FmtTime writes a time for mails, in Vienna time.
+func FmtTime(t time.Time, lang string) string {
+	loc, err := time.LoadLocation("Europe/Vienna")
+	if err != nil {
+		loc = time.UTC
+	}
+	t = t.In(loc)
+	if lang == "en" {
+		return t.Format("2 January 2006, 15:04 MST")
+	}
+	return t.Format("02.01.2006, 15:04 Uhr (MST)")
+}
+
 func Get(key string) (Kind, bool) {
 	i := slices.IndexFunc(Kinds, func(k Kind) bool { return k.Key == key })
 	if i < 0 {
@@ -102,10 +130,11 @@ func lang(l string) string {
 	return "de"
 }
 
-// Render builds the mail of the kind in the language, with the admin's
-// text if there is one. Lines left empty by empty values are dropped, and
-// the subject never contains line breaks.
-func Render(ctx context.Context, q db.Querier, key, l string, vars map[string]string) (subject, body string, err error) {
+// Render builds the mail of the kind in the language for the address to,
+// with the admin's text if there is one. The common placeholders are
+// filled here. Lines left empty by empty values are dropped, and the
+// subject never contains line breaks.
+func Render(ctx context.Context, q db.Querier, key, l, to string, vars map[string]string) (subject, body string, err error) {
 	k, ok := Get(key)
 	if !ok {
 		return "", "", errors.New("mailtpl: unknown mail " + key)
@@ -116,6 +145,16 @@ func Render(ctx context.Context, q db.Querier, key, l string, vars map[string]st
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
+	var name, site string
+	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT name FROM users WHERE email=lower($1)), ''),
+		coalesce((SELECT nullif(name, '') FROM branding LIMIT 1), 'Tickytally')`, to).Scan(&name, &site); err != nil {
+		return "", "", err
+	}
+	all := map[string]string{"name": name, "email": to, "site": site}
+	for k, v := range vars {
+		all[k] = v
+	}
+	vars = all
 	subject = strings.Join(strings.Fields(Fill(t.Subject, vars)), " ")
 	body = blankLines.ReplaceAllString(Fill(t.Body, vars), "\n\n")
 	return subject, body, nil

@@ -19,7 +19,10 @@
           "label": { "de": "Mindestens Einträge pro Person", "en": "Minimum entries per person" },
           "help": { "de": "Die Übersicht zeigt, wer noch zu wenige Einträge hat.", "en": "The overview shows who still has too few entries." } },
         { "key": "capacity", "type": "integer", "min": 0, "max": 100000, "default": 0,
-          "label": { "de": "Plätze insgesamt (0 = unbegrenzt)", "en": "Total places (0 = unlimited)" } }
+          "label": { "de": "Plätze insgesamt (0 = unbegrenzt)", "en": "Total places (0 = unlimited)" } },
+        { "key": "summary", "type": "boolean", "default": false,
+          "label": { "de": "Zusammenfassung unter der Liste", "en": "Summary below the list" },
+          "help": { "de": "Zeigt, auch in der Druckansicht, die Zahl der Einträge, Summen von Zahl- und Dauer-Spalten und wie oft jede Auswahl und Ja/Nein gewählt wurde.", "en": "Shows, also when printed, the number of entries, totals of number and duration columns and how often each choice and yes/no was picked." } }
       ]
     }
   ]
