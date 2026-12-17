@@ -72,6 +72,17 @@ test('guide in the menu is accessible', async ({ page }) => {
   await page.getByRole('link', { name: 'Gruppen' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Gruppen' })).toBeFocused();
   await checkA11y(page, 'guide');
+  // about: versions; after an update the app says which version now runs
+  await menu(page, 'Über');
+  await expect(page.getByRole('heading', { level: 1, name: 'Über Tickytally' })).toBeVisible();
+  await expect(page.getByText('Apache-2.0')).toBeVisible();
+  await checkA11y(page, 'about');
+  await page.evaluate(() => sessionStorage.setItem('tt-updated', '1'));
+  await page.reload();
+  const bar = page.locator('#update');
+  await expect(bar).toContainText(/wurde auf Version \d+ aktualisiert/);
+  await bar.getByRole('button', { name: 'OK' }).click();
+  await expect(bar).toBeHidden();
 });
 
 test('passkey: add, log out, log in with it', async ({ page }) => {
@@ -81,6 +92,17 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await loginByMail(page, 'admin@example.com');
   await menu(page, 'Profil');
   await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
+  // sections are folded; the heading button opens them and the state stays for the tab
+  const section = async (name) => {
+    const b = page.getByRole('button', { name, exact: true });
+    if (await b.getAttribute('aria-expanded') !== 'true') await b.click();
+    await expect(b).toHaveAttribute('aria-expanded', 'true');
+  };
+  const notifyBtn = page.getByRole('button', { name: 'Mitteilungen', exact: true });
+  await expect(notifyBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Per Mail')).toBeHidden();
+  await checkA11y(page, 'profile folded');
+  await section('Mitteilungen');
   await expect(page.getByLabel('Per Mail')).toBeChecked();
   await expect(page.getByLabel('Als Mitteilung auf meinen Geräten')).toBeChecked();
   await expect(page.getByRole('heading', { level: 3, name: 'Dieses Gerät' })).toBeVisible(); // its state depends on the browser
@@ -94,12 +116,15 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await saveNotify();
   await page.reload();
   await expect(page.getByLabel('Per Mail')).not.toBeChecked();
+  await expect(notifyBtn).toHaveAttribute('aria-expanded', 'true'); // still open after the reload
   await page.getByLabel('Per Mail').check();
   await saveNotify();
+  await section('Meine Daten');
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
   expect(data.account.email).toBe('admin@example.com');
+  await section('Konto löschen');
   await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
   const delDlg = page.getByRole('dialog', { name: 'Konto löschen' });
   await checkA11y(page, 'delete account dialog');
@@ -108,6 +133,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(delDlg.getByText('stimmt nicht mit deinem Konto überein')).toBeVisible();
   await delDlg.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(delDlg).toBeHidden();
+  await section('Passkeys');
   await page.getByLabel('Name für den Passkey').fill('Testgerät');
   await page.getByRole('button', { name: 'Passkey anlegen' }).click();
   await expect(page.getByText(/^Testgerät – angelegt am/)).toBeVisible();
