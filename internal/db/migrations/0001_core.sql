@@ -176,6 +176,38 @@ CREATE TABLE reviews (
 );
 
 -- Unveränderliches Änderungsprotokoll.
+-- Punkte einer Liste (Checklisten; allgemein für Listentypen mit model=items)
+CREATE TABLE list_items (
+  id          bigserial PRIMARY KEY,
+  list_id     bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
+  pos         int NOT NULL DEFAULT 0,
+  title       text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+  description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+  due_at      timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX list_items_list ON list_items (list_id, pos);
+CREATE TABLE item_assignees (
+  item_id bigint NOT NULL REFERENCES list_items ON DELETE CASCADE,
+  user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+  PRIMARY KEY (item_id, user_id)
+);
+CREATE TABLE item_marks ( -- Häkchen: je Person höchstens eins pro Punkt
+  item_id bigint NOT NULL REFERENCES list_items ON DELETE CASCADE,
+  user_id bigint NOT NULL REFERENCES users,
+  at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (item_id, user_id)
+);
+CREATE TABLE item_comments (
+  id         bigserial PRIMARY KEY,
+  item_id    bigint NOT NULL REFERENCES list_items ON DELETE CASCADE,
+  user_id    bigint NOT NULL REFERENCES users,
+  body       text NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX item_comments_item ON item_comments (item_id, id);
+
 -- Aufbewahrungsfristen (eine Zeile, in der Verwaltung einstellbar)
 CREATE TABLE retention (
   id         boolean PRIMARY KEY DEFAULT true CHECK (id),

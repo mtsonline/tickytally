@@ -119,3 +119,8 @@ dialog h2 { margin-top: 0; }
   thead { display: table-header-group; }
   a { color: #000; text-decoration: none; }
 }
+.items { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.items .comments { margin-top: .5rem; }
+.items .comments ul { padding-left: 1rem; }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress { font-weight: 600; }

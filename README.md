@@ -10,6 +10,9 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   **Passkeys** (Fingerabdruck, Gesicht, Geräte-PIN). Den Mail-Link braucht man dann nur auf neuen Geräten.
 - **Anmeldelisten:** Spalten frei festlegen (Text, Zahl, E-Mail, Datum, Ja/Nein, Auswahl;
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
+- **Checklisten:** Punkte mit Beschreibung, Fälligkeit und zugewiesenen Personen; abhaken einmal für alle,
+  von n verschiedenen Personen oder von jeder Person für sich; Kommentare je Punkt; Fortschritt in der Übersicht.
+- **QR-Code** pro Liste zum Teilen, Mailen, Drucken; **Druckansicht** (auch als PDF).
 - **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.
   **Eintragen ohne Konto** pro öffentlicher Liste einschaltbar (Bestätigung per Mail-Link).
   Teilnehmende sehen nur ihre eigenen Einträge, außer die Liste erlaubt mehr; Mail-Adressen sieht nur, wer die Liste verwaltet.
@@ -22,7 +25,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
-- **Datenauskunft (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON).
+- **Datenschutz (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON) und „Konto löschen“ (Einträge bleiben anonym);
+  Aufbewahrungsfristen und Papierkorb mit Wiederherstellen in der Verwaltung.
 - **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`).
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.

@@ -51,8 +51,12 @@ type ListTypeDef struct {
 	Label       Text      `json:"label"`
 	Description *Text     `json:"description,omitempty"`
 	CreatePerm  string    `json:"create_perm"`
+	Model       string    `json:"model,omitempty"` // entries (default): people add entries; items: the list has points to check
 	Settings    []Setting `json:"settings,omitempty"`
 }
+
+// Items reports a list type with points (checklists) instead of entries.
+func (d ListTypeDef) Items() bool { return d.Model == "items" }
 
 type Manifest struct {
 	ID          string        `json:"id"`

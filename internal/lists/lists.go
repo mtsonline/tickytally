@@ -145,7 +145,9 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 	if len([]rune(in.Description)) > 5000 {
 		return apperr.BadRequest("err.description")
 	}
-	if len(in.Columns) == 0 || len(in.Columns) > maxColumns {
+	if def.Items() {
+		in.Columns = []Column{} // points instead of columns (list_items)
+	} else if len(in.Columns) == 0 || len(in.Columns) > maxColumns {
 		return apperr.BadRequest("err.columns")
 	}
 	known := map[string]bool{}
@@ -562,8 +564,15 @@ type Summary struct {
 	Mine       bool       `json:"mine"`
 	EntryCount int        `json:"entry_count"`
 	MyEntries  int        `json:"my_entries"`
-	MyRoles    []RoleRef  `json:"my_roles"` // own roles in the list
+	MyRoles    []RoleRef  `json:"my_roles"`           // own roles in the list
+	Progress   *Progress  `json:"progress,omitempty"` // checklists
 	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// Progress of a checklist: done points of those that count.
+type Progress struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
 }
 
 // Overview returns the lists of the caller: own ones, ones with own
@@ -592,6 +601,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	}
 	out := []Summary{}
 	ids := []int64{}
+	visible := []*List{}
 	acc, err := accessOf(ctx, s.Pool, p, 0)
 	if err != nil {
 		return nil, err
@@ -615,6 +625,17 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 			Closed: l.Closed, Expired: l.Expired, Published: l.Published, Confirmed: l.Review.Done(), ClosesAt: l.ClosesAt,
 			Mine: l.OwnerID == p.UserID, MyRoles: myRoles(l), UpdatedAt: l.UpdatedAt})
 		ids = append(ids, l.ID)
+		visible = append(visible, l)
+	}
+	for i, l := range visible {
+		if def, _, ok := plugin.Type(l.Type); ok && def.Items() {
+			l.setRights(p)
+			v, err := s.itemsView(ctx, s.Pool, p, l)
+			if err != nil {
+				return nil, err
+			}
+			out[i].Progress = &Progress{Done: v.Done, Total: v.Total}
+		}
 	}
 	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
 	if err != nil {
