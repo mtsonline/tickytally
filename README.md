@@ -46,7 +46,7 @@ mit Compose (Linux). Keine Domain, kein Mailserver: Mails landen als Dateien im 
 2. Starten: `docker compose -f docker-compose.local.yml up -d`
 3. Ersten Administrator anlegen:
    `docker compose -f docker-compose.local.yml run --rm app admin du@example.com "Dein Name"`
-4. Im Browser **http://localhost:8080** öffnen (genau diese Adresse, nicht 127.0.0.1), die Mail-Adresse
+4. Im Browser **http://localhost:8087** öffnen (genau diese Adresse, nicht 127.0.0.1), die Mail-Adresse
    eingeben und „Anmelde-Link senden“ wählen.
 5. Im Ordner `mails` die neueste `.eml`-Datei öffnen (Doppelklick öffnet das Mailprogramm) und den Link
    anklicken. Danach kann im Profil ein Passkey angelegt werden.
@@ -58,19 +58,25 @@ Weitere Personen können sich mit beliebigen Adressen anmelden; ihre Mails liege
 ## Betrieb auf dem Server (Docker)
 
 Voraussetzungen: Linux-Server mit Docker und Compose, eine Domain, deren DNS auf den Server zeigt,
-freie Ports 80 und 443, ein Mail-Zugang (SMTP) beim vorhandenen Mailserver.
+ein Mail-Zugang (SMTP) beim vorhandenen Mailserver und entweder freie Ports 80 und 443 oder ein
+vorhandener Reverse Proxy.
 
 ```bash
 git clone https://github.com/mtsonline/tickytally.git && cd tickytally
-./scripts/setup-server.sh   # einmalig: legt .env mit zufälligem Datenbank-Passwort an
-nano .env                   # TT_HOST, TT_ADMIN_EMAIL, TT_SMTP_URL, TT_MAIL_FROM eintragen
+./scripts/setup-server.sh   # fragt Domain, Administrator, Mail-Zugang, Port und Reverse Proxy ab, legt .env an
 docker compose up -d
 ```
 
-Dann `https://<TT_HOST>` öffnen und mit `TT_ADMIN_EMAIL` per Anmelde-Link anmelden. Diese Adresse wird
-beim ersten Start Administrator (nur solange es keinen gibt). Das HTTPS-Zertifikat holt Caddy automatisch.
-Läuft auf dem Server schon ein Reverse Proxy, die Zeile `COMPOSE_PROFILES=https` aus `.env` entfernen und
-den Proxy auf `127.0.0.1:8080` weiterleiten lassen (Passkeys brauchen HTTPS und einen Domainnamen).
+Das Skript lässt sich jederzeit erneut ausführen, um Werte zu ändern: die bisherigen Werte sind die
+Vorgaben, die alte `.env` wird als `.env.bak-<Zeitpunkt>` gesichert, das Datenbank-Passwort bleibt gleich.
+
+Dann `https://<TT_HOST>` öffnen und mit der Administrator-Adresse per Anmelde-Link anmelden. Diese Adresse
+wird beim ersten Start Administrator (nur solange es keinen gibt).
+
+- **Ohne eigenen Reverse Proxy:** Caddy holt das HTTPS-Zertifikat automatisch (Ports 80 und 443).
+- **Mit eigenem Reverse Proxy** (nginx, Apache, Traefik …): ihn für die Domain auf `http://127.0.0.1:8087`
+  weiterleiten lassen (Port im Skript wählbar, `TT_PORT`), mit den Headern `Host` und `X-Forwarded-For`.
+  Passkeys brauchen HTTPS und einen Domainnamen.
 
 **Updates:** `git pull && docker compose up -d` (holt auch das neueste Image). Nach jedem grünen Stand auf
 `main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`; die Geräte laden die neue Oberfläche selbst.
@@ -96,6 +102,7 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
 | `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
+| `TT_PORT` | nur in `.env` für Compose: Port auf 127.0.0.1, Standard `8087` |
 
 ## Entwicklung und Tests
 

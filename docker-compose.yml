@@ -1,9 +1,8 @@
 # Betrieb auf dem Server (Anleitung in der README, Abschnitt „Betrieb auf dem Server“):
-#   ./scripts/setup-server.sh        einmalig: legt .env mit zufälligem Datenbank-Passwort an
-#   .env ausfüllen: TT_HOST, TT_ADMIN_EMAIL, Mail-Zugang
+#   ./scripts/setup-server.sh        fragt alles ab und legt .env an (erneut ausführen zum Ändern)
 #   docker compose up -d
-# HTTPS: Caddy holt das Zertifikat automatisch (Ports 80 und 443). Wer schon einen Reverse Proxy
-# hat, entfernt COMPOSE_PROFILES=https aus .env und leitet auf 127.0.0.1:8080 weiter.
+# Ohne eigenen Reverse Proxy holt Caddy das HTTPS-Zertifikat automatisch (Ports 80 und 443).
+# Mit eigenem Reverse Proxy auf 127.0.0.1:TT_PORT (Standard 8087) weiterleiten.
 services:
   db:
     image: postgres:19
@@ -36,7 +35,7 @@ services:
       TT_REGISTRATION: ${TT_REGISTRATION:-closed}
       TT_TRUST_PROXY: "true"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${TT_PORT:-8087}:8080"
     networks: [internal, web]
     read_only: true
     security_opt:
