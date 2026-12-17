@@ -33,6 +33,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   abgestimmt haben), Erinnerungen vor dem Listenende passend zum Listentyp (keine Antwort, keine Stimme, zu wenige Einträge).
 - **Mailvorlagen:** Admins passen in der Verwaltung Betreff und Text jeder Mail pro Sprache an (nur Text, Platzhalter
   wie `{{title}}` und `{{link}}`; `{{link}}` ist Pflicht) und können jederzeit auf den Standardtext zurücksetzen.
+- **Aussehen:** Admins legen in der Verwaltung den Namen der Seite, die Akzentfarben für hell und dunkel (nur mit
+  Kontrast von mindestens 4,5 zu 1) und ein Logo fest (PNG oder JPEG, wird als PNG neu gespeichert, ohne Metadaten).
 - **Einladungslink** pro Liste (auch im QR-Code): Personen ohne Konto können sich darüber registrieren und sehen dann nur
   die Listen, zu denen sie eingeladen wurden, und öffentliche Listen.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf

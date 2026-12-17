@@ -1660,6 +1660,75 @@
     }
    }
   },
+  "/branding": {
+   "put": {
+    "operationId": "saveBranding",
+    "summary": "Change name and accent colours (core.admin). The theme is served at /theme.css.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Branding"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/branding/logo": {
+   "put": {
+    "operationId": "saveLogo",
+    "summary": "Upload the logo as base64 PNG or JPEG, at most 512 KB and 1024 px (core.admin). Stored again as PNG and served at /logo.png.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "data"
+        ],
+        "properties": {
+         "data": {
+          "type": "string",
+          "contentEncoding": "base64"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteLogo",
+    "summary": "Remove the logo (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/mail-templates": {
    "get": {
     "operationId": "mailTemplates",
@@ -2592,6 +2661,16 @@
       "items": {
        "type": "object"
       }
+     },
+     "brand": {
+      "$ref": "#/components/schemas/Branding"
+     },
+     "brand_name": {
+      "type": "string",
+      "description": "Name to show (default Tickytally)"
+     },
+     "theme_color": {
+      "type": "string"
      }
     }
    },
@@ -3881,6 +3960,29 @@
      },
      "default": {
       "$ref": "#/components/schemas/MailText"
+     }
+    }
+   },
+   "Branding": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "empty = Tickytally"
+     },
+     "accent": {
+      "type": "string",
+      "description": "#rrggbb or empty; needs 4.5:1 contrast to white and the light backgrounds"
+     },
+     "accent_dark": {
+      "type": "string",
+      "description": "#rrggbb or empty; needs 4.5:1 contrast to the dark backgrounds"
+     },
+     "logo": {
+      "type": "integer",
+      "readOnly": true,
+      "description": "logo version for /logo.png?v=, 0 = no logo"
      }
     }
    }

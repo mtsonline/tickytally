@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=3';
-import { api, get, post, put, del, ApiError } from './api.js?v=3';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=3';
-import * as passkey from './passkey.js?v=3';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=4';
+import { api, get, post, put, del, ApiError } from './api.js?v=4';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=4';
+import * as passkey from './passkey.js?v=4';
 
-export const APP_VERSION = '3';
+export const APP_VERSION = '4';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -15,11 +15,31 @@ async function start() {
   const pref = (navigator.language || 'de').startsWith('de') ? 'de' : 'en';
   await loadLang(localStorage.getItem('tt-lang') || pref);
   state.site = await get('/site');
+  applyBrand();
   await refreshMe();
   setupMenu();
   window.addEventListener('hashchange', route);
   registerSW();
   route();
+}
+
+const setTitle = () => { document.title = state.title ? `${state.title} – ${state.site.brand_name}` : state.site.brand_name; };
+
+/** Shows the name, logo and browser colour set by admins. */
+function applyBrand() {
+  setTitle();
+  const b = state.site.brand || {};
+  for (const el of document.querySelectorAll('.brand-name')) el.textContent = state.site.brand_name;
+  for (const el of document.querySelectorAll('.brand-logo')) el.src = b.logo ? `logo.png?v=${b.logo}` : 'icons/icon.svg?v=3';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', state.site.theme_color);
+}
+
+/** Loads the look again after an admin changed it. */
+async function reloadBrand() {
+  state.site = await get('/site');
+  applyBrand();
+  const css = document.getElementById('theme-css');
+  css.href = `theme.css?t=${Date.now()}`;
 }
 
 async function refreshMe() {
@@ -123,7 +143,8 @@ async function route() {
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
 function page(title, ...content) {
-  document.title = `${title} – Tickytally`;
+  state.title = title;
+  setTitle();
   const h1 = h('h1', { tabindex: '-1' }, title);
   main().replaceChildren(h1, ...content);
   h1.focus();
@@ -1265,6 +1286,38 @@ async function adminView() {
   } }, h('p', { class: 'help' }, t('retention.help')),
     field(t('retention.trash'), rTrash, { required: true }), field(t('retention.audit'), rAudit, { required: true, help: t('retention.audit_help') }),
     field(t('retention.mail'), rMail, { required: true }), retErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const brand = state.site.brand || {};
+  const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
+  const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
+  const bAccent = colorIn(brand.accent), bDark = colorIn(brand.accent_dark);
+  bDark.placeholder = '#a9a3ff';
+  const brandErr = errBox();
+  const brandForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try {
+      await put('/branding', { name: bName.value, accent: bAccent.value, accent_dark: bDark.value });
+      formError(brandErr, null); await reloadBrand(); announce(t('saved'));
+    } catch (e) { formError(brandErr, e); }
+  } }, h('p', { class: 'help' }, t('brand.help')),
+    field(t('brand.name'), bName, { help: t('brand.name_help') }),
+    field(t('brand.accent'), bAccent, { help: t('brand.accent_help') }),
+    field(t('brand.accent_dark'), bDark, { help: t('brand.accent_dark_help') }),
+    brandErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const logoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg' });
+  const logoErr = errBox();
+  const logoForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    const f = logoFile.files[0];
+    if (!f) { formError(logoErr, new ApiError(400, 'bad_request', 'err.logo_format')); return; }
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
+      await put('/branding/logo', { data });
+      formError(logoErr, null); await reloadBrand(); announce(t('brand.logo_saved')); adminView();
+    } catch (e) { formError(logoErr, e); }
+  } }, field(t('brand.logo'), logoFile, { help: t('brand.logo_help') }), logoErr,
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('brand.logo_upload')),
+      brand.logo ? h('button', { class: 'btn danger', type: 'button', onclick: () => confirmDialog(t('brand.logo_delete_title'), t('brand.logo_delete_text'), t('delete'),
+        async () => { await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); adminView(); }) }, t('brand.logo_delete')) : null));
   const langName = (l) => (l === 'en' ? 'English' : 'Deutsch');
   const mailName = (m) => `${t('mailtpl.' + m.key)} (${langName(m.lang)})`;
   const mailDialog = (m) => {
@@ -1300,6 +1353,7 @@ async function adminView() {
     h('section', {}, h('h2', { id: rCap }, t('admin.roles')), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)),
     h('section', {}, h('h2', { id: tCap }, t('trash.title')), h('p', { class: 'help' }, t('trash.help')), tTable),
+    h('section', {}, h('h2', {}, t('brand.title')), brandForm, logoForm),
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));

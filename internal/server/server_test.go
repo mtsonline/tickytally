@@ -3,8 +3,11 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/quotedprintable"
 	"net/http"
@@ -1559,5 +1562,77 @@ func TestMailTemplates(t *testing.T) {
 	var n int
 	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('mailtpl.save','mailtpl.reset')`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("audit: %d %v", n, err)
+	}
+}
+
+func TestBranding(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	anna.must("PUT", "/branding", map[string]string{"name": "X"}, nil, 403)
+	anna.must("PUT", "/branding/logo", map[string]string{"data": ""}, nil, 403)
+	a.must("PUT", "/branding", map[string]string{"accent": "blue"}, nil, 400)
+	a.must("PUT", "/branding", map[string]string{"accent": "#ffff00"}, nil, 400)      // too light on white
+	a.must("PUT", "/branding", map[string]string{"accent_dark": "#202020"}, nil, 400) // too dark on dark
+	a.must("PUT", "/branding", map[string]string{"name": strings.Repeat("x", 61)}, nil, 400)
+	a.must("PUT", "/branding", map[string]string{"name": "  Musikverein   Dorf ", "accent": "#005A32", "accent_dark": "#9be7b4"}, nil, 200)
+	var site struct {
+		Brand      map[string]any `json:"brand"`
+		BrandName  string         `json:"brand_name"`
+		ThemeColor string         `json:"theme_color"`
+	}
+	anna.must("GET", "/site", nil, &site, 200)
+	if site.BrandName != "Musikverein Dorf" || site.ThemeColor != "#005a32" || site.Brand["logo"] != float64(0) {
+		t.Fatalf("site: %+v", site)
+	}
+	get := func(path string) (int, string, []byte) {
+		res, err := http.Get(e.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, res.Header.Get("Content-Type"), b
+	}
+	if code, ct, css := get("/theme.css"); code != 200 || !strings.HasPrefix(ct, "text/css") || !strings.Contains(string(css), "--accent: #005a32;") {
+		t.Fatalf("theme.css: %d %s %s", code, ct, css)
+	}
+	if code, _, _ := get("/logo.png"); code != 404 {
+		t.Fatalf("logo without upload: %d", code)
+	}
+
+	// logo: only real PNG/JPEG within the limits; it is stored again as PNG
+	pngOf := func(w, h int) string {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(buf.Bytes())
+	}
+	a.must("PUT", "/branding/logo", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("<svg onload=alert(1)>"))}, nil, 400)
+	a.must("PUT", "/branding/logo", map[string]string{"data": "kein base64"}, nil, 400)
+	a.must("PUT", "/branding/logo", map[string]string{"data": pngOf(2000, 20)}, nil, 400)
+	a.must("PUT", "/branding/logo", map[string]string{"data": pngOf(64, 32)}, nil, 200)
+	code, ct, img := get("/logo.png")
+	if code != 200 || ct != "image/png" {
+		t.Fatalf("logo: %d %s", code, ct)
+	}
+	if cfg, err := png.DecodeConfig(bytes.NewReader(img)); err != nil || cfg.Width != 64 || cfg.Height != 32 {
+		t.Fatalf("logo image: %+v %v", cfg, err)
+	}
+	anna.must("GET", "/site", nil, &site, 200)
+	if site.Brand["logo"] != float64(1) {
+		t.Fatalf("logo version: %+v", site.Brand)
+	}
+	a.must("DELETE", "/branding/logo", nil, nil, 200)
+	if code, _, _ := get("/logo.png"); code != 404 {
+		t.Fatalf("logo after delete: %d", code)
+	}
+	// back to the defaults
+	a.must("PUT", "/branding", map[string]string{"name": "", "accent": "", "accent_dark": ""}, nil, 200)
+	anna.must("GET", "/site", nil, &site, 200)
+	if site.BrandName != "Tickytally" || site.ThemeColor != "#2f2a8f" {
+		t.Fatalf("defaults: %+v", site)
 	}
 }

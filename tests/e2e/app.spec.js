@@ -104,6 +104,28 @@ test('admin creates a group and a user', async ({ page }) => {
   await page.getByLabel('Änderungsprotokoll (Tage)').fill('365');
   await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Protokoll 30 bis 3650')).toBeHidden();
+  // appearance: name and colours (contrast checked), logo upload and removal
+  await page.getByLabel('Akzentfarbe hell').fill('#ffff00');
+  const brandForm = page.locator('form').filter({ has: page.getByLabel('Name der Seite') });
+  await brandForm.getByRole('button', { name: 'Speichern' }).click();
+  await expect(brandForm.getByRole('alert')).toContainText('zu wenig Kontrast');
+  await page.getByLabel('Name der Seite').fill('Musikverein');
+  await page.getByLabel('Akzentfarbe hell').fill('#005a32');
+  await brandForm.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('header .brand-name')).toHaveText('Musikverein');
+  await expect(page).toHaveTitle(/– Musikverein$/);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())).toBe('#005a32');
+  await page.getByLabel('Logo', { exact: true }).setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png\?v=1$/);
+  await checkA11y(page, 'admin appearance');
+  await page.getByRole('button', { name: 'Logo entfernen' }).click();
+  await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
+  await page.getByLabel('Name der Seite').fill('');
+  await page.getByLabel('Akzentfarbe hell').fill('');
+  await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('header .brand-name')).toHaveText('Tickytally');
   // mail templates: wrong placeholders are refused, a change can be reset
   const reminderRow = page.getByRole('row', { name: /Geplante Erinnerung \(Deutsch\)/ });
   await expect(reminderRow).toContainText('Standard');
