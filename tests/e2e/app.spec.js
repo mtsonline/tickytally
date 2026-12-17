@@ -83,6 +83,15 @@ test('admin creates a group and a user', async ({ page }) => {
   await expect(dlg.getByLabel('Liste löschen')).toBeVisible();
   await checkA11y(page, 'admin role dialog');
   await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible();
+  const trashDays = page.getByLabel('Gelöschte Listen im Papierkorb (Tage)');
+  await expect(trashDays).toHaveValue('30');
+  await page.getByLabel('Änderungsprotokoll (Tage)').fill('5');
+  await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Protokoll 30 bis 3650')).toBeVisible();
+  await page.getByLabel('Änderungsprotokoll (Tage)').fill('365');
+  await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Protokoll 30 bis 3650')).toBeHidden();
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

@@ -81,6 +81,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists", s.user(s.createList))
 	h("GET /api/v1/lists/{id}", s.getList)
 	h("GET /api/v1/lists/{id}/qr.svg", s.listQR)
+	h("GET /api/v1/retention", s.user(s.getRetention))
+	h("PUT /api/v1/retention", s.user(s.saveRetention))
+	h("GET /api/v1/trash", s.user(s.trash))
+	h("POST /api/v1/trash/{id}/restore", s.user(s.restoreList))
 	h("PUT /api/v1/lists/{id}", s.user(s.updateList))
 	h("DELETE /api/v1/lists/{id}", s.user(s.deleteList))
 	h("GET /api/v1/lists/{id}/entries", s.entries)
@@ -822,5 +826,39 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) getRetention(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	v, err := s.Lists.Retention(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) saveRetention(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in lists.Retention
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.SaveRetention(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) trash(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	v, err := s.Lists.Trash(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) restoreList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Lists.Restore(r.Context(), p, r.PathValue("id")); err != nil {
+		return err
+	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }

@@ -176,6 +176,15 @@ CREATE TABLE reviews (
 );
 
 -- Unveränderliches Änderungsprotokoll.
+-- Aufbewahrungsfristen (eine Zeile, in der Verwaltung einstellbar)
+CREATE TABLE retention (
+  id         boolean PRIMARY KEY DEFAULT true CHECK (id),
+  trash_days int NOT NULL DEFAULT 30 CHECK (trash_days BETWEEN 1 AND 3650),   -- gelöschte Listen im Papierkorb
+  audit_days int NOT NULL DEFAULT 365 CHECK (audit_days BETWEEN 30 AND 3650), -- Änderungsprotokoll
+  mail_days  int NOT NULL DEFAULT 90 CHECK (mail_days BETWEEN 1 AND 3650)     -- Empfänger/Betreff gesendeter Mails
+);
+INSERT INTO retention DEFAULT VALUES;
+
 CREATE TABLE audit_log (
   id        bigserial PRIMARY KEY,
   at        timestamptz NOT NULL DEFAULT now(),

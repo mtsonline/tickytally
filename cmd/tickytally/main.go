@@ -124,6 +124,9 @@ func serve(ctx context.Context) error {
 			if err := a.auth.Cleanup(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("cleanup", "err", err)
 			}
+			if err := a.lists.Purge(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("purge", "err", err)
+			}
 			select {
 			case <-ctx.Done():
 				return

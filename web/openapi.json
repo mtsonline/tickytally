@@ -1616,6 +1616,97 @@
      }
     }
    }
+  },
+  "/retention": {
+   "get": {
+    "operationId": "getRetention",
+    "summary": "Retention periods in days (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Retention"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "saveRetention",
+    "summary": "Change the retention periods (core.admin). Older data is deleted for good by the hourly clean-up.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Retention"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/trash": {
+   "get": {
+    "operationId": "trash",
+    "summary": "Deleted lists that can still be restored (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Trashed"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/trash/{id}/restore": {
+   "post": {
+    "operationId": "restoreList",
+    "summary": "Restore a deleted list (core.admin). If the owner deleted the account, the admin becomes the owner.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2661,6 +2752,61 @@
       "items": {
        "type": "object"
       }
+     }
+    }
+   },
+   "Retention": {
+    "type": "object",
+    "required": [
+     "trash_days",
+     "audit_days",
+     "mail_days"
+    ],
+    "properties": {
+     "trash_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650,
+      "description": "Deleted lists stay restorable this many days"
+     },
+     "audit_days": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 3650,
+      "description": "Change log"
+     },
+     "mail_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650,
+      "description": "Recipient and subject of sent or given up mails"
+     }
+    }
+   },
+   "Trashed": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string",
+      "description": "Empty if the owner deleted the account"
+     },
+     "entries": {
+      "type": "integer"
+     },
+     "deleted_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "purge_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Final deletion"
      }
     }
    }
