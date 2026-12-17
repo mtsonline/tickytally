@@ -2235,3 +2235,41 @@ func TestDateOptions(t *testing.T) {
 		t.Fatalf("default answers stored: %+v", l.Answers)
 	}
 }
+
+func TestOthersAddPoints(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	list := func(add bool) map[string]any {
+		return map[string]any{"type": "checklist", "title": "Packliste", "visibility": "authenticated", "columns": []any{},
+			"settings": map[string]any{"others_add": add}}
+	}
+	var created struct{ ID string }
+	a.must("POST", "/lists", list(false), &created, 201)
+	id := created.ID
+	point := map[string]any{"title": "Zelt", "assignees": []string{"bert@example.com"}}
+	anna.must("POST", "/lists/"+id+"/items", point, nil, 403)
+	a.must("PUT", "/lists/"+id, list(true), nil, 200)
+	var own, mgr struct{ ID int64 }
+	anna.must("POST", "/lists/"+id+"/items", point, &own, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "Kocher", "assignees": []string{"anna@example.com"}}, &mgr, 201)
+	var v lists.ItemsView
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if !v.MayPropose || !v.Items[0].Own || v.Items[1].Own || len(v.Items[0].Assignees) != 0 { // only managers assign
+		t.Fatalf("anna view: %+v", v)
+	}
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"title": "Zelt und Heringe"}, nil, 200)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, mgr.ID), map[string]any{"title": "X"}, nil, 403)
+	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, own.ID), map[string]int{"dir": 1}, nil, 403)
+	bert.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 403)
+	// a manager's assignment stays when the author changes the point
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"title": "Zelt und Heringe", "assignees": []string{"bert@example.com"}}, nil, 200)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"title": "Zelt", "assignees": []string{}}, nil, 200)
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if v.Items[0].Title != "Zelt" || len(v.Items[0].Assignees) != 1 {
+		t.Fatalf("after change: %+v", v.Items[0])
+	}
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 200)
+}
