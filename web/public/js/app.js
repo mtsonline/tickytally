@@ -1,5 +1,5 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=10';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=10';
 import { api, get, post, put, del, ApiError } from './api.js?v=10';
 import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=10';
 import * as passkey from './passkey.js?v=10';
@@ -136,6 +136,7 @@ const routes = [
 ];
 
 async function route() {
+  clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
   const hash = location.hash || '#/';
   for (const [re, fn] of routes) {
