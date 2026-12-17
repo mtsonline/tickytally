@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=11';
-import { api, get, post, put, del, ApiError } from './api.js?v=11';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=11';
-import * as passkey from './passkey.js?v=11';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=12';
+import { api, get, post, put, del, ApiError } from './api.js?v=12';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=12';
+import * as passkey from './passkey.js?v=12';
 
-export const APP_VERSION = '11';
+export const APP_VERSION = '12';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -47,6 +47,7 @@ async function refreshMe() {
   state.me = r.user;
   state.perms = r.perms || [];
   state.admin = !!r.admin;
+  state.canSuggest = !!r.can_suggest;
   if (state.me && state.me.lang !== lang) {
     localStorage.setItem('tt-lang', state.me.lang);
     await loadLang(state.me.lang);
@@ -677,6 +678,71 @@ async function listQR(id) {
 
 // ------------------------------------------------------------ checklists
 
+/** Suggestions while typing an address (combobox with a list box, WCAG/ARIA APG
+ *  pattern). Only for people who manage lists or groups; the server limits who is
+ *  found. onPick(person) runs after a choice. */
+function suggest(input, { onPick } = {}) {
+  if (!state.canSuggest) return input;
+  const listId = uid('sug');
+  const box = h('ul', { id: listId, role: 'listbox', class: 'suggest-list', hidden: true, 'aria-label': t('suggest.label') });
+  const status = h('p', { role: 'status', class: 'sr-only' });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('aria-controls', listId);
+  let people = [], active = -1, timer, seq = 0;
+  const close = () => {
+    box.hidden = true; box.replaceChildren(); people = []; active = -1;
+    input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant');
+  };
+  const mark = (i) => {
+    active = i;
+    [...box.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+    if (i >= 0) { input.setAttribute('aria-activedescendant', box.children[i].id); box.children[i].scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+  };
+  const pick = (i) => {
+    const p = people[i];
+    if (!p) return;
+    input.value = p.email;
+    close();
+    input.focus();
+    status.textContent = t('suggest.picked', { who: p.name ? `${p.name}, ${p.email}` : p.email });
+    onPick?.(p);
+  };
+  const show = (list) => {
+    people = list;
+    box.replaceChildren(...list.map((p, i) => h('li', { id: `${listId}-${i}`, role: 'option', 'aria-selected': 'false',
+      onmousedown: (ev) => { ev.preventDefault(); pick(i); } }, p.name ? [h('span', { class: 'sug-name' }, p.name), ' ', h('span', { class: 'muted' }, p.email)] : p.email)));
+    box.hidden = !list.length;
+    input.setAttribute('aria-expanded', String(!!list.length));
+    active = -1;
+    status.textContent = list.length ? (list.length === 1 ? t('suggest.one') : t('suggest.n', { n: list.length })) : '';
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { close(); status.textContent = ''; return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const list = await get('/people?q=' + encodeURIComponent(q));
+        if (my === seq && document.activeElement === input) show(list);
+      } catch { close(); }
+    }, 250);
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (box.hidden || !people.length) return;
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); mark((active + 1) % people.length); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); mark(active <= 0 ? people.length - 1 : active - 1); }
+    else if (ev.key === 'Enter' && active >= 0) { ev.preventDefault(); pick(active); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+    else if (ev.key === 'Tab') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  queueMicrotask(() => input.after(box, status));
+  return input;
+}
+
 const personName = (p) => p.deleted ? t('entries.deleted_person') : p.name || p.email || t('entries.no_name');
 
 function itemDialog(list, it, reload) {
@@ -684,10 +750,17 @@ function itemDialog(list, it, reload) {
   const desc = h('textarea', { maxlength: '2000', rows: '3' }, it?.description || '');
   const due = h('input', { type: 'datetime-local', value: toLocalInput(it?.due_at) });
   const who = h('textarea', { rows: '2', autocomplete: 'off', spellcheck: false }, (it?.assignees || []).map(a => a.email).filter(Boolean).join('\n'));
+  // a search field adds a suggested person as a new line
+  const whoAdd = state.canSuggest ? suggest(h('input', { type: 'email', autocomplete: 'off', spellcheck: false }), { onPick: (p) => {
+    if (!who.value.split(/[\s,;]+/).includes(p.email)) who.value = `${who.value.replace(/\s+$/, '')}${who.value.trim() ? '\n' : ''}${p.email}`;
+    whoAdd.value = '';
+    announce(t('suggest.added', { who: p.email }));
+  } }) : null;
   const err = errBox();
   const dlg = dialog(it ? t('items.edit_title', { title: it.title }) : t('items.add'), [
     field(t('items.title'), title, { required: true }), field(t('items.description'), desc),
-    field(t('items.due'), due), field(t('items.assignees'), who, { help: t('items.assignees_help') }), err], [
+    field(t('items.due'), due), field(t('items.assignees'), who, { help: t('items.assignees_help') }),
+    whoAdd ? field(t('suggest.add_person'), whoAdd, { help: t('suggest.add_help') }) : null, err], [
     h('button', { class: 'btn primary', onclick: async () => {
       const body = { title: title.value, description: desc.value, due_at: fromLocalInput(due.value),
         assignees: who.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) };
@@ -932,7 +1005,7 @@ async function listRoles(id) {
   const whoName = uid('who');
   const whoPerson = h('input', { type: 'radio', name: whoName, value: 'person', checked: true });
   const whoGroup = h('input', { type: 'radio', name: whoName, value: 'group' });
-  const email = h('input', { type: 'email', autocomplete: 'off' });
+  const email = suggest(h('input', { type: 'email', autocomplete: 'off' }));
   const groupSel = h('select', {}, groups.map(g => h('option', { value: String(g.id) }, groupLabel(g))));
   const emailField = field(t('login.email'), email, { help: t('roles.email_help') });
   const groupField = field(t('roles.group_choose'), groupSel);
@@ -1181,8 +1254,8 @@ async function groupsView() {
     const rowsStatus = h('p', { role: 'status', class: 'sr-only' });
     const renumber = () => [...rows.children].forEach((fs, i) => { fs.querySelector('legend').textContent = t('groups.person_n', { n: i + 1 }); });
     const addRow = (m, focus) => {
-      const email = h('input', { type: 'email', autocomplete: 'off', value: m?.email || '', spellcheck: false });
       const pname = h('input', { type: 'text', autocomplete: 'off', maxlength: '200', value: m?.name || '' });
+      const email = suggest(h('input', { type: 'email', autocomplete: 'off', value: m?.email || '', spellcheck: false }), { onPick: (p) => { if (!pname.value && p.name) pname.value = p.name; } });
       const fs = h('fieldset', { class: 'card member' }, h('legend', {}), field(t('login.email'), email, { required: true }), field(t('profile.name'), pname),
         h('button', { type: 'button', class: 'btn small danger', onclick: () => {
           const next = fs.nextElementSibling || fs.previousElementSibling;
@@ -1231,13 +1304,14 @@ async function groupsView() {
 async function profile() {
   if (!state.me) return loginView();
   const name = h('input', { type: 'text', autocomplete: 'name', maxlength: '200', value: state.me.name });
+  const sug = h('input', { type: 'checkbox', checked: state.me.suggest !== false });
   const lng = h('select', {}, h('option', { value: 'de', selected: state.me.lang === 'de' }, 'Deutsch'), h('option', { value: 'en', selected: state.me.lang === 'en' }, 'English'));
   const err = errBox();
   const form = h('form', { class: 'card', onsubmit: async (ev) => {
     ev.preventDefault();
-    try { await put('/me', { name: name.value, lang: lng.value }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
+    try { await put('/me', { name: name.value, lang: lng.value, suggest: sug.checked }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
   } }, h('h2', {}, t('profile.data')), h('p', {}, t('profile.email', { email: state.me.email })),
-  field(t('profile.name'), name), field(t('profile.lang'), lng), err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
 
   const keys = await get('/me/passkeys');
   const pkErr = errBox();

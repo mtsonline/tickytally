@@ -358,6 +358,20 @@ test('roles per list: give a template role and an own role', async ({ page }) =>
   await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Chor' });
   await page.getByRole('button', { name: 'Vergeben' }).click();
   await expect(page.getByRole('row', { name: /Gruppe Chor.*Mitverwaltung/ })).toBeVisible();
+  // suggestions from 3 characters (people who share a list or group): combobox with arrow keys
+  await page.getByLabel('eine Person').check();
+  const who = page.getByRole('combobox', { name: 'E-Mail-Adresse' });
+  await who.pressSequentially('be');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await who.pressSequentially('a');
+  await expect(page.getByRole('option', { name: /bea@example\.com/ })).toBeVisible();
+  await expect(who).toHaveAttribute('aria-expanded', 'true');
+  await checkA11y(page, 'address suggestions');
+  await who.press('ArrowDown');
+  await expect(page.getByRole('option', { name: /bea@example\.com/ })).toHaveAttribute('aria-selected', 'true');
+  await who.press('Enter');
+  await expect(who).toHaveValue('bea@example.com');
+  await expect(page.getByRole('listbox')).toBeHidden();
   // unknown person: the error is shown, nothing else happens
   await page.getByLabel('E-Mail-Adresse').fill('niemand@example.com');
   await page.getByRole('button', { name: 'Vergeben' }).click();
