@@ -105,7 +105,7 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 |---|---|
 | `TT_DATABASE_URL` | PostgreSQL-Verbindung |
 | `TT_BASE_URL` | öffentliche Adresse, `https://…` (http nur für `localhost`) |
-| `TT_SMTP_URL` | `smtp://user:pass@host:587` (STARTTLS Pflicht), `smtps://…:465`; `file:///ordner` nur zum Entwickeln |
+| `TT_SMTP_URL` | `smtp://user:pass@host:587` (STARTTLS Pflicht), `smtps://…:465` (Port 465 spricht immer gleich TLS); `file:///ordner` nur zum Entwickeln |
 | `TT_MAIL_FROM` | Absender, z. B. `Tickytally <listen@example.com>` |
 | `TT_REGISTRATION` | `open`: jede Adresse kann ein Konto anlegen; sonst nur angelegte Konten |
 | `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |

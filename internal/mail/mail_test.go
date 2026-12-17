@@ -6,10 +6,12 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/mail"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMessage(t *testing.T) {
@@ -63,5 +65,47 @@ func TestMessageICS(t *testing.T) {
 	raw, _ := io.ReadAll(base64.NewDecoder(base64.StdEncoding, cal))
 	if string(raw) != ics {
 		t.Fatalf("ics %q", raw)
+	}
+}
+
+func TestImplicitTLS(t *testing.T) {
+	for _, c := range []struct {
+		scheme, port string
+		want         bool
+	}{{"smtps", "465", true}, {"smtp", "465", true}, {"smtps", "2465", true}, {"smtp", "587", false}} {
+		if got := implicitTLS(c.scheme, c.port); got != c.want {
+			t.Errorf("implicitTLS(%s, %s) = %v", c.scheme, c.port, got)
+		}
+	}
+}
+
+// A server that accepts but never answers must not block the sender.
+func TestSilentServerTimesOut(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	old := sessionTimeout
+	sessionTimeout = 300 * time.Millisecond
+	defer func() { sessionTimeout = old }()
+	from, _ := mail.ParseAddress("Tickytally <noreply@example.com>")
+	u, _ := url.Parse("smtp://" + ln.Addr().String())
+	s := &Sender{url: u, from: from, host: "example.com"}
+	start := time.Now()
+	if err := s.send("anna@example.com", "x", "y", ""); err == nil {
+		t.Fatal("no error from a silent server")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %v", d)
 	}
 }

@@ -139,6 +139,7 @@ func (s *Sender) SendDue(ctx context.Context) (int, error) {
 				}
 				continue
 			}
+			slog.Info("mail sent", "id", it.id, "attempt", it.attempts+1)
 			// Sent: keep the record, drop the body (login links must not stay in the database).
 			if _, err := tx.Exec(ctx, `UPDATE mail_outbox SET sent_at = now(), attempts = attempts + 1, body = '', ics = '', last_error = '' WHERE id = $1`, it.id); err != nil {
 				return err
@@ -204,6 +205,13 @@ func (s *Sender) message(to, subject, body, ics string) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// implicitTLS: smtps, and port 465 always speaks TLS right away (RFC 8314),
+// also when written as smtp://…:465.
+func implicitTLS(scheme, port string) bool { return scheme == "smtps" || port == "465" }
+
+// sessionTimeout limits one SMTP session (greeting to QUIT).
+var sessionTimeout = 2 * time.Minute
+
 func (s *Sender) send(to, subject, body, ics string) error {
 	msg, err := s.message(to, subject, body, ics)
 	if err != nil {
@@ -227,13 +235,16 @@ func (s *Sender) send(to, subject, body, ics string) error {
 	tlsCfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	var c *smtp.Client
 	d := net.Dialer{Timeout: 30 * time.Second}
-	if s.url.Scheme == "smtps" {
+	if implicitTLS(s.url.Scheme, port) {
 		conn, err := tls.DialWithDialer(&d, "tcp", addr, tlsCfg)
 		if err != nil {
 			return err
 		}
+		// A server that stops answering must not block the outbox (it holds row locks).
+		_ = conn.SetDeadline(time.Now().Add(sessionTimeout))
 		c, err = smtp.NewClient(conn, host)
 		if err != nil {
+			_ = conn.Close()
 			return err
 		}
 	} else {
@@ -241,8 +252,10 @@ func (s *Sender) send(to, subject, body, ics string) error {
 		if err != nil {
 			return err
 		}
+		_ = conn.SetDeadline(time.Now().Add(sessionTimeout))
 		c, err = smtp.NewClient(conn, host)
 		if err != nil {
+			_ = conn.Close()
 			return err
 		}
 		if ok, _ := c.Extension("STARTTLS"); ok {
