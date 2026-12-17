@@ -118,6 +118,7 @@ type Entry struct {
 	Values    map[string]any `json:"values"`
 	Mine      bool           `json:"mine"`
 	Deleted   bool           `json:"deleted,omitempty"` // the person deleted the account (entry anonymised)
+	Hidden    bool           `json:"hidden,omitempty"`  // anonymous list: someone else, without name
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
@@ -551,6 +552,9 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 			}
 		}
 		in.Answers = answers
+		if err := keepAnonymity(ctx, tx, l, in.Settings); err != nil {
+			return err
+		}
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
 		rem, _ := json.Marshal(in.Reminders)
@@ -1055,7 +1059,9 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 			return nil, nil, err
 		}
 		e.Mine = e.UserID == uid
-		if l.CanRead {
+		if anon, _ := anonymity(l); anon && !l.CanRead && !l.CanManage && !e.Mine { // anonymous list: no names for participants
+			e.Name, e.Email, e.Hidden = "", "", true
+		} else if l.CanRead {
 			if e.Name == "" {
 				e.Name = e.Email
 			}
@@ -1137,4 +1143,25 @@ func resetReview(ctx context.Context, tx pgx.Tx, eid int64) error {
 	_, err := tx.Exec(ctx, `UPDATE reviews r SET confirmed_at=NULL FROM entries e
 		WHERE e.id=$1 AND r.list_id=e.list_id AND r.user_id=e.user_id`, eid)
 	return err
+}
+
+// keepAnonymity refuses to switch "anonymous" or "secret" off once someone
+// took part: names were promised to stay hidden.
+func keepAnonymity(ctx context.Context, tx pgx.Tx, l *List, next map[string]any) error {
+	anon, secret := anonymity(l)
+	nextSecret, _ := next["secret"].(bool)
+	nextAnon, _ := next["anonymous"].(bool)
+	if !(anon && !nextAnon && !nextSecret) && !(secret && !nextSecret) {
+		return nil
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM entries WHERE list_id=$1)
+		OR EXISTS (SELECT 1 FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1)
+		OR EXISTS (SELECT 1 FROM item_comments c JOIN list_items i ON i.id=c.item_id WHERE i.list_id=$1)`, l.ID).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return apperr.Conflict("err.anonymity_kept")
+	}
+	return nil
 }

@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=28';
-import { api, get, post, put, del, ApiError } from './api.js?v=28';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=28';
-import * as passkey from './passkey.js?v=28';
-import * as notify from './notify.js?v=28';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=29';
+import { api, get, post, put, del, ApiError } from './api.js?v=29';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=29';
+import * as passkey from './passkey.js?v=29';
+import * as notify from './notify.js?v=29';
 
-export const APP_VERSION = '28';
+export const APP_VERSION = '29';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -416,7 +416,8 @@ const isItems = (type) => ['items', 'dates', 'poll', 'survey'].includes(state.si
 function listActions(list) {
   const id = list.id;
   const printHelp = h('p', { class: 'help no-print', id: uid('help') }, t('print.help'));
-  return [h('p', { class: 'print-only' }, t('print.stand', { date: fmtDate(new Date().toISOString()) })), printHelp, h('div', { class: 'actions' },
+  const anon = list.settings?.secret ? t('anon.secret_notice') : list.settings?.anonymous ? t('anon.notice') : '';
+  return [anon ? h('p', { class: 'notice' }, anon) : null, h('p', { class: 'print-only' }, t('print.stand', { date: fmtDate(new Date().toISOString()) })), printHelp, h('div', { class: 'actions' },
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
     list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
@@ -475,7 +476,7 @@ function entriesTable(list, entries, reload) {
   const st = { q: '', sort: saved.sort || '', dir: saved.dir === 'desc' ? 'desc' : 'asc', view: ['table', 'cards'].includes(saved.view) ? saved.view : list.settings?.default_view === 'cards' ? 'cards' : 'table' };
   const save = () => { try { localStorage.setItem(key, JSON.stringify({ sort: st.sort, dir: st.dir, view: st.view })); } catch { /* ignore */ } };
   const rows = entries.map((e, i) => ({ e, n: i + 1 }));
-  const who = (e) => e.deleted ? t('entries.deleted_person') : e.name || t('entries.no_name');
+  const who = (e) => e.hidden ? t('anon.someone') : e.deleted ? t('entries.deleted_person') : e.name || t('entries.no_name');
   const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de', { numeric: true, sensitivity: 'base' });
   const sortVal = (e, id) => (id === '_who' ? who(e) : e.values[id]);
   const cmp = (a, b) => {
@@ -786,7 +787,7 @@ function suggest(input, { onPick } = {}) {
   return input;
 }
 
-const personName = (p) => p.deleted ? t('entries.deleted_person') : p.name || p.email || t('entries.no_name');
+const personName = (p) => p.hidden ? t('anon.someone') : p.deleted ? t('entries.deleted_person') : p.name || p.email || t('entries.no_name');
 
 /** Dialog for a checklist point; onSave (new list, not saved yet) takes the point instead of the server. */
 function itemDialog(list, it, reload, onSave) {
@@ -830,7 +831,7 @@ function commentsBlock(list, it, name, reload) {
     it.comments.length ? h('ul', {}, it.comments.map(c => h('li', {}, h('p', {}, h('strong', {}, personName(c.author)), ' · ', h('span', { class: 'muted' }, fmtDate(c.created_at))), h('p', { class: 'comment-body' }, c.body),
       c.can_delete ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.comment_delete_title'), t('items.comment_delete_text'), t('delete'), async () => { await del(`/lists/${id}/comments/${c.id}`); announce(t('items.comment_deleted')); reload(); }) },
         t('delete'), h('span', { class: 'sr-only' }, ` ${t('items.comment_of', { name: personName(c.author) })}`)) : null))) : null,
-    state.me && (list.can_enter || list.can_manage) ? [field(t('items.comment_new', { title: name }), body), cErr,
+    state.me && (list.can_enter || list.can_manage) && !list.settings?.anonymous && !list.settings?.secret ? [field(t('items.comment_new', { title: name }), body), cErr,
       h('button', { class: 'btn small', onclick: async () => {
         try { await post(`/lists/${id}/items/${it.id}/comments`, { body: body.value }); announce(t('items.comment_added')); reload(); } catch (e) { formError(cErr, e); }
       } }, t('items.comment_send'))] : null);
@@ -1186,7 +1187,6 @@ function showPoll(v, focusId) {
   const reload = (fid) => showChecklist(id, fid);
   const info = [listStatus(list), t('list.by', { owner: list.owner }), v.multiple ? t('poll.mode_multi') : t('poll.mode_one')];
   const parts = [h('p', { class: 'muted no-print' }, info.join(' · '))];
-  if (v.anonymous) parts.push(h('p', { class: 'notice' }, t('poll.anonymous')));
   if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('poll.hidden')));
   else parts.push(h('p', { class: 'progress' }, v.voters === 1 ? t('poll.voters_one') : t('poll.voters', { n: v.voters })));
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));

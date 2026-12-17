@@ -2389,3 +2389,81 @@ func TestSurvey(t *testing.T) {
 		t.Fatalf("complex survey after edit: %+v", v.Items)
 	}
 }
+
+func TestAnonymity(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+
+	// sign-up list: participants see the entries of others without names
+	var su struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"entries_public": true, "settings": map[string]any{"per_user_max": 2, "anonymous": true}}), &su, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+su.ID, nil, &l, 200)
+	name := l.Columns[0].ID
+	anna.must("POST", "/lists/"+su.ID+"/entries", map[string]any{"values": map[string]any{name: "A"}}, nil, 201)
+	bert.must("POST", "/lists/"+su.ID+"/entries", map[string]any{"values": map[string]any{name: "B"}}, nil, 201)
+	var got struct{ Entries []lists.Entry }
+	bert.must("GET", "/lists/"+su.ID+"/entries", nil, &got, 200)
+	if len(got.Entries) != 2 || !got.Entries[0].Hidden || got.Entries[0].Name != "" || got.Entries[0].Email != "" || got.Entries[1].Hidden || !got.Entries[1].Mine {
+		t.Fatalf("anonymous entries for a participant: %+v", got.Entries)
+	}
+	got.Entries = nil
+	a.must("GET", "/lists/"+su.ID+"/entries", nil, &got, 200)
+	if got.Entries[0].Hidden || got.Entries[0].Email != "anna@example.com" {
+		t.Fatalf("managers see names: %+v", got.Entries)
+	}
+	// the promise holds: anonymity cannot be switched off once people took part
+	a.must("PUT", "/lists/"+su.ID, signupList(map[string]any{"entries_public": true, "columns": l.Columns, "settings": map[string]any{"per_user_max": 2}}), nil, 409)
+
+	// checklist: assignees and checkers of others stay hidden, no comments
+	var cl struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Putzplan", "visibility": "authenticated", "entries_public": true, "columns": []any{},
+		"settings": map[string]any{"anonymous": true, "checks_needed": 0}}, &cl, 201)
+	var p1 struct{ ID int64 }
+	a.must("POST", "/lists/"+cl.ID+"/items", map[string]any{"title": "Küche", "assignees": []string{"anna@example.com", "bert@example.com"}}, &p1, 201)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", cl.ID, p1.ID), map[string]any{"checked": true}, nil, 200)
+	bert.must("POST", fmt.Sprintf("/lists/%s/items/%d/comments", cl.ID, p1.ID), map[string]string{"body": "Hallo"}, nil, 400)
+	var v lists.ItemsView
+	bert.must("GET", "/lists/"+cl.ID+"/items", nil, &v, 200)
+	it := v.Items[0]
+	if !v.Anonymous || v.Secret || len(it.Checkers) != 0 || len(it.Assignees) != 2 || !it.ForMe {
+		t.Fatalf("anonymous checklist: %+v", v)
+	}
+	hidden, me := 0, 0
+	for _, as := range it.Assignees {
+		if as.Hidden && as.Name == "" && as.Email == "" {
+			hidden++
+		}
+		if as.Me && !as.Hidden {
+			me++
+		}
+	}
+	if hidden != 1 || me != 1 {
+		t.Fatalf("assignees: %+v", it.Assignees)
+	}
+
+	// secret survey: nobody sees names, not even managers; only numbers
+	var sv struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "survey", "title": "Zufriedenheit", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"secret": true}}, &sv, 201)
+	var q struct{ ID int64 }
+	a.must("POST", "/lists/"+sv.ID+"/items", map[string]any{"title": "Essen"}, &q, 201)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", sv.ID, q.ID), map[string]any{"answer": "yes"}, nil, 200)
+	v = lists.ItemsView{}
+	a.must("GET", "/lists/"+sv.ID+"/items", nil, &v, 200)
+	if !v.Secret || !v.Anonymous || len(v.Items[0].Checkers) != 0 || v.Items[0].Counts["yes"] != 1 {
+		t.Fatalf("secret survey for the manager: %+v", v)
+	}
+	v = lists.ItemsView{}
+	anna.must("GET", "/lists/"+sv.ID+"/items", nil, &v, 200)
+	if len(v.Items[0].Checkers) != 1 || !v.Items[0].Checkers[0].Me || v.Items[0].MyAnswer != "yes" {
+		t.Fatalf("own answer stays visible: %+v", v.Items[0])
+	}
+	a.must("PUT", "/lists/"+sv.ID, map[string]any{"type": "survey", "title": "Zufriedenheit", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"anonymous": true}}, nil, 409)
+	a.must("PUT", "/lists/"+sv.ID, map[string]any{"type": "survey", "title": "Zufriedenheit 2", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"secret": true}}, nil, 200)
+}

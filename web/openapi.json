@@ -2174,7 +2174,7 @@
           },
           "anonymous": {
            "type": "boolean",
-           "description": "Poll: only managers see names"
+           "description": "Only managers see names (all list types with the setting)"
           },
           "results_hidden": {
            "type": "boolean",
@@ -2211,6 +2211,10 @@
           "default_view": {
            "type": "string",
            "description": "Date finding, survey: view shown first (list, grid, table or chart)"
+          },
+          "secret": {
+           "type": "boolean",
+           "description": "Poll, survey: nobody sees names, not even managers; only numbers"
           }
          }
         }
@@ -3699,6 +3703,10 @@
      "deleted": {
       "type": "boolean",
       "description": "The person deleted the account; the entry is anonymised"
+     },
+     "hidden": {
+      "type": "boolean",
+      "description": "Anonymous list: entry of someone else, without name"
      }
     }
    },
@@ -4258,6 +4266,10 @@
        "type": "string"
       },
       "description": "Date finding: all answers of the person (several when multiple answers are allowed)"
+     },
+     "hidden": {
+      "type": "boolean",
+      "description": "Anonymous list: someone else, shown without name"
      }
     }
    },

@@ -61,6 +61,19 @@
           }
         },
         {
+          "key": "anonymous",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Anonym (Namen sehen nur die Verwaltenden)",
+            "en": "Anonymous (only managers see names)"
+          },
+          "help": {
+            "de": "Teilnehmende sehen keine Namen anderer, Kommentare sind ausgeschaltet. Lässt sich nicht mehr ausschalten, sobald jemand mitgemacht hat.",
+            "en": "Participants see no names of others; comments are off. Cannot be switched off once someone took part."
+          }
+        },
+        {
           "key": "default_view",
           "type": "choice",
           "default": "list",
