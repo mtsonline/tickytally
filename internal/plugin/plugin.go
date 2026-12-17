@@ -67,14 +67,18 @@ type ListTypeDef struct {
 	Label       Text      `json:"label"`
 	Description *Text     `json:"description,omitempty"`
 	CreatePerm  string    `json:"create_perm"`
-	Model       string    `json:"model,omitempty"` // entries (default): people add entries; items: points to check; dates: proposed dates to answer
+	Model       string    `json:"model,omitempty"`        // entries (default): people add entries; items: points to check; dates: proposed dates to answer; survey: points to answer
+	ItemAnswers bool      `json:"item_answers,omitempty"` // survey: each point has its own answer options
 	Settings    []Setting `json:"settings,omitempty"`
 }
 
 // Items reports a list type with points (checklists, date finding, polls) instead of entries.
 func (d ListTypeDef) Items() bool {
-	return d.Model == "items" || d.Model == "dates" || d.Model == "poll"
+	return d.Model == "items" || d.Model == "dates" || d.Model == "poll" || d.Model == "survey"
 }
+
+// Answers reports points answered with answer options (date finding and surveys).
+func (d ListTypeDef) Answers() bool { return d.Model == "dates" || d.Model == "survey" }
 
 // Dates reports date finding: the points are proposed dates answered with yes, maybe or no.
 func (d ListTypeDef) Dates() bool { return d.Model == "dates" }

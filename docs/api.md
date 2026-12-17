@@ -68,6 +68,17 @@ curl -H "$H" -X POST $B/lists/ID/choose -d '{"item":TERMIN_ID}'                #
 curl -H "$H" $B/lists/ID/event.ics                                             # Kalenderdatei
 ```
 
+### Umfrage
+
+```sh
+curl -H "$H" -X POST $B/lists -d '{"type":"survey","title":"Sommerfest","visibility":"authenticated","columns":[]}'
+curl -H "$H" -X POST $B/lists/ID/items -d '{"title":"Grillen"}'
+curl -H "$H" -X PUT $B/lists/ID/items/POINT_ID/answer -d '{"answer":"yes"}'   # antworten
+# komplex: jeder Punkt mit eigenen Antworten
+curl -H "$H" -X POST $B/lists -d '{"type":"survey_complex","title":"Ausflug","visibility":"authenticated","columns":[]}'
+curl -H "$H" -X POST $B/lists/ID/items -d '{"title":"Ziel","answers":[{"label":"Berg","counts":true},{"label":"See","counts":true}]}'
+```
+
 ### Abstimmung
 
 ```sh

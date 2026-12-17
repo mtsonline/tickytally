@@ -32,6 +32,14 @@ func (l *List) dateAnswers() []DateAnswer {
 	return defaultAnswers
 }
 
+// itemAnswers are the answer options of a point: its own (complex survey) or those of the list.
+func itemAnswers(l *List, it *Item) []DateAnswer {
+	if len(it.Answers) > 0 {
+		return it.Answers
+	}
+	return l.dateAnswers()
+}
+
 // score of an answer for the best date: promises 2, the built-in "maybe" 1.
 func (a DateAnswer) score() int {
 	if a.Counts {
@@ -117,6 +125,15 @@ func answersJSON(a []DateAnswer) any {
 	}
 	b, _ := json.Marshal(a)
 	return b
+}
+
+// usedItemAnswers are the answer ids given for one point.
+func usedItemAnswers(ctx context.Context, tx pgx.Tx, item int64) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT answer FROM item_marks WHERE item_id=$1`, item)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // usedAnswers are the answer ids given in a list.

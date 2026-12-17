@@ -2,6 +2,7 @@ package lists
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -54,16 +55,17 @@ type Item struct {
 	DueAt       *time.Time     `json:"due_at"`
 	StartsAt    *time.Time     `json:"starts_at"` // date finding
 	EndsAt      *time.Time     `json:"ends_at"`
-	Chosen      bool           `json:"chosen"`           // the final date
-	Yes         int            `json:"yes"`              // date finding: promises (answers that count)
-	Maybe       int            `json:"maybe"`            // the built-in "maybe"
-	No          int            `json:"no"`               // all other answers
-	Counts      map[string]int `json:"counts,omitempty"` // date finding: number per answer option
-	Capacity    int            `json:"capacity"`         // date finding: places (0 = unlimited)
-	Full        bool           `json:"full"`             // all places are taken
-	MyAnswer    string         `json:"my_answer"`        // date finding: own (first) answer (empty: none)
-	MyAnswers   []string       `json:"my_answers"`       // date finding: all own answers
-	Best        bool           `json:"best"`             // most promises (the built-in "maybe" counts half)
+	Chosen      bool           `json:"chosen"`            // the final date
+	Yes         int            `json:"yes"`               // date finding: promises (answers that count)
+	Maybe       int            `json:"maybe"`             // the built-in "maybe"
+	No          int            `json:"no"`                // all other answers
+	Counts      map[string]int `json:"counts,omitempty"`  // date finding: number per answer option
+	Answers     []DateAnswer   `json:"answers,omitempty"` // complex survey: the answer options of the point
+	Capacity    int            `json:"capacity"`          // date finding: places (0 = unlimited)
+	Full        bool           `json:"full"`              // all places are taken
+	MyAnswer    string         `json:"my_answer"`         // date finding: own (first) answer (empty: none)
+	MyAnswers   []string       `json:"my_answers"`        // date finding: all own answers
+	Best        bool           `json:"best"`              // most promises (the built-in "maybe" counts half)
 	Assignees   []Person       `json:"assignees"`
 	Marks       int            `json:"marks"`    // how many have checked
 	Checkers    []Person       `json:"checkers"` // who checked (only if the caller may see names)
@@ -103,13 +105,14 @@ func othersPropose(l *List) bool {
 
 // ItemInput is a new or changed point.
 type ItemInput struct {
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	DueAt       *time.Time `json:"due_at"`
-	StartsAt    *time.Time `json:"starts_at"` // date finding: required
-	EndsAt      *time.Time `json:"ends_at"`
-	Capacity    int        `json:"capacity"`  // date finding: places (0 = unlimited)
-	Assignees   []string   `json:"assignees"` // e-mail addresses of existing accounts
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	DueAt       *time.Time   `json:"due_at"`
+	StartsAt    *time.Time   `json:"starts_at"` // date finding: required
+	EndsAt      *time.Time   `json:"ends_at"`
+	Capacity    int          `json:"capacity"`  // date finding, survey: places (0 = unlimited)
+	Assignees   []string     `json:"assignees"` // e-mail addresses of existing accounts
+	Answers     []DateAnswer `json:"answers"`   // complex survey: answer options of the point (nil keeps them)
 }
 
 func needed(l *List) int {
@@ -159,7 +162,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if err != nil {
 		return nil, err
 	}
-	dates, poll := def.Dates(), def.Model == "poll"
+	dates, poll := def.Answers(), def.Model == "poll"
 	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
 	if dates {
 		v.Answers = l.dateAnswers()
@@ -181,18 +184,26 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		}
 	}
 	order := "pos, id"
-	if dates {
+	if def.Dates() {
 		order = "starts_at, id"
 	}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity, answers FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
 		var by int64
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity)
+		var answers []byte
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity, &answers)
 		it.Own = !poll && me != 0 && by == me
+		if err == nil && def.ItemAnswers {
+			if len(answers) > 0 {
+				err = json.Unmarshal(answers, &it.Answers) // a fresh slice: defaultAnswers stays untouched
+			} else {
+				it.Answers = slices.Clone(defaultAnswers)
+			}
+		}
 		return it, err
 	})
 	if err != nil {
@@ -257,7 +268,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		if !dates { // checklist checks and poll votes are stored as "yes"
 			it.Yes++
 		} else {
-			a, _ := findAnswer(v.Answers, answer)
+			a, _ := findAnswer(itemAnswers(l, it), answer)
 			key := [2]int64{item, id}
 			promise = a.Counts && !promised[key] // a person takes one place, also with several answers
 			promised[key] = promised[key] || a.Counts
@@ -372,7 +383,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		best := 0
 		score := func(it *Item) int {
 			n := 0
-			for _, a := range v.Answers {
+			for _, a := range itemAnswers(l, it) {
 				n += a.score() * it.Counts[a.ID]
 			}
 			return n
@@ -386,8 +397,8 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		for i := range items {
 			it := &items[i]
 			it.Full = it.Capacity > 0 && it.Marks >= it.Capacity
-			it.Best = best > 0 && score(it) == best
-			if v.ResultsHidden { // only the own answer until the end
+			it.Best = best > 0 && score(it) == best && !def.ItemAnswers // points with own answers are not compared
+			if v.ResultsHidden {                                        // only the own answer until the end
 				it.Yes, it.Maybe, it.No, it.Marks, it.Counts, it.Best = 0, 0, 0, 0, nil, false
 				mine := []Person{}
 				for _, c := range it.Checkers {
@@ -457,22 +468,28 @@ func (s *Service) manageItems(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 	return l, nil
 }
 
-func cleanItem(in *ItemInput, dates bool) error {
+func cleanItem(in *ItemInput, def plugin.ListTypeDef) error {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Description = strings.TrimSpace(in.Description)
-	if (in.Title == "" && !dates) || len([]rune(in.Title)) > 200 {
+	if (in.Title == "" && !def.Dates()) || len([]rune(in.Title)) > 200 {
 		return apperr.BadRequest("err.item_title")
 	}
-	if dates {
-		if in.StartsAt == nil || (in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt)) {
-			return apperr.BadRequest("err.date_times")
-		}
+	if def.Dates() && (in.StartsAt == nil || (in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt))) {
+		return apperr.BadRequest("err.date_times")
+	}
+	if !def.Dates() {
+		in.StartsAt, in.EndsAt = nil, nil
+	}
+	if !def.ItemAnswers {
+		in.Answers = nil
+	}
+	if def.Answers() {
 		in.DueAt, in.Assignees = nil, nil
 		if in.Capacity < 0 || in.Capacity > 10000 {
 			return apperr.BadRequest("err.capacity")
 		}
 	} else {
-		in.StartsAt, in.EndsAt, in.Capacity = nil, nil, 0
+		in.Capacity = 0
 	}
 	if len([]rune(in.Description)) > 2000 {
 		return apperr.BadRequest("err.description")
@@ -567,7 +584,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			return err
 		}
 		def, _ := itemDef(l)
-		if err := cleanItem(&in, def.Dates()); err != nil {
+		if err := cleanItem(&in, def); err != nil {
 			return err
 		}
 		action := "item.update"
@@ -593,6 +610,29 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 		}
 		if err != nil {
 			return err
+		}
+		if def.ItemAnswers && in.Answers != nil { // complex survey: the point's own answer options
+			var raw []byte
+			if err := tx.QueryRow(ctx, `SELECT answers FROM list_items WHERE id=$1`, id).Scan(&raw); err != nil {
+				return err
+			}
+			var old []DateAnswer
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &old); err != nil {
+					return err
+				}
+			}
+			used, err := usedItemAnswers(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			answers, err := cleanAnswers(in.Answers, old, used)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE list_items SET answers=$2 WHERE id=$1`, id, answersJSON(answers)); err != nil {
+				return err
+			}
 		}
 		var added [][2]string
 		if l.CanManage { // only managers assign people
@@ -710,7 +750,7 @@ func (s *Service) Check(ctx context.Context, p *auth.Principal, pid string, id i
 		if err != nil {
 			return err
 		}
-		if def, _ := itemDef(l); def.Dates() {
+		if def, _ := itemDef(l); def.Answers() {
 			return apperr.BadRequest("err.no_items")
 		}
 		if on == it.Mine {
