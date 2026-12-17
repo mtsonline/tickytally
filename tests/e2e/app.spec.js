@@ -85,12 +85,17 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(page.getByLabel('Als Mitteilung auf meinen Geräten')).toBeChecked();
   await expect(page.getByRole('heading', { level: 3, name: 'Dieses Gerät' })).toBeVisible(); // its state depends on the browser
   await checkA11y(page, 'profile');
+  const saveNotify = async () => {
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/me') && r.request().method() === 'PUT');
+    await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+    expect((await saved).ok()).toBe(true);
+  };
   await page.getByLabel('Per Mail').uncheck();
-  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+  await saveNotify();
   await page.reload();
   await expect(page.getByLabel('Per Mail')).not.toBeChecked();
   await page.getByLabel('Per Mail').check();
-  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+  await saveNotify();
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
