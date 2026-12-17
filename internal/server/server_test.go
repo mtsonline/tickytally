@@ -965,3 +965,85 @@ func TestListQR(t *testing.T) {
 		t.Fatal("anonymous gets the QR code")
 	}
 }
+
+func TestRetentionAndTrash(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	u := e.client()
+	u.login("anna@example.com")
+	u.must("GET", "/retention", nil, nil, 403)
+	u.must("GET", "/trash", nil, nil, 403)
+	var ret lists.Retention
+	a.must("GET", "/retention", nil, &ret, 200)
+	if ret != (lists.Retention{TrashDays: 30, AuditDays: 365, MailDays: 90}) {
+		t.Fatalf("defaults: %+v", ret)
+	}
+	a.must("PUT", "/retention", map[string]int{"trash_days": 7, "audit_days": 10, "mail_days": 30}, nil, 400)
+	a.must("PUT", "/retention", map[string]int{"trash_days": 7, "audit_days": 30, "mail_days": 30}, nil, 200)
+
+	// anna deletes her list and then her account; the admin restores the list and owns it
+	var own struct{ ID string }
+	u.must("POST", "/lists", signupList(nil), &own, 201)
+	var ol lists.List
+	u.must("GET", "/lists/"+own.ID, nil, &ol, 200)
+	u.must("POST", "/lists/"+own.ID+"/entries", map[string]any{"values": map[string]any{ol.Columns[0].ID: "Anna"}}, nil, 201)
+	u.must("DELETE", "/lists/"+own.ID, nil, nil, 200)
+	u.must("DELETE", "/me", map[string]string{"confirm": "anna@example.com"}, nil, 200)
+	var trash []lists.Trashed
+	a.must("GET", "/trash", nil, &trash, 200)
+	if len(trash) != 1 || trash[0].ID != own.ID || trash[0].Entries != 1 || trash[0].Owner != "" || trash[0].PurgeAt.Sub(trash[0].DeletedAt) != 7*24*time.Hour {
+		t.Fatalf("trash: %+v", trash)
+	}
+	a.must("POST", "/trash/"+own.ID+"/restore", nil, nil, 200)
+	a.must("POST", "/trash/"+own.ID+"/restore", nil, nil, 404)
+	var back lists.List
+	a.must("GET", "/lists/"+own.ID, nil, &back, 200)
+	if !back.IsOwner {
+		t.Fatalf("admin is not the owner: %+v", back)
+	}
+
+	// purge: old trash with entries, old log, old mails, unused deleted accounts
+	a.must("DELETE", "/lists/"+own.ID, nil, nil, 200)
+	var keep struct{ ID string }
+	a.must("POST", "/lists", signupList(nil), &keep, 201)
+	a.must("DELETE", "/lists/"+keep.ID, nil, nil, 200)
+	for _, q := range []string{
+		`UPDATE lists SET deleted_at = now() - interval '8 days' WHERE public_id='` + own.ID + `'`,
+		`INSERT INTO audit_log (at, action, entity) VALUES (now() - interval '31 days', 'old', 'x'), (now(), 'new', 'x')`,
+		`INSERT INTO mail_outbox (to_addr, subject, body, sent_at) VALUES ('old@example.com', 's', '', now() - interval '31 days'), ('new@example.com', 's', '', now())`,
+		`INSERT INTO mail_outbox (to_addr, subject, body, created_at, attempts) VALUES ('gaveup@example.com', 's', '', now() - interval '31 days', 10), ('waiting@example.com', 's', 'b', now() - interval '31 days', 0)`,
+	} {
+		if _, err := e.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.lists.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) int {
+		var n int
+		if err := e.pool.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(`SELECT count(*) FROM lists WHERE public_id='` + own.ID + `'`); n != 0 {
+		t.Fatal("old trash not purged")
+	}
+	if n := count(`SELECT count(*) FROM lists WHERE public_id='` + keep.ID + `'`); n != 1 {
+		t.Fatal("recent trash purged")
+	}
+	if n := count(`SELECT count(*) FROM audit_log WHERE action IN ('old', 'new')`); n != 1 {
+		t.Fatalf("audit rows: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM mail_outbox WHERE to_addr IN ('old@example.com', 'gaveup@example.com')`); n != 0 {
+		t.Fatalf("old mails left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM mail_outbox WHERE to_addr IN ('new@example.com', 'waiting@example.com')`); n != 2 {
+		t.Fatalf("recent or pending mails purged: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM users WHERE kind='deleted'`); n != 0 {
+		t.Fatalf("deleted accounts left: %d", n)
+	}
+}

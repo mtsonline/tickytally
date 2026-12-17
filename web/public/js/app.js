@@ -827,7 +827,7 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles] = await Promise.all([get('/users'), get('/groups'), get('/roles')]);
+  const [users, groups, roles, trash, ret] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -922,13 +922,35 @@ async function adminView() {
         h('button', { class: 'btn small', onclick: () => roleDialog(r) }, t('edit'), h('span', { class: 'sr-only' }, ` ${roleName(r)}`)),
         r.builtin ? null : h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('roles.delete_title'), t('roles.delete_text', { name: r.name }), t('delete'), async () => { await del(`/roles/${r.id}`); adminView(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${r.name}`))))))));
+  const tCap = uid('cap');
+  const tTable = trash.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': tCap }, h('table', { 'aria-labelledby': tCap },
+    h('thead', {}, h('tr', {}, [t('trash.list'), t('trash.owner'), t('trash.entries'), t('trash.deleted_at'), t('trash.purge_at'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, trash.map(l => h('tr', {}, h('th', { scope: 'row' }, l.title), h('td', {}, l.owner || t('entries.deleted_person')), h('td', {}, String(l.entries)),
+      h('td', {}, fmtDate(l.deleted_at)), h('td', {}, fmtDate(l.purge_at)),
+      h('td', {}, h('button', { class: 'btn small', onclick: async () => {
+        try { await post(`/trash/${l.id}/restore`); announce(t('trash.restored', { title: l.title })); adminView(); } catch (e) { showError(e); }
+      } }, t('trash.restore'), h('span', { class: 'sr-only' }, ` ${l.title}`)))))))) : h('p', { class: 'muted' }, t('trash.empty'));
+  const days = (v, min) => h('input', { type: 'number', min: String(min), max: '3650', step: '1', required: true, value: String(v), inputmode: 'numeric' });
+  const rTrash = days(ret.trash_days, 1), rAudit = days(ret.audit_days, 30), rMail = days(ret.mail_days, 1);
+  const retErr = errBox();
+  const retForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try {
+      await put('/retention', { trash_days: Number(rTrash.value), audit_days: Number(rAudit.value), mail_days: Number(rMail.value) });
+      formError(retErr, null); announce(t('saved'));
+    } catch (e) { formError(retErr, e); }
+  } }, h('p', { class: 'help' }, t('retention.help')),
+    field(t('retention.trash'), rTrash, { required: true }), field(t('retention.audit'), rAudit, { required: true, help: t('retention.audit_help') }),
+    field(t('retention.mail'), rMail, { required: true }), retErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
   page(t('admin.title'),
     h('section', {}, h('h2', { id: uCap }, t('admin.users')), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
       field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': uCap }, uTable)),
     h('section', {}, h('h2', { id: gCap }, t('admin.groups')), h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('admin.group_new')),
       groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': gCap }, gTable) : gTable),
     h('section', {}, h('h2', { id: rCap }, t('admin.roles')), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
-      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)));
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)),
+    h('section', {}, h('h2', { id: tCap }, t('trash.title')), h('p', { class: 'help' }, t('trash.help')), tTable),
+    h('section', {}, h('h2', {}, t('retention.title')), retForm));
 }
 
 // ------------------------------------------------------------ updates

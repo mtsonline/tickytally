@@ -34,9 +34,16 @@ Branch `v1-konto-loeschen`: Konto löschen (Martin 17.12.: Einträge anonymisier
 
 Ausprobieren auf dem eigenen Rechner (PR #10): `docker-compose.local.yml` (Image von ghcr.io, http://localhost:8080, Mails als .eml in `./mails`, Anmeldung offen) und README-Abschnitt. Lokal durchgespielt.
 
-Branch `v1-qr`: QR-Code pro Liste für Verwaltende (Wunsch Martin 17.12.). `GET /api/v1/lists/{id}/qr.svg` (`?download=1` als Datei), Bibliothek `github.com/boombuler/barcode` v1.2.0 (MIT, ohne Abhängigkeiten). Seite `#/l/<id>/qr`: QR-Bild mit Link als Alternativtext, Link kopieren, Teilen (Web Share, wo vorhanden), Per Mail senden (mailto), Drucken, Herunterladen (SVG).
+QR-Code (PR #11, gemergt): QR-Code pro Liste für Verwaltende (Wunsch Martin 17.12.). `GET /api/v1/lists/{id}/qr.svg` (`?download=1` als Datei), Bibliothek `github.com/boombuler/barcode` v1.2.0 (MIT, ohne Abhängigkeiten). Seite `#/l/<id>/qr`: QR-Bild mit Link als Alternativtext, Link kopieren, Teilen (Web Share, wo vorhanden), Per Mail senden (mailto), Drucken, Herunterladen (SVG).
+
+Branch `v1-aufbewahrung`: Aufbewahrungsfristen (empfohlene Variante, Karte an Martin offen): Tabelle `retention` (Papierkorb 30, Protokoll 365, Mails 90 Tage), in der Verwaltung einstellbar (`GET/PUT /api/v1/retention`). Stündliche Bereinigung `lists.Purge`: Listen im Papierkorb samt Einträgen, Protokoll, Empfänger/Betreff gesendeter oder aufgegebener Mails, gelöschte Konten ohne Bezug. Papierkorb in der Verwaltung mit „Wiederherstellen“ (`GET /api/v1/trash`, `POST /api/v1/trash/{id}/restore`); gehört die Liste einem gelöschten Konto, wird der Admin Eigentümer.
 
 ## Offen / nächste Schritte (Version 1)
-- DSGVO: Aufbewahrungsfristen klären (Papierkorb, Protokoll mit Mail-Adressen, Metadaten gesendeter Mails).
+- Nächster Listentyp: Checklisten (Umfang erst mit Martin besprechen).
 - Lizenz festlegen (Vorschlag Apache-2.0). CLAUDE.md für das Repo vorschlagen (braucht Martins Freigabe).
 - Branches `kern-mvp` und `v1-zeitplan-review` auf GitHub löschen (Proxy verbietet es hier, Martin macht es).
+
+## Stand bei der Pause (17.12.2026, 03:00 Wiener Zeit)
+- main enthält PR #1 bis #11. PR #12 (Aufbewahrung, Papierkorb) ist grün und wartet nur auf Martins Antwort zu den Fristen (Karte, empfohlen: im Admin einstellbar). Danach mergen.
+- Vorschlag Checklisten an Martin gestellt (Punkte mit Fälligkeit, Abhaken mit Wer/Wann, pro Liste gemeinsam oder pro Person, Fortschritt, Export/Druck/QR); Antwort offen, erst danach bauen.
+- Hinweis Git: `git fetch origin +main:refs/remotes/origin/main` (keine fetch-Refspec im Klon).
