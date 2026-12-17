@@ -68,7 +68,7 @@ curl -H "$H" -X POST $B/lists/ID/choose -d '{"item":TERMIN_ID}'                #
 curl -H "$H" $B/lists/ID/event.ics                                             # Kalenderdatei
 ```
 
-### Umfrage
+### Abstimmung
 
 ```sh
 curl -H "$H" -X POST $B/lists -d '{"type":"poll","title":"Ausflug","visibility":"authenticated","columns":[],

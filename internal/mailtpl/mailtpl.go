@@ -70,7 +70,7 @@ var Kinds = []Kind{
 		"en": {"You are in the group \"{{group}}\"", "Hello,\n\n{{owner}} added you to the group \"{{group}}\". You see lists shared with this group after logging in with your address {{email}}:\n\n{{link}}\n\nIf you do not want to be in the group, you can leave it in your profile.\n"},
 	}},
 	{Key: "poll_ended", Vars: []string{"title", "link"}, Default: map[string]Text{
-		"de": {"Umfrage beendet: {{title}}", "Hallo,\n\ndie Umfrage „{{title}}“ ist beendet. Das Ergebnis siehst du hier:\n\n{{link}}\n"},
+		"de": {"Abstimmung beendet: {{title}}", "Hallo,\n\ndie Abstimmung „{{title}}“ ist beendet. Das Ergebnis siehst du hier:\n\n{{link}}\n"},
 		"en": {"Poll ended: {{title}}", "Hello,\n\nthe poll \"{{title}}\" has ended. See the result here:\n\n{{link}}\n"},
 	}},
 }

@@ -1,6 +1,6 @@
 # Tickytally
 
-Barrierefreie Web-App für Anmeldelisten, Checklisten, Terminfindung und Umfragen.
+Barrierefreie Web-App für Anmeldelisten, Checklisten, Terminfindung und Abstimmungen.
 Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, WCAG 2.2 AA.
 
 ## Funktionen
@@ -14,7 +14,7 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   von n verschiedenen Personen oder von jeder Person für sich; Kommentare je Punkt; Fortschritt in der Übersicht.
 - **Terminfindung:** Termine vorschlagen (Beginn, optional Ende und Notiz), alle antworten mit Ja, Vielleicht oder Nein,
   der beste Termin ist markiert; beim Festlegen bekommen alle, die geantwortet haben, eine Mail mit Kalenderdatei.
-- **Umfragen:** Die Verwaltenden geben die Antworten vor; eine oder mehrere Antworten erlaubt,
+- **Abstimmungen:** Die Verwaltenden geben die Antworten vor; eine oder mehrere Antworten erlaubt,
   Ergebnisse sofort oder erst nach dem Ende, auf Wunsch anonym (dann sehen nur die Verwaltenden die Namen, Kommentare gibt es nicht).
 - **QR-Code** pro Liste zum Teilen, Mailen, Drucken; **Druckansicht** (auch als PDF).
 - **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.
@@ -28,8 +28,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   die Ansicht merkt sich das Gerät pro Liste. Die Übersicht filtert nach Status (offen, geschlossen, geplant, alles bestätigt).
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
 - **Erinnerung jetzt senden:** an alle, die zur Liste gehören (Gruppen, Rollen ohne Verwaltung, Eingeladene), aber noch
-  nicht reagiert haben (Anmeldeliste: zu wenige Einträge, Terminfindung: keine Antwort, Umfrage: keine Stimme); höchstens einmal pro Stunde.
-- **Benachrichtigungen per Mail:** bei einer Zuweisung in einer Checkliste, wenn eine Umfrage endet (an alle, die
+  nicht reagiert haben (Anmeldeliste: zu wenige Einträge, Terminfindung: keine Antwort, Abstimmung: keine Stimme); höchstens einmal pro Stunde.
+- **Benachrichtigungen per Mail:** bei einer Zuweisung in einer Checkliste, wenn eine Abstimmung endet (an alle, die
   abgestimmt haben), Erinnerungen vor dem Listenende passend zum Listentyp (keine Antwort, keine Stimme, zu wenige Einträge).
 - **Mailvorlagen:** Admins passen in der Verwaltung Betreff und Text jeder Mail pro Sprache an (nur Text, Platzhalter
   wie `{{title}}` und `{{link}}`; `{{link}}` ist Pflicht) und können jederzeit auf den Standardtext zurücksetzen.
