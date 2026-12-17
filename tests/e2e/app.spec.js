@@ -17,9 +17,12 @@ test('login view is accessible, also in dark mode and English', async ({ page })
 
 test('a login link works once and only after the click on the page', async ({ page }) => {
   // the browser has not decided yet: the one offer to allow notifications appears
-  // (headless browsers differ in their start value, so it is set here)
   await page.context().clearPermissions();
-  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }));
+  // (headless browsers differ in their start value and some lack PushManager, so both are set here)
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    if (!('PushManager' in window)) window.PushManager = function PushManager() {};
+  });
   const t0 = Date.now();
   await page.goto('/');
   await page.getByLabel('E-Mail-Adresse').fill('admin@example.com');
@@ -71,7 +74,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
   await expect(page.getByLabel('Per Mail')).toBeChecked();
   await expect(page.getByLabel('Als Mitteilung auf meinen Geräten')).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Mitteilungen erlauben' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'Dieses Gerät' })).toBeVisible(); // its state depends on the browser
   await checkA11y(page, 'profile');
   await page.getByLabel('Per Mail').uncheck();
   await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
