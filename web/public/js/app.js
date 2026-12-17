@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=15';
-import { api, get, post, put, del, ApiError } from './api.js?v=15';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=15';
-import * as passkey from './passkey.js?v=15';
-import * as notify from './notify.js?v=15';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=16';
+import { api, get, post, put, del, ApiError } from './api.js?v=16';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=16';
+import * as passkey from './passkey.js?v=16';
+import * as notify from './notify.js?v=16';
 
-export const APP_VERSION = '15';
+export const APP_VERSION = '16';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1758,6 +1758,15 @@ function registerSW() {
   showUpdated();
   document.addEventListener('input', (ev) => { if (!ev.target.closest?.('#menu')) update.dirty = true; });
   if (!('serviceWorker' in navigator)) return;
+  // a tapped notification while the app is open: show its page (own addresses only)
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (ev.data?.type !== 'open') return;
+    let u;
+    try { u = new URL(ev.data.url, location.href); } catch { return; }
+    if (u.origin !== location.origin) return;
+    const hash = u.hash || '#/';
+    if (location.hash === hash) route(); else location.hash = hash;
+  });
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || update.pending) return; // the first install is no update

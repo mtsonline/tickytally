@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien offline bereithalten und Updates selbst übernehmen.
 // Strategie wie im Notenscanner: zuerst aus dem Netz (immer aktuell), offline aus dem Speicher.
 // Die API (/api/) wird nie zwischengespeichert. VERSION setzt tools/release.mjs.
-const VERSION = 'tickytally-v15';
+const VERSION = 'tickytally-v16';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'js/app.js', 'js/api.js', 'js/dom.js', 'js/i18n.js', 'js/passkey.js', 'js/notify.js',
   'i18n/de.json', 'i18n/en.json', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -47,7 +47,11 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all) {
-      if (new URL(c.url).origin === location.origin) { await c.focus(); return c.navigate(url).catch(() => self.clients.openWindow(url)); }
+      if (new URL(c.url).origin !== location.origin) continue;
+      // an open app shows the page itself (navigate() is not reliable in every browser)
+      await c.focus().catch(() => {});
+      c.postMessage({ type: 'open', url });
+      return;
     }
     return self.clients.openWindow(url);
   })());

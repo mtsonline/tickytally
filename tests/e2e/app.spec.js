@@ -83,6 +83,12 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(bar).toContainText(/wurde auf Version \d+ aktualisiert/);
   await bar.getByRole('button', { name: 'OK' }).click();
   await expect(bar).toBeHidden();
+  // a tapped notification while the app is open shows its page; foreign addresses are ignored
+  const sendOpen = (url) => page.evaluate((u) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open', url: u } })), url);
+  await sendOpen('https://evil.example.com/#/help');
+  await expect(page.getByRole('heading', { level: 1, name: 'Über Tickytally' })).toBeVisible();
+  await sendOpen(new URL('/#/help', page.url()).href);
+  await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
 });
 
 test('passkey: add, log out, log in with it', async ({ page }) => {
