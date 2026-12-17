@@ -159,7 +159,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, challenge string, r *h
 		if _, err := tx.Exec(ctx, `UPDATE passkeys SET credential=$2, last_used=now() WHERE id=$1`, cred.ID, data); err != nil {
 			return err
 		}
-		session, err = s.newSession(ctx, tx, found.id)
+		session, err = s.newSession(ctx, tx, found.id, true)
 		return err
 	})
 	if err != nil && !errors.As(err, new(*apperr.Error)) {

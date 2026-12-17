@@ -72,6 +72,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
 	h("POST /api/v1/auth/link/consume", s.limitedTokens(s.consumeLink))
+	h("POST /api/v1/auth/logout-all", s.user(s.logoutAll))
+	h("GET /api/v1/session-days", s.user(s.getSessionDays))
+	h("PUT /api/v1/session-days", s.user(s.saveSessionDays))
 	h("POST /api/v1/auth/logout", s.logout)
 	h("POST /api/v1/auth/passkey/begin", s.limitedTokens(s.passkeyLoginBegin))
 	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
@@ -418,6 +421,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	if p == nil {
 		return writeJSON(w, 200, map[string]any{"user": nil})
 	}
+	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" && r.Header.Get("Authorization") == "" {
+		s.setSession(w, r, c.Value) // keeps long sessions alive in the browser
+	}
 	return writeJSON(w, 200, map[string]any{"user": p, "perms": p.Perms(), "admin": p.Admin()})
 }
 
@@ -465,11 +471,50 @@ func (s *Server) requestLink(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) setSession(w http.ResponseWriter, token string) {
+// maxCookieAge is the longest cookie life browsers accept (400 days); for
+// longer sessions the cookie is renewed when the app loads (GET /me).
+const maxCookieAge = 400 * 24 * time.Hour
+
+func (s *Server) setSession(w http.ResponseWriter, r *http.Request, token string) {
+	exp, err := s.Auth.SessionExpiry(r.Context(), token)
+	if err != nil {
+		return
+	}
+	age := min(time.Until(exp), maxCookieAge)
+	if age <= 0 {
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: s.Auth.BaseURL.Scheme == "https", MaxAge: int(auth.SessionTTL.Seconds()),
+		Secure: s.Auth.BaseURL.Scheme == "https", MaxAge: int(age.Seconds()),
 	})
+}
+
+func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Auth.LogoutAll(r.Context(), p); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) getSessionDays(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.Auth.GetSessionDays(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, d)
+}
+
+func (s *Server) saveSessionDays(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in auth.SessionDays
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Auth.SaveSessionDays(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) consumeLink(w http.ResponseWriter, r *http.Request) error {
@@ -481,7 +526,7 @@ func (s *Server) consumeLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	s.setSession(w, token)
+	s.setSession(w, r, token)
 	return writeJSON(w, 200, map[string]string{"next": next})
 }
 
@@ -506,7 +551,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	s.setSession(w, token)
+	s.setSession(w, r, token)
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

@@ -26,7 +26,6 @@ import (
 )
 
 const (
-	SessionTTL   = 30 * 24 * time.Hour
 	LinkTTL      = 15 * time.Minute
 	linksPerHour = 5
 )
@@ -225,16 +224,89 @@ func (s *Service) ConsumeLink(ctx context.Context, token string) (session string
 				}
 			}
 		}
-		session, e = s.newSession(ctx, tx, uid)
+		session, e = s.newSession(ctx, tx, uid, false)
 		return e
 	})
 	return session, next, err
 }
 
-func (s *Service) newSession(ctx context.Context, q db.Querier, uid int64) (string, error) {
+// newSession starts a session. How long it lasts is set by admins, per way
+// of login (passkey or mail link); 0 days = until logout.
+func (s *Service) newSession(ctx context.Context, q db.Querier, uid int64, passkey bool) (string, error) {
+	col := "session_link_days"
+	if passkey {
+		col = "session_passkey_days"
+	}
+	var days int
+	if err := q.QueryRow(ctx, `SELECT `+col+` FROM retention`).Scan(&days); err != nil {
+		return "", err
+	}
+	exp := time.Now().Add(unlimitedSession)
+	if days > 0 {
+		exp = time.Now().Add(time.Duration(days) * 24 * time.Hour)
+	}
 	t, h := NewToken("")
-	_, err := q.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)`, h, uid, time.Now().Add(SessionTTL))
+	_, err := q.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)`, h, uid, exp)
 	return t, err
+}
+
+// unlimitedSession stands for "until logout".
+const unlimitedSession = 100 * 365 * 24 * time.Hour
+
+// SessionExpiry returns when a session ends.
+func (s *Service) SessionExpiry(ctx context.Context, token string) (time.Time, error) {
+	var t time.Time
+	err := s.Pool.QueryRow(ctx, `SELECT expires_at FROM sessions WHERE token_hash=$1`, Hash(token)).Scan(&t)
+	return t, err
+}
+
+// LogoutAll ends every session of the person (API keys stay).
+func (s *Service) LogoutAll(ctx context.Context, p *Principal) error {
+	if p == nil {
+		return apperr.Unauthorized("err.login_needed")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, p.UserID); err != nil {
+			return err
+		}
+		return audit.Log(ctx, tx, p.UserID, "user.logout_all", "user", p.UserID, nil, nil)
+	})
+}
+
+// SessionDays are the session lengths in days (0 = until logout).
+type SessionDays struct {
+	Passkey int `json:"passkey_days"`
+	Link    int `json:"link_days"`
+}
+
+// GetSessionDays returns the session lengths (admin).
+func (s *Service) GetSessionDays(ctx context.Context, p *Principal) (SessionDays, error) {
+	var d SessionDays
+	if err := needAdmin(p); err != nil {
+		return d, err
+	}
+	err := s.Pool.QueryRow(ctx, `SELECT session_passkey_days, session_link_days FROM retention`).Scan(&d.Passkey, &d.Link)
+	return d, err
+}
+
+// SaveSessionDays changes the session lengths for new logins (admin).
+func (s *Service) SaveSessionDays(ctx context.Context, p *Principal, d SessionDays) error {
+	if err := needAdmin(p); err != nil {
+		return err
+	}
+	if d.Passkey < 0 || d.Passkey > 3650 || d.Link < 0 || d.Link > 3650 {
+		return apperr.BadRequest("err.session_days")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var before SessionDays
+		if err := tx.QueryRow(ctx, `SELECT session_passkey_days, session_link_days FROM retention FOR UPDATE`).Scan(&before.Passkey, &before.Link); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE retention SET session_passkey_days=$1, session_link_days=$2`, d.Passkey, d.Link); err != nil {
+			return err
+		}
+		return audit.Log(ctx, tx, p.UserID, "session_days.save", "retention", 0, before, d)
+	})
 }
 
 // Logout ends a session.

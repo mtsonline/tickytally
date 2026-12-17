@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=7';
-import { api, get, post, put, del, ApiError } from './api.js?v=7';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=7';
-import * as passkey from './passkey.js?v=7';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=9';
+import { api, get, post, put, del, ApiError } from './api.js?v=9';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=9';
+import * as passkey from './passkey.js?v=9';
 
-export const APP_VERSION = '7';
+export const APP_VERSION = '9';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1061,6 +1061,14 @@ async function editList(id, type) {
   };
   drawInvite();
 
+  // less important, optional settings: folded away so the form stays clear
+  const more = h('details', { class: 'more-settings' }, h('summary', {}, t('edit.more')),
+    settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
+    h('section', {}, h('h2', {}, t('edit.more_access')),
+      field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
+      field(t('edit.closed'), closed), inviteBox),
+    h('section', {}, h('h2', {}, t('edit.schedule')),
+      field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }), remFs));
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
@@ -1076,18 +1084,14 @@ async function editList(id, type) {
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
-    } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
+    } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
   isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
-  settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
-    groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
-    field(t('edit.closed'), closed), inviteBox),
-  h('section', {}, h('h2', {}, t('edit.schedule')),
-    field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
-    field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
+    groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') })),
+  more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
@@ -1246,14 +1250,20 @@ async function profile() {
         } }, t('account.delete_button')),
         h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
     } }, t('account.delete_button')));
-  page(t('profile.title'), form, pk, ak, mydata, delAcc);
+  const everywhere = h('section', { class: 'card' }, h('h2', {}, t('session.all_title')), h('p', {}, t('session.all_text')),
+    h('button', { class: 'btn', onclick: () => confirmDialog(t('session.all_title'), t('session.all_confirm'), t('session.all_button'), async () => {
+      await post('/auth/logout-all');
+      await refreshMe(); announce(t('logged_out'));
+      if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
+    }) }, t('session.all_button')));
+  page(t('profile.title'), form, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret, mails] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates')]);
+  const [users, groups, roles, trash, ret, mails, sess] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -1370,6 +1380,14 @@ async function adminView() {
   } }, h('p', { class: 'help' }, t('retention.help')),
     field(t('retention.trash'), rTrash, { required: true }), field(t('retention.audit'), rAudit, { required: true, help: t('retention.audit_help') }),
     field(t('retention.mail'), rMail, { required: true }), retErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const sPk = days(sess.passkey_days, 0), sLink = days(sess.link_days, 0);
+  const sessErr = errBox();
+  const sessForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await put('/session-days', { passkey_days: Number(sPk.value), link_days: Number(sLink.value) }); formError(sessErr, null); announce(t('saved')); } catch (e) { formError(sessErr, e); }
+  } }, h('p', { class: 'help' }, t('session.help')),
+    field(t('session.passkey'), sPk, { required: true }), field(t('session.link'), sLink, { required: true }),
+    sessErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
   const brand = state.site.brand || {};
   const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
@@ -1440,6 +1458,7 @@ async function adminView() {
     h('section', {}, h('h2', {}, t('brand.title')), brandForm, logoForm),
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
+    h('section', {}, h('h2', {}, t('session.title')), sessForm),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
 }
 

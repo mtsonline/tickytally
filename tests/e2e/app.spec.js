@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, mailLink, checkA11y, menu } from './helpers.js';
+import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -182,6 +182,7 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
   await col2.getByLabel('Art').selectOption('select');
   await col2.getByLabel('Auswahlmöglichkeiten').fill('Kuchen\nSalat\nGetränke');
   await col2.getByLabel('Pflichtfeld').check();
+  await moreSettings(page);
   await page.getByLabel('Höchstens Einträge pro Person').fill('2');
   await page.getByLabel('Plätze insgesamt (0 = unbegrenzt)').fill('3');
   await page.getByLabel('Alle mit dem Link').check();
@@ -241,6 +242,7 @@ test('guest signs up on a public list without account', async ({ page, browser }
 
   // invitation link: register through the link (also in the QR code)
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
   await page.getByRole('button', { name: 'Einladungslink einschalten' }).click();
   const invite = page.getByLabel('Einladungslink', { exact: true });
   await expect(invite).toBeFocused();
@@ -280,6 +282,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await page.getByLabel('Titel').fill('Probenplan');
   const d = new Date(Date.now() + 10 * 86400e3), p = (n) => String(n).padStart(2, '0');
   await page.getByLabel('Läuft ab am').fill(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T18:00`);
+  await moreSettings(page);
   const r1 = page.getByRole('group', { name: 'Erinnerung 1' });
   await r1.getByLabel('Wie lange vorher').fill('2');
   await r1.getByLabel('Einheit').selectOption({ label: 'Tage' });
@@ -293,6 +296,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
 
   // the editor shows the saved reminder again as 2 days
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
   await expect(r1.getByLabel('Wie lange vorher')).toHaveValue('2');
   await expect(r1.getByLabel('Einheit')).toHaveValue('1440');
   await page.getByRole('link', { name: 'Abbrechen' }).click();
@@ -362,6 +366,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await loginByMail(page, 'bea@example.com');
   await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Fahrgemeinschaft');
+  await moreSettings(page);
   await page.getByLabel('Höchstens Einträge pro Person').fill('5');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
@@ -437,6 +442,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await menu(page, 'Neue Checkliste');
   await page.getByLabel('Titel').fill('Aufbau');
   await expect(page.getByRole('heading', { level: 2, name: 'Spalten' })).toHaveCount(0);
+  await moreSettings(page);
   await page.getByLabel('Wie viele Personen müssen einen Punkt abhaken?').fill('2');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Aufbau' })).toBeVisible();
@@ -511,6 +517,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await menu(page, 'Listen');
   await menu(page, 'Neue Umfrage');
   await page.getByLabel('Titel').fill('Ausflugsziel');
+  await moreSettings(page);
   await page.getByLabel('Anonym (Namen sehen nur die Verwaltenden)').check();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Noch keine Antworten.')).toBeVisible();

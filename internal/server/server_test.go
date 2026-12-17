@@ -1735,3 +1735,34 @@ func TestPrivateGroups(t *testing.T) {
 	carl.login("carl@example.com")
 	carl.must("GET", "/lists/"+l.ID, nil, nil, 404)
 }
+
+func TestSessionDays(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	anna.must("GET", "/session-days", nil, nil, 403)
+	var d auth.SessionDays
+	a.must("GET", "/session-days", nil, &d, 200)
+	if d != (auth.SessionDays{Passkey: 0, Link: 7}) {
+		t.Fatalf("defaults: %+v", d)
+	}
+	a.must("PUT", "/session-days", map[string]int{"passkey_days": -1, "link_days": 7}, nil, 400)
+	a.must("PUT", "/session-days", map[string]int{"passkey_days": 0, "link_days": 0}, nil, 200)
+	bert := e.client()
+	bert.login("bert@example.com")
+	var exp time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT max(s.expires_at) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='bert@example.com'`).Scan(&exp); err != nil || time.Until(exp) < 50*365*24*time.Hour {
+		t.Fatalf("unlimited session: %v %v", exp, err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT max(s.expires_at) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='anna@example.com'`).Scan(&exp); err != nil || time.Until(exp) > 7*24*time.Hour+time.Minute {
+		t.Fatalf("7-day session: %v %v", exp, err)
+	}
+	// log out everywhere: all sessions of anna end, others stay
+	anna2 := e.client()
+	anna2.login("anna@example.com")
+	anna.must("POST", "/auth/logout-all", nil, nil, 200)
+	anna2.must("GET", "/me/passkeys", nil, nil, 401)
+	bert.must("GET", "/me/passkeys", nil, nil, 200)
+}

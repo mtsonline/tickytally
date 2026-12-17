@@ -48,6 +48,14 @@ export async function checkA11y(page, what) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
   const v = r.violations.map(x => `${x.id}: ${x.nodes.map(n => n.target.join(' ')).join(', ')}`);
   expect(v, `axe violations in ${what}`).toEqual([]);
+  // every visible checkbox or radio button stays on the same line as its text
+  const off = await page.evaluate(() => [...document.querySelectorAll('input[type=checkbox], input[type=radio]')].filter(i => i.offsetParent).flatMap(i => {
+    const l = i.labels?.[0];
+    if (!l || !l.offsetParent) return [];
+    const a = i.getBoundingClientRect(), b = l.getBoundingClientRect();
+    return b.top < a.bottom && b.bottom > a.top && b.left >= a.right - 1 ? [] : [l.textContent.trim().slice(0, 40)];
+  }));
+  expect(off, `checkbox text not beside its box in ${what}`).toEqual([]);
 }
 
 /** Opens the main menu and activates an entry (link or button). */
@@ -56,4 +64,10 @@ export async function menu(page, name, role = 'link') {
   const dlg = page.getByRole('dialog', { name: 'Tickytally' });
   await dlg.getByRole(role, { name }).click();
   await expect(dlg).toBeHidden();
+}
+
+/** Opens the folded "Weitere Einstellungen" of the list form (if not open yet). */
+export async function moreSettings(page) {
+  const d = page.locator('details.more-settings');
+  if (!(await d.evaluate(el => el.open))) await d.locator('summary').click();
 }

@@ -173,6 +173,63 @@
     }
    }
   },
+  "/auth/logout-all": {
+   "post": {
+    "operationId": "logoutAll",
+    "summary": "End all sessions of the caller on every device (API keys stay)",
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/session-days": {
+   "get": {
+    "operationId": "getSessionDays",
+    "summary": "How long logins last, per way of login (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionDays"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "saveSessionDays",
+    "summary": "Change how long new logins last (core.admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionDays"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/auth/logout": {
    "post": {
     "operationId": "logout",
@@ -4218,6 +4275,23 @@
      },
      "owner": {
       "type": "string"
+     }
+    }
+   },
+   "SessionDays": {
+    "type": "object",
+    "properties": {
+     "passkey_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3650,
+      "description": "0 = until logout"
+     },
+     "link_days": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3650,
+      "description": "0 = until logout"
      }
     }
    }
