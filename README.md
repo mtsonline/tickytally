@@ -78,6 +78,16 @@ wird beim ersten Start Administrator (nur solange es keinen gibt).
   weiterleiten lassen (Port im Skript wählbar, `TT_PORT`), mit den Headern `Host` und `X-Forwarded-For`.
   Passkeys brauchen HTTPS und einen Domainnamen.
 
+**Mailserver auf demselben Server** (z. B. Postfix): Im Container ist `localhost` der Container selbst.
+Das Skript fragt deshalb, ob der Mailserver hier läuft, und lässt dann seinen Namen (der zum Zertifikat
+passt, z. B. `mail.example.com`) im Container auf den Server zeigen (`TT_SMTP_ON_HOST`, Docker `host-gateway`).
+Der Mailserver muss dafür auch auf der Docker-Brücke lauschen (Postfix: `inet_interfaces = all`), und eine
+Firewall muss die Docker-Netze zulassen, z. B. `ufw allow from 172.16.0.0/12 to any port 587 proto tcp`.
+
+**Sicherheit der Container:** Die App läuft als unprivilegierter Benutzer `nonroot` (UID 65532) in einem
+Distroless-Image ohne Shell, mit schreibgeschütztem Dateisystem, ohne Linux-Capabilities und mit
+`no-new-privileges`.
+
 **Updates:** `git pull && docker compose up -d` (holt auch das neueste Image). Nach jedem grünen Stand auf
 `main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`; die Geräte laden die neue Oberfläche selbst.
 Migrationen laufen beim Start automatisch.
@@ -103,6 +113,7 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
 | `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
 | `TT_PORT` | nur in `.env` für Compose: Port auf 127.0.0.1, Standard `8087` |
+| `TT_SMTP_ON_HOST` | nur in `.env` für Compose: Name des Mailservers, der auf demselben Server läuft |
 
 ## Entwicklung und Tests
 
