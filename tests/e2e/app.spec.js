@@ -175,6 +175,28 @@ test('guest signs up on a public list without account', async ({ page, browser }
   await expect(guest.getByRole('cell', { name: 'Getränke' })).toBeVisible();
   await expect(guest.getByRole('link', { name: /Neue/ })).toHaveCount(0);
   await checkA11y(guest, 'list view (guest)');
+
+  // invitation link: register through the link (also in the QR code)
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await page.getByRole('button', { name: 'Einladungslink einschalten' }).click();
+  const invite = page.getByLabel('Einladungslink', { exact: true });
+  await expect(invite).toBeFocused();
+  await checkA11y(page, 'edit list with invitation link');
+  const inviteUrl = await invite.inputValue();
+  expect(inviteUrl).toMatch(/#\/join\/[\w-]+\/[\w-]{20,}$/);
+  const newcomer = await (await browser.newContext({ locale: 'de-AT' })).newPage();
+  await newcomer.goto(inviteUrl);
+  await expect(newcomer.getByRole('heading', { level: 1, name: 'Einladung: Sommerfest' })).toBeVisible();
+  await checkA11y(newcomer, 'invitation');
+  const t1 = Date.now();
+  await newcomer.getByLabel('E-Mail-Adresse').fill('neu@example.com');
+  await newcomer.getByRole('button', { name: 'Anmelde-Link senden' }).click();
+  const token2 = await loginLink('neu@example.com', t1);
+  await newcomer.goto('/#/login/' + token2);
+  await newcomer.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await expect(newcomer.getByRole('heading', { level: 1, name: 'Sommerfest' })).toBeVisible();
+  await newcomer.goto(inviteUrl.replace(/[\w-]+$/, 'falsch-falsch-falsch-falsch'));
+  await expect(newcomer.getByRole('alert')).toContainText('Einladungslink gilt nicht');
 });
 
 test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ page }) => {

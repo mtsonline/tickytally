@@ -131,7 +131,9 @@ func SafeNext(n string) string {
 // RequestLink sends a login link if the address may log in. The answer is
 // always the same, so nobody learns which addresses have an account.
 // guestOK: the request comes from a list that allows sign-up without account.
-func (s *Service) RequestLink(ctx context.Context, email, next, lang string, guestOK bool) error {
+// inviteList: the request comes through the invitation link of this list
+// (0: none); redeeming the link records the invitation.
+func (s *Service) RequestLink(ctx context.Context, email, next, lang string, guestOK bool, inviteList int64) error {
 	email, err := NormEmail(email)
 	if err != nil {
 		return err
@@ -159,8 +161,12 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 			return nil
 		}
 		token, hash := NewToken("")
-		if _, err := tx.Exec(ctx, `INSERT INTO login_links (token_hash, email, guest, next, expires_at) VALUES ($1,$2,$3,$4,$5)`,
-			hash, email, !exists && !s.Registration, next, time.Now().Add(LinkTTL)); err != nil {
+		var inv *int64
+		if inviteList > 0 {
+			inv = &inviteList
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO login_links (token_hash, email, guest, next, expires_at, invite_list) VALUES ($1,$2,$3,$4,$5,$6)`,
+			hash, email, !exists && !s.Registration, next, time.Now().Add(LinkTTL), inv); err != nil {
 			return err
 		}
 		link := s.BaseURL.String() + "/#/login/" + token
@@ -182,8 +188,9 @@ func (s *Service) ConsumeLink(ctx context.Context, token string) (session string
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		var email string
 		var guest bool
+		var inviteList *int64
 		e := tx.QueryRow(ctx, `UPDATE login_links SET used_at = now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()
-			RETURNING email, guest, next`, Hash(token)).Scan(&email, &guest, &next)
+			RETURNING email, guest, next, invite_list`, Hash(token)).Scan(&email, &guest, &next, &inviteList)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return apperr.BadRequest("err.link_invalid")
 		}
@@ -209,6 +216,18 @@ func (s *Service) ConsumeLink(ctx context.Context, token string) (session string
 			return e
 		case disabled != nil:
 			return apperr.Forbidden("err.disabled")
+		}
+		if inviteList != nil { // came through an invitation link that is still valid
+			tag, e := tx.Exec(ctx, `INSERT INTO list_invitees (list_id, user_id) SELECT id, $2 FROM lists
+				WHERE id=$1 AND invite_token IS NOT NULL AND deleted_at IS NULL ON CONFLICT DO NOTHING`, *inviteList, uid)
+			if e != nil {
+				return e
+			}
+			if tag.RowsAffected() > 0 {
+				if e = audit.Log(ctx, tx, uid, "list.join", "list", *inviteList, nil, nil); e != nil {
+					return e
+				}
+			}
 		}
 		session, e = s.newSession(ctx, tx, uid)
 		return e

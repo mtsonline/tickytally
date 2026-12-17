@@ -75,8 +75,11 @@ type List struct {
 	CanEnter   bool      `json:"can_enter"`
 	EntryCount int       `json:"entry_count"`
 	MyEntries  int       `json:"my_entries"`
+	Invite     string    `json:"invite,omitempty"` // token of the invitation link (managers only)
+	Invited    bool      `json:"invited"`          // the caller came through the invitation link
 	deleted    bool
 	acc        *access
+	inviteTok  string
 }
 
 // Input is what the creator sends to create or change a list.
@@ -279,13 +282,14 @@ const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,
 	l.visibility, l.allow_guests, l.entries_public, l.closed, l.created_at, l.updated_at, l.deleted_at IS NOT NULL,
 	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
 	l.publish_at, l.closes_at, l.reminders, l.removed_columns,
-	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL)`
+	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL),
+	coalesce(l.invite_token, '')`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
 		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
-		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Removed, &l.Review.Requested, &l.Review.Confirmed)
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Removed, &l.Review.Requested, &l.Review.Confirmed, &l.inviteTok)
 	now := time.Now()
 	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
 	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
@@ -368,7 +372,7 @@ func (l *List) canView(p *auth.Principal) bool {
 	if !l.Published {
 		return false
 	}
-	if l.Visibility == "public" {
+	if l.Visibility == "public" || l.Invited {
 		return true
 	}
 	if p == nil || p.Guest() {
@@ -388,7 +392,7 @@ func (l *List) canView(p *auth.Principal) bool {
 }
 
 func (l *List) canEnter(p *auth.Principal) bool {
-	return p != nil && !l.Closed && !l.Expired && l.canView(p) && (!p.Guest() || l.AllowGuests)
+	return p != nil && !l.Closed && !l.Expired && l.canView(p) && (!p.Guest() || l.AllowGuests || l.Invited)
 }
 
 func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid string, lock bool) (*List, error) {
@@ -401,6 +405,7 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 		var acc map[int64]*access
 		if acc, err = accessOf(ctx, q, p, l.ID); err == nil {
 			l.setAccess(p, acc[l.ID])
+			l.Invited, err = invited(ctx, q, p, l.ID)
 		}
 	}
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !l.canView(p)) {
@@ -439,7 +444,9 @@ func (l *List) setRights(p *auth.Principal) {
 	l.CanRoles = l.has("core.list.roles")
 	l.CanReview = l.has("core.review.send")
 	l.CanEnter = l.canEnter(p)
-	if !l.CanManage {
+	if l.CanManage {
+		l.Invite = l.inviteTok
+	} else {
 		l.redact()
 	}
 }
@@ -582,7 +589,8 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 		WHERE l.deleted_at IS NULL AND (l.owner_id=$1 OR $2 OR l.visibility IN ('public','authenticated')
 		  OR EXISTS (SELECT 1 FROM list_groups g WHERE g.list_id=l.id AND g.group_id = ANY($3))
 		  OR EXISTS (SELECT 1 FROM role_members m WHERE m.list_id=l.id AND (m.user_id=$1 OR m.group_id = ANY($3)))
-		  OR EXISTS (SELECT 1 FROM entries e WHERE e.list_id=l.id AND e.user_id=$1))
+		  OR EXISTS (SELECT 1 FROM entries e WHERE e.list_id=l.id AND e.user_id=$1)
+		  OR EXISTS (SELECT 1 FROM list_invitees i WHERE i.list_id=l.id AND i.user_id=$1))
 		ORDER BY l.updated_at DESC LIMIT 500`, p.UserID, p.Admin(), p.Groups)
 	if err != nil {
 		return nil, err
@@ -606,13 +614,26 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	if err != nil {
 		return nil, err
 	}
+	inv := map[int64]bool{}
+	irows, err := s.Pool.Query(ctx, `SELECT list_id FROM list_invitees WHERE user_id=$1`, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	invIDs, err := pgx.CollectRows(irows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range invIDs {
+		inv[id] = true
+	}
 	for _, l := range ls {
 		l.setAccess(p, acc[l.ID])
+		l.Invited = inv[l.ID]
 		if !l.canView(p) {
 			continue
 		}
-		// guests see only lists where they take part (public lists are found by link)
-		if p.Guest() && l.OwnerID != p.UserID {
+		// guests see only lists where they take part or were invited (public lists are found by link)
+		if p.Guest() && l.OwnerID != p.UserID && !l.Invited {
 			var n int
 			if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM entries WHERE list_id=$1 AND user_id=$2`, l.ID, p.UserID).Scan(&n); err != nil {
 				return nil, err

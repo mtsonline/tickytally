@@ -2205,6 +2205,171 @@
      }
     }
    }
+  },
+  "/lists/{id}/invite": {
+   "post": {
+    "operationId": "createInvite",
+    "summary": "Switch on or renew the invitation link (core.list.edit). A renewed link makes the old one invalid; people who joined keep their access.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "invite": {
+           "type": "string",
+           "description": "token of the invitation link (empty after DELETE)"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteInvite",
+    "summary": "Switch off the invitation link (core.list.edit)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "invite": {
+           "type": "string",
+           "description": "token of the invitation link (empty after DELETE)"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/join": {
+   "post": {
+    "operationId": "joinList",
+    "summary": "Join a list through its invitation link (logged in, also guests)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "token"
+        ],
+        "properties": {
+         "token": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/invite": {
+   "post": {
+    "operationId": "inviteInfo",
+    "summary": "Title and type of a list for a valid invitation link (no login needed); 404 if the link is not valid",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "list",
+         "token"
+        ],
+        "properties": {
+         "list": {
+          "type": "string"
+         },
+         "token": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "title": {
+           "type": "string"
+          },
+          "type": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2358,6 +2523,10 @@
      },
      "list": {
       "type": "string"
+     },
+     "invite": {
+      "type": "string",
+      "description": "token of the list's invitation link: allows registering for this list without open registration (the account is a guest that sees only lists it was invited to and public lists)"
      }
     }
    },
@@ -2664,6 +2833,14 @@
          "$ref": "#/components/schemas/Column"
         },
         "description": "removed columns whose values are kept; send one back in columns (same id) to restore it (managers only)"
+       },
+       "invite": {
+        "type": "string",
+        "description": "token of the invitation link (only for managers, empty when switched off)"
+       },
+       "invited": {
+        "type": "boolean",
+        "description": "the caller joined through the invitation link"
        }
       }
      }

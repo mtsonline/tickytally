@@ -1314,3 +1314,85 @@ func TestPoll(t *testing.T) {
 		t.Fatalf("after unvote: %+v", v)
 	}
 }
+
+func TestInvite(t *testing.T) {
+	e := newEnv(t, false) // registration closed
+	a := e.admin()
+	var inv, other struct{ ID string }
+	var g struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Chor"}, &g, 200)
+	a.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{g.ID}}), &inv, 201)
+	a.must("POST", "/lists", signupList(nil), &other, 201) // all logged-in (full) accounts
+	var l lists.List
+	a.must("GET", "/lists/"+inv.ID, nil, &l, 200)
+	if l.Invite != "" {
+		t.Fatal("invitation link without asking")
+	}
+	var res struct{ Invite string }
+	a.must("POST", "/lists/"+inv.ID+"/invite", nil, &res, 200)
+	if len(res.Invite) < 20 {
+		t.Fatalf("token: %q", res.Invite)
+	}
+	tok := res.Invite
+
+	// someone without account: info, then registration through the link
+	anon := e.client()
+	var info lists.InviteInfo
+	anon.must("POST", "/invite", map[string]string{"list": inv.ID, "token": tok}, &info, 200)
+	if info.Title != "Ausflug" {
+		t.Fatalf("info: %+v", info)
+	}
+	anon.must("POST", "/invite", map[string]string{"list": inv.ID, "token": tok + "x"}, nil, 404)
+	anon.must("POST", "/invite", map[string]string{"list": other.ID, "token": tok}, nil, 404)
+	anon.must("POST", "/auth/link", map[string]string{"email": "neu@example.com", "list": inv.ID, "invite": "falsch-falsch-falsch-falsch"}, nil, 404)
+	anon.must("POST", "/auth/link", map[string]string{"email": "neu@example.com"}, nil, 200)
+	if e.lastLink("neu@example.com") != "" {
+		t.Fatal("registration without invitation")
+	}
+	anon.must("POST", "/auth/link", map[string]string{"email": "neu@example.com", "list": inv.ID, "invite": tok}, nil, 200)
+	anon.must("POST", "/auth/link/consume", map[string]string{"token": e.lastLink("neu@example.com")}, nil, 200)
+	var me struct{ User struct{ Kind string } }
+	anon.must("GET", "/me", nil, &me, 200)
+	if me.User.Kind != "guest" {
+		t.Fatalf("kind %q", me.User.Kind)
+	}
+	anon.must("GET", "/lists/"+inv.ID, nil, &l, 200)
+	if !l.Invited || !l.CanEnter || l.Invite != "" {
+		t.Fatalf("invited list: %+v", l)
+	}
+	anon.must("POST", "/lists/"+inv.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Neu"}}, nil, 201)
+	// only the own lists, not the lists of all logged-in accounts
+	anon.must("GET", "/lists/"+other.ID, nil, nil, 404)
+	var ov []lists.Summary
+	anon.must("GET", "/lists", nil, &ov, 200)
+	if len(ov) != 1 || ov[0].ID != inv.ID {
+		t.Fatalf("overview: %+v", ov)
+	}
+
+	// a full account joins a group list through the link
+	a.must("POST", "/users", map[string]any{"email": "bert@example.com", "name": "Bert"}, nil, 200)
+	bert := e.client()
+	bert.login("bert@example.com")
+	bert.must("GET", "/lists/"+inv.ID, nil, nil, 404)
+	bert.must("POST", "/lists/"+inv.ID+"/join", map[string]string{"token": tok}, nil, 200)
+	bert.must("GET", "/lists/"+inv.ID, nil, &l, 200)
+	if !l.CanEnter {
+		t.Fatal("joined account may not enter")
+	}
+
+	// renewing makes the old link invalid; existing invitations stay
+	a.must("POST", "/lists/"+inv.ID+"/invite", nil, &res, 200)
+	if res.Invite == tok {
+		t.Fatal("token not renewed")
+	}
+	anon.must("POST", "/invite", map[string]string{"list": inv.ID, "token": tok}, nil, 404)
+	anon.must("GET", "/lists/"+inv.ID, nil, nil, 200)
+	bert.must("POST", "/lists/"+inv.ID+"/invite", nil, nil, 403)
+	a.must("DELETE", "/lists/"+inv.ID+"/invite", nil, nil, 200)
+	anon.must("POST", "/invite", map[string]string{"list": inv.ID, "token": res.Invite}, nil, 404)
+	var mine lists.MyData
+	anon.must("GET", "/me/export", nil, &mine, 200)
+	if len(mine.Invited) != 1 {
+		t.Fatalf("export: %+v", mine.Invited)
+	}
+}
