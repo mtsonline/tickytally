@@ -3,5 +3,6 @@ package all
 
 import (
 	_ "github.com/mtsonline/tickytally/internal/core"
+	_ "github.com/mtsonline/tickytally/plugins/checklist"
 	_ "github.com/mtsonline/tickytally/plugins/signup"
 )

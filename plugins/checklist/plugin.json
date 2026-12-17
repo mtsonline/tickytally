@@ -1,0 +1,23 @@
+{
+  "id": "checklist",
+  "name": { "de": "Checkliste", "en": "Checklist" },
+  "version": "0.1.0",
+  "kinds": ["list_type"],
+  "permissions": [
+    { "key": "checklist.create", "label": { "de": "Checklisten anlegen", "en": "Create checklists" }, "default": true }
+  ],
+  "list_types": [
+    {
+      "id": "checklist",
+      "label": { "de": "Checkliste", "en": "Checklist" },
+      "description": { "de": "Punkte, die abgehakt werden: einmal für alle, von mehreren Personen oder von jeder Person für sich.", "en": "Points to check off: once for everyone, by several people or by each person." },
+      "create_perm": "checklist.create",
+      "model": "items",
+      "settings": [
+        { "key": "checks_needed", "type": "integer", "min": 0, "max": 1000, "default": 1,
+          "label": { "de": "Wie viele Personen müssen einen Punkt abhaken?", "en": "How many people must check a point?" },
+          "help": { "de": "1 = einmal für alle, eine Zahl n = n verschiedene Personen, 0 = jede Person hakt für sich ab.", "en": "1 = once for everyone, a number n = n different people, 0 = each person checks for themselves." } }
+      ]
+    }
+  ]
+}

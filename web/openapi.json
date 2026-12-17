@@ -1707,6 +1707,350 @@
      }
     }
    }
+  },
+  "/lists/{id}/items": {
+   "get": {
+    "operationId": "items",
+    "summary": "Points of a checklist with the caller's state and the progress",
+    "security": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "list": {
+           "$ref": "#/components/schemas/List"
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Item"
+           }
+          },
+          "needed": {
+           "type": "integer",
+           "description": "Checks per point; 0 = each person for themselves"
+          },
+          "done": {
+           "type": "integer"
+          },
+          "total": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createItem",
+    "summary": "Add a point (core.list.edit)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ItemInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/items/{iid}": {
+   "put": {
+    "operationId": "updateItem",
+    "summary": "Change a point (core.list.edit); assignees are replaced",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ItemInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteItem",
+    "summary": "Delete a point with its checks and comments (core.list.edit)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/items/{iid}/move": {
+   "post": {
+    "operationId": "moveItem",
+    "summary": "Move a point up (-1) or down (+1)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "dir"
+        ],
+        "properties": {
+         "dir": {
+          "type": "integer",
+          "enum": [
+           -1,
+           1
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/items/{iid}/check": {
+   "put": {
+    "operationId": "checkItem",
+    "summary": "Set or remove the own check. A done point (enough checks) can only be unchecked by those who checked it.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "checked"
+        ],
+        "properties": {
+         "checked": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/items/{iid}/comments": {
+   "post": {
+    "operationId": "addComment",
+    "summary": "Comment on a point",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "body"
+        ],
+        "properties": {
+         "body": {
+          "type": "string",
+          "maxLength": 2000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/comments/{cid}": {
+   "delete": {
+    "operationId": "deleteComment",
+    "summary": "Delete a comment (author or core.list.edit)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "cid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2807,6 +3151,136 @@
       "type": "string",
       "format": "date-time",
       "description": "Final deletion"
+     }
+    }
+   },
+   "Person": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Empty for deleted accounts"
+     },
+     "email": {
+      "type": "string",
+      "description": "Only for those who may read all entries"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "deleted": {
+      "type": "boolean",
+      "description": "The account was deleted"
+     }
+    }
+   },
+   "Item": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "due_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "assignees": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Person"
+      }
+     },
+     "marks": {
+      "type": "integer"
+     },
+     "checkers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Person"
+      },
+      "description": "Who checked (names only for managers, readers or with public entries; always oneself)"
+     },
+     "mine": {
+      "type": "boolean"
+     },
+     "done": {
+      "type": "boolean"
+     },
+     "for_me": {
+      "type": "boolean",
+      "description": "Not assigned to others"
+     },
+     "may_check": {
+      "type": "boolean"
+     },
+     "comments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "integer"
+        },
+        "author": {
+         "$ref": "#/components/schemas/Person"
+        },
+        "body": {
+         "type": "string"
+        },
+        "created_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "mine": {
+         "type": "boolean"
+        },
+        "can_delete": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    }
+   },
+   "ItemInput": {
+    "type": "object",
+    "required": [
+     "title"
+    ],
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 2000
+     },
+     "due_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "assignees": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+       "type": "string",
+       "format": "email"
+      },
+      "description": "E-mail addresses of existing accounts (lookups are rate limited)"
      }
     }
    }

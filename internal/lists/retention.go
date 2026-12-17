@@ -123,7 +123,9 @@ func (s *Service) Purge(ctx context.Context) error {
 			DELETE FROM users u WHERE u.kind='deleted'
 				AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.user_id=u.id)
 				AND NOT EXISTS (SELECT 1 FROM lists l WHERE l.owner_id=u.id)
-				AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.requested_by=u.id)`)
+				AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.requested_by=u.id)
+				AND NOT EXISTS (SELECT 1 FROM item_marks m WHERE m.user_id=u.id)
+				AND NOT EXISTS (SELECT 1 FROM item_comments c WHERE c.user_id=u.id)`)
 		return err
 	})
 }

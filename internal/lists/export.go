@@ -10,6 +10,7 @@ import (
 
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
 // csvCell neutralises spreadsheet formulas (CSV injection, OWASP).
@@ -51,6 +52,9 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	}
 	if !l.CanRead {
 		return "", apperr.Forbidden("err.forbidden")
+	}
+	if def, _, ok := plugin.Type(l.Type); ok && def.Items() {
+		return l.Title, s.exportItems(ctx, p, l, sep, lang, w)
 	}
 	var use []Column
 	if len(cols) == 0 {
@@ -102,3 +106,53 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 
 // bom marks the file as UTF-8 for spreadsheet programs.
 const bom = "\xef\xbb\xbf"
+
+// exportItems writes the points of a checklist with their state.
+func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, sep rune, lang string, w io.Writer) error {
+	v, err := s.itemsView(ctx, s.Pool, p, l)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, bom); err != nil {
+		return err
+	}
+	cw := csv.NewWriter(w)
+	cw.Comma = sep
+	head := map[string][]string{
+		"de": {"Punkt", "Beschreibung", "Fällig", "Zugewiesen", "Erledigt", "Abgehakt von", "Kommentare"},
+		"en": {"Point", "Description", "Due", "Assigned", "Done", "Checked by", "Comments"},
+	}[lang]
+	if err := cw.Write(head); err != nil {
+		return err
+	}
+	who := func(ps []Person, at bool) string {
+		out := []string{}
+		for _, x := range ps {
+			n := x.Name
+			if n == "" {
+				n = x.Email
+			}
+			if x.Deleted {
+				n = map[string]string{"de": "Gelöschtes Konto", "en": "Deleted account"}[lang]
+			}
+			if at && x.At != nil {
+				n += " (" + x.At.UTC().Format("2006-01-02 15:04 UTC") + ")"
+			}
+			out = append(out, n)
+		}
+		return strings.Join(out, ", ")
+	}
+	for _, it := range v.Items {
+		due := ""
+		if it.DueAt != nil {
+			due = it.DueAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		row := []string{csvCell(it.Title), csvCell(it.Description), due, csvCell(who(it.Assignees, false)),
+			cellText(it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
+		if err := cw.Write(row); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}

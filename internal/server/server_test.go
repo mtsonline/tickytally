@@ -1065,3 +1065,131 @@ func TestBootstrapFirst(t *testing.T) {
 		t.Fatalf("invalid address must not matter once an admin exists: %v", err)
 	}
 }
+
+func TestChecklist(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	people := map[string]*client{}
+	for _, n := range []string{"anna", "bea", "bert", "carla"} {
+		c := e.client()
+		c.login(n + "@example.com")
+		people[n] = c
+	}
+	anna, bea, bert, carla := people["anna"], people["bea"], people["bert"], people["carla"]
+	newList := func(needed int) string {
+		var created struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Sommerfest", "visibility": "authenticated",
+			"columns": []any{}, "settings": map[string]any{"checks_needed": needed}}, &created, 201)
+		return created.ID
+	}
+	id := newList(2)
+	var it1, it2 struct{ ID int64 }
+	anna.must("POST", "/lists/"+id+"/items", map[string]any{"title": "Saal"}, nil, 403)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "Saal buchen", "assignees": []string{"bea@example.com"}}, &it1, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "  "}, nil, 400)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "x", "assignees": []string{"nobody@example.com"}}, nil, 400)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "Getränke", "description": "=1+1"}, &it2, 201)
+	view := func(c *client, lid string) lists.ItemsView {
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+lid+"/items", nil, &v, 200)
+		return v
+	}
+	item := func(c *client, n int64) lists.Item {
+		for _, x := range view(c, id).Items {
+			if x.ID == n {
+				return x
+			}
+		}
+		t.Fatalf("item %d missing", n)
+		return lists.Item{}
+	}
+	check := func(c *client, lid string, n int64, on bool, want int) {
+		c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", lid, n), map[string]bool{"checked": on}, nil, want)
+	}
+	// assigned point: only the assignee; one assignee is enough although 2 are needed
+	check(anna, id, it1.ID, true, 403)
+	check(bea, id, it1.ID, true, 200)
+	if x := item(anna, it1.ID); !x.Done || x.Marks != 1 || x.MayCheck || x.ForMe || len(x.Checkers) != 0 || len(x.Assignees) != 1 || x.Assignees[0].Email != "" {
+		t.Fatalf("assigned item for anna: %+v", x)
+	}
+	// two people needed; a third one cannot check a done point, the first may take it back
+	check(anna, id, it2.ID, true, 200)
+	if x := item(anna, it2.ID); x.Done || !x.Mine || !x.MayCheck {
+		t.Fatalf("one of two: %+v", x)
+	}
+	check(bert, id, it2.ID, true, 200)
+	check(carla, id, it2.ID, true, 409)
+	if x := item(a, it2.ID); !x.Done || x.Marks != 2 || len(x.Checkers) != 2 || x.Checkers[0].Email != "anna@example.com" {
+		t.Fatalf("manager view: %+v", x)
+	}
+	check(anna, id, it2.ID, false, 200)
+	if v := view(carla, id); v.Done != 1 || v.Total != 2 || v.Needed != 2 {
+		t.Fatalf("progress: %d/%d", v.Done, v.Total)
+	}
+	// entries are refused, comments, order
+	anna.must("POST", "/lists/"+id+"/entries", map[string]any{"values": map[string]any{}}, nil, 409)
+	var cm struct{ ID int64 }
+	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/comments", id, it2.ID), map[string]string{"body": "Ich bringe Saft."}, &cm, 201)
+	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/comments", id, it2.ID), map[string]string{"body": " "}, nil, 400)
+	bert.must("DELETE", fmt.Sprintf("/lists/%s/comments/%d", id, cm.ID), nil, nil, 403)
+	if x := item(bert, it2.ID); len(x.Comments) != 1 || x.Comments[0].CanDelete || x.Comments[0].Author.Name != "" && x.Comments[0].Author.Email != "" {
+		t.Fatalf("comment for bert: %+v", x.Comments)
+	}
+	a.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, it2.ID), map[string]int{"dir": -1}, nil, 200)
+	if v := view(a, id); v.Items[0].ID != it2.ID {
+		t.Fatalf("order: %+v", v.Items)
+	}
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, it1.ID), map[string]any{"title": "Saal buchen", "assignees": []string{}}, nil, 200)
+	if x := item(anna, it1.ID); !x.ForMe || len(x.Assignees) != 0 {
+		t.Fatalf("unassigned: %+v", x)
+	}
+	// overview and export
+	var ov []lists.Summary
+	carla.must("GET", "/lists", nil, &ov, 200)
+	if len(ov) != 1 || ov[0].Progress == nil || ov[0].Progress.Total != 2 {
+		t.Fatalf("overview: %+v", ov)
+	}
+	res, err := a.hc.Get(e.srv.URL + "/api/v1/lists/" + id + "/export.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(raw), "Getränke") || !strings.Contains(string(raw), "'=1+1") || !strings.Contains(string(raw), "bea@example.com") {
+		t.Fatalf("csv: %s", raw)
+	}
+
+	// each person for themselves: assigned points count only for the assignees
+	own := newList(0)
+	var p1, p2 struct{ ID int64 }
+	a.must("POST", "/lists/"+own+"/items", map[string]any{"title": "Unterlagen abgeben"}, &p1, 201)
+	a.must("POST", "/lists/"+own+"/items", map[string]any{"title": "Schlüssel", "assignees": []string{"bea@example.com"}}, &p2, 201)
+	check(anna, own, p1.ID, true, 200)
+	check(bert, own, p1.ID, true, 200)
+	if v := view(anna, own); v.Done != 1 || v.Total != 1 {
+		t.Fatalf("anna personal: %+v", v)
+	}
+	if v := view(bea, own); v.Done != 0 || v.Total != 2 {
+		t.Fatalf("bea personal: %+v", v)
+	}
+
+	// data export and account deletion: comments go, checks stay anonymous
+	var d lists.MyData
+	anna.must("GET", "/me/export", nil, &d, 200)
+	if len(d.Checks) != 1 || len(d.Comments) != 1 {
+		t.Fatalf("export: %+v %+v", d.Checks, d.Comments)
+	}
+	anna.must("DELETE", "/me", map[string]string{"confirm": "anna@example.com"}, nil, 200)
+	if x := item(a, it2.ID); len(x.Comments) != 0 {
+		t.Fatalf("comment of deleted account: %+v", x.Comments)
+	}
+	var marks []lists.Item
+	for _, x := range view(a, own).Items {
+		marks = append(marks, x)
+	}
+	if marks[0].Marks != 2 || !marks[0].Checkers[0].Deleted || marks[0].Checkers[0].Name != "" || marks[0].Checkers[0].Email != "" {
+		t.Fatalf("anonymous check: %+v", marks[0].Checkers)
+	}
+	a.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", own, p1.ID), nil, nil, 200)
+	a.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", own, p1.ID), nil, nil, 404)
+}

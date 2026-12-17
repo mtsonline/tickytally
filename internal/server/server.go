@@ -81,6 +81,14 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists", s.user(s.createList))
 	h("GET /api/v1/lists/{id}", s.getList)
 	h("GET /api/v1/lists/{id}/qr.svg", s.listQR)
+	h("GET /api/v1/lists/{id}/items", s.items)
+	h("POST /api/v1/lists/{id}/items", s.user(s.saveItem))
+	h("PUT /api/v1/lists/{id}/items/{iid}", s.user(s.saveItem))
+	h("DELETE /api/v1/lists/{id}/items/{iid}", s.user(s.deleteItem))
+	h("POST /api/v1/lists/{id}/items/{iid}/move", s.user(s.moveItem))
+	h("PUT /api/v1/lists/{id}/items/{iid}/check", s.user(s.checkItem))
+	h("POST /api/v1/lists/{id}/items/{iid}/comments", s.user(s.addComment))
+	h("DELETE /api/v1/lists/{id}/comments/{cid}", s.user(s.deleteComment))
 	h("GET /api/v1/retention", s.user(s.getRetention))
 	h("PUT /api/v1/retention", s.user(s.saveRetention))
 	h("GET /api/v1/trash", s.user(s.trash))
@@ -858,6 +866,114 @@ func (s *Server) trash(w http.ResponseWriter, r *http.Request, p *auth.Principal
 
 func (s *Server) restoreList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	if err := s.Lists.Restore(r.Context(), p, r.PathValue("id")); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) items(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.Lists.Items(r.Context(), principal(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, v)
+}
+
+func (s *Server) saveItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := optID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in lists.ItemInput
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	// e-mail lookups are limited per account, so nobody can probe addresses
+	for range in.Assignees {
+		if !s.lookups.allow(strconv.FormatInt(p.UserID, 10)) {
+			w.Header().Set("Retry-After", "60")
+			return apperr.RateLimited("err.rate_limited")
+		}
+	}
+	created := id == 0
+	if id, err = s.Lists.SaveItem(r.Context(), p, r.PathValue("id"), id, in); err != nil {
+		return err
+	}
+	if created {
+		return writeJSON(w, 201, map[string]int64{"id": id})
+	}
+	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteItem(r.Context(), p, r.PathValue("id"), id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) moveItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Dir int `json:"dir"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.MoveItem(r.Context(), p, r.PathValue("id"), id, in.Dir); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) checkItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Checked bool `json:"checked"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Check(r.Context(), p, r.PathValue("id"), id, in.Checked); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) addComment(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Body string `json:"body"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	cid, err := s.Lists.AddComment(r.Context(), p, r.PathValue("id"), id, in.Body)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]int64{"id": cid})
+}
+
+func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "cid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteComment(r.Context(), p, r.PathValue("id"), id); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

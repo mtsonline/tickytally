@@ -47,3 +47,7 @@ Branch `v1-aufbewahrung`: Aufbewahrungsfristen (empfohlene Variante, Karte an Ma
 - main enthält PR #1 bis #11. PR #12 (Aufbewahrung, Papierkorb) ist grün und wartet nur auf Martins Antwort zu den Fristen (Karte, empfohlen: im Admin einstellbar). Danach mergen.
 - Vorschlag Checklisten an Martin gestellt (Punkte mit Fälligkeit, Abhaken mit Wer/Wann, pro Liste gemeinsam oder pro Person, Fortschritt, Export/Druck/QR); Antwort offen, erst danach bauen.
 - Hinweis Git: `git fetch origin +main:refs/remotes/origin/main` (keine fetch-Refspec im Klon).
+
+## 17.12. Vormittag
+- Server-Betrieb (PR #13, gemergt): `scripts/setup-server.sh`, `.env` mit `TT_HOST`, `TT_ADMIN_EMAIL`, SMTP; Caddy für HTTPS (Profil `https`).
+- Branch `v1-checklisten`: Checklisten nach `claude/plan-checklisten.md`. Listentyp-Eigenschaft `model: items` im Manifest; Tabellen `list_items`, `item_assignees`, `item_marks`, `item_comments`; API unter `/lists/{id}/items`; Oberfläche `showChecklist`.

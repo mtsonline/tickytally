@@ -191,7 +191,7 @@ async function home() {
     const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase(), state: listState(l), confirmed: l.confirmed ? '1' : '' } },
       h('a', { href: `#/l/${l.id}` }, l.title),
       h('p', { class: 'muted' }, [
-        listStatus(l), ' · ', t('list.entries_n', { n: l.entry_count }),
+        listStatus(l), ' · ', l.progress ? t('items.progress', l.progress) : t('list.entries_n', { n: l.entry_count }),
         l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })],
         l.my_roles.length ? [' · ', t('role.yours', { roles: l.my_roles.map(roleName).join(', ') })] : '']),
       l.confirmed ? confirmedBadge() : null)));
@@ -276,25 +276,31 @@ function entryForm(list, entry, onDone) {
     entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
 }
 
+const isItems = (type) => state.site.list_types.find(x => x.id === type)?.model === 'items';
+
+// buttons above a list (both list models)
+function listActions(list) {
+  const id = list.id;
+  const printHelp = h('p', { class: 'help no-print', id: uid('help') }, t('print.help'));
+  return [h('p', { class: 'print-only' }, t('print.stand', { date: fmtDate(new Date().toISOString()) })), printHelp, h('div', { class: 'actions' },
+    list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
+    list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
+    list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
+    list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
+    h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
+    list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null)];
+}
+
 async function showList(id, editEntry) {
   const { list, entries, missing } = await get(`/lists/${id}/entries`);
+  if (isItems(list.type)) return showChecklist(id);
   const info = h('p', { class: 'muted' }, [
     listStatus(list), ' · ', t('list.by', { owner: list.owner }),
     ' · ', t('list.entries_n', { n: list.entry_count }),
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
   const parts = [info];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
-  const printHelp = h('p', { class: 'help no-print', id: uid('help') }, t('print.help'));
-  parts.push(h('p', { class: 'print-only' }, t('print.stand', { date: fmtDate(new Date().toISOString()) })));
-  {
-    parts.push(printHelp, h('div', { class: 'actions' },
-      list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
-      list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
-      list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
-      list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
-      h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
-      list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null));
-  }
+  parts.push(...listActions(list));
   const reload = () => showList(id);
   const max = list.settings.per_user_max || 0;
   if (!state.me) {
@@ -552,6 +558,87 @@ async function listQR(id) {
       h('a', { class: 'btn', href: src + '?download=1', download: 'tickytally-qr.svg' }, t('qr.download'))));
 }
 
+// ------------------------------------------------------------ checklists
+
+const personName = (p) => p.deleted ? t('entries.deleted_person') : p.name || p.email || t('entries.no_name');
+
+function itemDialog(list, it, reload) {
+  const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
+  const desc = h('textarea', { maxlength: '2000', rows: '3' }, it?.description || '');
+  const due = h('input', { type: 'datetime-local', value: toLocalInput(it?.due_at) });
+  const who = h('textarea', { rows: '2', autocomplete: 'off', spellcheck: false }, (it?.assignees || []).map(a => a.email).filter(Boolean).join('\n'));
+  const err = errBox();
+  const dlg = dialog(it ? t('items.edit_title', { title: it.title }) : t('items.add'), [
+    field(t('items.title'), title, { required: true }), field(t('items.description'), desc),
+    field(t('items.due'), due), field(t('items.assignees'), who, { help: t('items.assignees_help') }), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      const body = { title: title.value, description: desc.value, due_at: fromLocalInput(due.value),
+        assignees: who.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) };
+      try {
+        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
+        dlg.close(); announce(t('saved')); reload();
+      } catch (e) { formError(err, e); }
+    } }, t('save')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  title.focus();
+}
+
+async function showChecklist(id, focusId) {
+  const v = await get(`/lists/${id}/items`);
+  const list = v.list;
+  const reload = (fid) => showChecklist(id, fid);
+  const progress = h('p', { class: 'progress' }, v.needed === 0 && state.me ? t('items.progress_mine', v) : t('items.progress', v));
+  const parts = [h('p', { class: 'muted' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }), ' · ',
+    v.needed === 0 ? t('items.mode_each') : v.needed === 1 ? t('items.mode_one') : t('items.mode_n', { n: v.needed })), progress];
+  if (list.description) parts.push(h('p', { class: 'description' }, list.description));
+  parts.push(...listActions(list));
+  if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
+  if (list.can_manage) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => itemDialog(list, null, reload) }, t('items.add'))));
+  const now = Date.now();
+  const items = v.items.filter(it => it.for_me || list.can_manage || v.needed > 0);
+  const li = items.map((it, i) => {
+    const box = h('input', { type: 'checkbox', id: `item-${it.id}`, checked: v.needed === 0 ? it.mine : it.mine || it.done, disabled: !it.may_check });
+    const stateId = `item-${it.id}-state`;
+    const overdue = it.due_at && !it.done && new Date(it.due_at).getTime() < now;
+    const facts = [];
+    if (v.needed > 1) facts.push(t('items.marks', { n: it.marks, need: v.needed }));
+    facts.push(it.done ? t('items.done') : t('items.open'));
+    if (it.due_at) facts.push(overdue ? t('items.overdue', { date: fmtDate(it.due_at) }) : t('items.due_on', { date: fmtDate(it.due_at) }));
+    if (it.assignees.length) facts.push(t('items.assigned_to', { names: it.assignees.map(personName).join(', ') }));
+    if (!it.may_check && state.me && !it.done) facts.push(t('items.not_yours'));
+    box.setAttribute('aria-describedby', stateId);
+    box.addEventListener('change', async () => {
+      try { await put(`/lists/${id}/items/${it.id}/check`, { checked: box.checked }); announce(box.checked ? t('items.checked', { title: it.title }) : t('items.unchecked', { title: it.title })); reload(box.id); }
+      catch (e) { box.checked = !box.checked; announce(errText(e)); }
+    });
+    const body = h('textarea', { rows: '2', maxlength: '2000' });
+    const cErr = errBox();
+    const comments = h('details', { class: 'comments no-print' }, h('summary', {}, t('items.comments', { n: it.comments.length })),
+      it.comments.length ? h('ul', {}, it.comments.map(c => h('li', {}, h('p', {}, h('strong', {}, personName(c.author)), ' · ', h('span', { class: 'muted' }, fmtDate(c.created_at))), h('p', { class: 'comment-body' }, c.body),
+        c.can_delete ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.comment_delete_title'), t('items.comment_delete_text'), t('delete'), async () => { await del(`/lists/${id}/comments/${c.id}`); announce(t('items.comment_deleted')); reload(); }) },
+          t('delete'), h('span', { class: 'sr-only' }, ` ${t('items.comment_of', { name: personName(c.author) })}`)) : null))) : null,
+      state.me && (list.can_enter || list.can_manage) ? [field(t('items.comment_new', { title: it.title }), body), cErr,
+        h('button', { class: 'btn small', onclick: async () => {
+          try { await post(`/lists/${id}/items/${it.id}/comments`, { body: body.value }); announce(t('items.comment_added')); reload(); } catch (e) { formError(cErr, e); }
+        } }, t('items.comment_send'))] : null);
+    return h('li', { class: 'item card' + (it.done ? ' done' : '') },
+      h('div', { class: 'field check' }, box, h('label', { for: box.id }, it.title)),
+      h('p', { id: stateId, class: 'muted' }, facts.join(' · ')),
+      it.description ? h('p', { class: 'description' }, it.description) : null,
+      it.checkers.length ? h('p', { class: 'muted' }, t('items.checked_by', { names: it.checkers.map(c => `${personName(c)} (${fmtDate(c.at)})`).join(', ') })) : null,
+      list.can_manage ? h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', onclick: () => itemDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${it.title}`)),
+        i > 0 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: -1 }); announce(t('items.moved')); reload(`item-${it.id}`); } }, t('items.up'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
+        i < items.length - 1 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: 1 }); announce(t('items.moved')); reload(`item-${it.id}`); } }, t('items.down'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
+        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.delete_title'), t('items.delete_text', { title: it.title }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+          t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`))) : null,
+      comments);
+  });
+  parts.push(items.length ? h('ul', { class: 'items', 'aria-label': t('items.list') }, li) : h('p', { class: 'notice' }, t('items.empty')));
+  page(list.title, ...parts);
+  if (focusId) document.getElementById(focusId)?.focus();
+}
+
 async function listRoles(id) {
   if (!state.me) return loginView();
   const [list, v, groups] = await Promise.all([get(`/lists/${id}`), get(`/lists/${id}/roles`), get('/groups')]);
@@ -731,7 +818,7 @@ async function editList(id, type) {
     } catch (e) { formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
-  h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
+  lt.model === 'items' ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
   settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),

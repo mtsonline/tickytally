@@ -334,5 +334,45 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Probenplan' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Fahrgemeinschaft' })).toBeHidden();
   await checkA11y(page, 'home with status filter');
+
+  // checklist: two people per point, assignment, comment
+  await page.getByRole('link', { name: 'Neue Checkliste' }).click();
+  await page.getByLabel('Titel').fill('Aufbau');
+  await expect(page.getByRole('heading', { level: 2, name: 'Spalten' })).toHaveCount(0);
+  await page.getByLabel('Wie viele Personen müssen einen Punkt abhaken?').fill('2');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Aufbau' })).toBeVisible();
+  await expect(page.getByText('Diese Checkliste hat noch keine Punkte.')).toBeVisible();
+  for (const title of ['Tische', 'Beamer']) {
+    await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
+    await d.getByLabel('Punkt').fill(title);
+    if (title === 'Beamer') {
+      await d.getByLabel('Fällig am').fill('2030-05-01T10:00');
+      await d.getByLabel('Zugewiesen an (Mail-Adressen)').fill('bea@example.com');
+      await checkA11y(page, 'item dialog');
+    }
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  const tische = page.getByRole('checkbox', { name: 'Tische' });
+  await tische.check();
+  await expect(page.getByRole('checkbox', { name: 'Tische' })).toBeFocused();
+  await expect(page.getByText('1 von 2 Häkchen · offen')).toBeVisible();
+  await expect(page.getByText('0 von 2 erledigt')).toBeVisible();
+  await page.getByRole('button', { name: 'Nach oben Beamer' }).click();
+  await expect(page.getByRole('listitem').filter({ has: page.getByRole('checkbox') }).first()).toContainText('Beamer');
+  await page.getByText('Kommentare (0)').first().click();
+  await page.getByLabel('Neuer Kommentar zu „Beamer“').fill('Kabel nicht vergessen.');
+  await page.getByRole('button', { name: 'Kommentar senden' }).first().click();
+  await expect(page.getByText('Kabel nicht vergessen.')).toBeHidden(); // details closed after reload
+  await page.getByText('Kommentare (1)').click();
+  await expect(page.getByText('Kabel nicht vergessen.')).toBeVisible();
+  await checkA11y(page, 'checklist');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkA11y(page, 'checklist dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByRole('link', { name: 'Listen' }).click();
+  await expect(page.getByText(/0 von 2 erledigt/)).toBeVisible();
 });
 
