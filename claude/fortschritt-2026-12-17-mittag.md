@@ -30,4 +30,7 @@ Sicherheitsprüfung 2026-12-17 (fokussiert, ohne Befund mit Handlungsbedarf):
   Admin (Migration 0007: Passkey Standard 0 = bis Abmelden, Mail-Link 7 Tage), „Überall abmelden“ im Profil.
   Login-Seite bleibt unverändert (Martin).
 
+- PR 30: Anleitung im Menü (`#/help`, Texte in i18n `help.sNN.*`, Anzahl in `help.count`). Bei neuen Funktionen
+  die Anleitung ergänzen.
+
 Offen für später (Martin): Backup; Test mit NVDA und VoiceOver durch Martin.
