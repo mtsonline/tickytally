@@ -1,1 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2f2a8f"/><path d="M14 18h10M14 32h10M14 46h10" stroke="#e3e1f7" stroke-width="4" stroke-linecap="round"/><path d="M30 18l5 5 9-10M30 32l5 5 9-10M30 46l5 5 9-10" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+ <title>Tickytally</title>
+ <rect width="512" height="512" rx="112" fill="#2f2a8f"/>
+ <path d="M92 318 L170 400 L262 330" fill="none" stroke="#fff" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+ <g transform="translate(266 328) rotate(30) scale(1.08)" stroke="#2b2350" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M-46 -72 L46 -72 L0 0 Z" fill="#f6d9a8"/>
+  <path d="M-14 -24 L14 -24 L0 0 Z" fill="#2b2350" stroke-width="5"/>
+  <rect x="-46" y="-232" width="92" height="162" rx="6" fill="#ffc845"/>
+  <rect x="-49" y="-260" width="98" height="30" rx="6" fill="#c9c4dc"/>
+  <path d="M-44 -260 V-274 Q-44 -298 -20 -298 H20 Q44 -298 44 -274 V-260 Z" fill="#ff8fab"/>
+  <g transform="translate(0 -155)" stroke="none">
+   <ellipse cx="-20" cy="-14" rx="16" ry="21" fill="#2b2350"/>
+   <ellipse cx="20" cy="-14" rx="16" ry="21" fill="#2b2350"/>
+   <circle cx="-14" cy="-22" r="7" fill="#fff"/>
+   <circle cx="26" cy="-22" r="7" fill="#fff"/>
+   <ellipse cx="-33" cy="22" rx="9" ry="6" fill="#ff8fab"/>
+   <ellipse cx="33" cy="22" rx="9" ry="6" fill="#ff8fab"/>
+   <path d="M-16 14 Q0 34 16 14 Z" fill="#c2405e" stroke="#2b2350" stroke-width="5" stroke-linejoin="round"/>
+  </g>
+ </g>
+</svg>

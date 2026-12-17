@@ -6,6 +6,10 @@ test.describe.configure({ mode: 'serial' });
 test('login view is accessible, also in dark mode and English', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
+  const logo = page.locator('main img.login-logo');
+  await expect(logo).toHaveAttribute('alt', 'Tickytally');
+  await expect(logo).toHaveAttribute('src', /icons\/logo\.svg/);
+  expect(await logo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await checkA11y(page, 'login');
   await expect(page.locator('html')).not.toHaveClass(/fancy/); // the login page keeps its plain look
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -464,6 +468,7 @@ test('roles per list: give a template role and an own role', async ({ page }) =>
 });
 
 test('entries: search, sort and card view', async ({ page }) => {
+  test.setTimeout(150_000); // goes through all list types in one login (login links are limited per hour)
   await loginByMail(page, 'bea@example.com');
   await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Fahrgemeinschaft');

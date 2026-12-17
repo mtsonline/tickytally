@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=30';
-import { api, get, post, put, del, ApiError } from './api.js?v=30';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=30';
-import * as passkey from './passkey.js?v=30';
-import * as notify from './notify.js?v=30';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=31';
+import { api, get, post, put, del, ApiError } from './api.js?v=31';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=31';
+import * as passkey from './passkey.js?v=31';
+import * as notify from './notify.js?v=31';
 
-export const APP_VERSION = '30';
+export const APP_VERSION = '31';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -34,7 +34,7 @@ function applyBrand() {
   setTitle();
   const b = state.site.brand || {};
   for (const el of document.querySelectorAll('.brand-name')) el.textContent = state.site.brand_name;
-  for (const el of document.querySelectorAll('.brand-logo')) el.src = b.logo ? `logo.png?v=${b.logo}` : 'icons/icon.svg?v=3';
+  for (const el of document.querySelectorAll('.brand-logo')) el.src = b.logo ? `logo.png?v=${b.logo}` : `icons/icon.svg?v=${APP_VERSION}`;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', state.site.theme_color);
 }
 
@@ -224,6 +224,10 @@ function loginForm({ list, invite, next } = {}) {
 
 function loginView() {
   page(t('login.title'), h('p', {}, t('login.intro')), ...loginForm());
+  // the big logo above the heading (an uploaded logo of the site replaces it)
+  const b = state.site?.brand || {};
+  main().prepend(h('img', { class: 'login-logo', src: b.logo ? `logo.png?v=${b.logo}` : `icons/logo.svg?v=${APP_VERSION}`,
+    alt: state.site?.brand_name || 'Tickytally', width: '200', height: '200' }));
   document.documentElement.classList.remove('fancy');
 }
 
