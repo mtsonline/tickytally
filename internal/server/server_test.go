@@ -937,3 +937,31 @@ func TestDeleteSelf(t *testing.T) {
 		t.Fatalf("new account sees old entries: %+v", d.Entries)
 	}
 }
+
+func TestListQR(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(nil), &created, 201)
+	get := func(c *client) (int, string, string) {
+		res, err := c.hc.Get(e.srv.URL + "/api/v1/lists/" + created.ID + "/qr.svg?download=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, res.Header.Get("Content-Type"), string(b)
+	}
+	st, ct, body := get(a)
+	if st != 200 || ct != "image/svg+xml" || !strings.HasPrefix(body, "<svg ") || !strings.Contains(body, `<path fill="#000" d="M`) || strings.Contains(body, "<script") {
+		t.Fatalf("qr: %d %s %.200s", st, ct, body)
+	}
+	u := e.client()
+	u.login("anna@example.com")
+	if st, _, _ := get(u); st != 403 {
+		t.Fatalf("not a manager: %d", st)
+	}
+	if st, _, _ := get(e.client()); st == 200 {
+		t.Fatal("anonymous gets the QR code")
+	}
+}

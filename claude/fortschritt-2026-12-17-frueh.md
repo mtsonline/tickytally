@@ -32,6 +32,10 @@ Branch `v1-konto-loeschen`: Konto löschen (Martin 17.12.: Einträge anonymisier
 - Wer noch eigene Listen besitzt, muss sie vorher löschen. Der letzte Admin kann sich nicht löschen.
 - Die Mail-Adresse ist danach frei; ein neues Konto sieht die alten Einträge nicht.
 
+Ausprobieren auf dem eigenen Rechner (PR #10): `docker-compose.local.yml` (Image von ghcr.io, http://localhost:8080, Mails als .eml in `./mails`, Anmeldung offen) und README-Abschnitt. Lokal durchgespielt.
+
+Branch `v1-qr`: QR-Code pro Liste für Verwaltende (Wunsch Martin 17.12.). `GET /api/v1/lists/{id}/qr.svg` (`?download=1` als Datei), Bibliothek `github.com/boombuler/barcode` v1.2.0 (MIT, ohne Abhängigkeiten). Seite `#/l/<id>/qr`: QR-Bild mit Link als Alternativtext, Link kopieren, Teilen (Web Share, wo vorhanden), Per Mail senden (mailto), Drucken, Herunterladen (SVG).
+
 ## Offen / nächste Schritte (Version 1)
 - DSGVO: Aufbewahrungsfristen klären (Papierkorb, Protokoll mit Mail-Adressen, Metadaten gesendeter Mails).
 - Lizenz festlegen (Vorschlag Apache-2.0). CLAUDE.md für das Repo vorschlagen (braucht Martins Freigabe).

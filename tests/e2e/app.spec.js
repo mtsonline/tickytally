@@ -304,6 +304,21 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Sitze').first()).toBeVisible();
 
+  await page.getByRole('link', { name: 'QR-Code' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'QR-Code für „Fahrgemeinschaft“' })).toBeVisible();
+  const qr = page.getByRole('img', { name: /^QR-Code mit dem Link zur Liste: http:\/\/localhost:\d+\/#\/l\// });
+  await expect(qr).toBeVisible();
+  expect(await qr.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(page.getByLabel('Link zur Liste')).toHaveValue(/\/#\/l\/[\w-]+$/);
+  await expect(page.getByRole('link', { name: 'Per Mail senden' })).toHaveAttribute('href', /^mailto:\?subject=Fahrgemeinschaft&body=/);
+  await checkA11y(page, 'list QR code');
+  await page.emulateMedia({ media: 'print' });
+  await expect(qr).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Drucken' })).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('link', { name: 'Zurück zur Liste' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+
   await page.getByRole('link', { name: 'Listen' }).click();
   await page.getByLabel('Status').selectOption({ label: 'alles bestätigt' });
   await expect(page.getByRole('status').filter({ hasText: '1 Treffer' })).toBeVisible();

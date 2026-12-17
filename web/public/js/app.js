@@ -72,6 +72,7 @@ const routes = [
   [/^#\/l\/([\w-]+)$/, showList],
   [/^#\/l\/([\w-]+)\/edit$/, (id) => editList(id)],
   [/^#\/l\/([\w-]+)\/roles$/, listRoles],
+  [/^#\/l\/([\w-]+)\/qr$/, listQR],
   [/^#\/review\/([\w-]+)$/, reviewView],
   [/^#\/profile$/, profile],
   [/^#\/admin$/, adminView],
@@ -289,6 +290,7 @@ async function showList(id, editEntry) {
     parts.push(printHelp, h('div', { class: 'actions' },
       list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
       list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
+      list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
       list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
       h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
       list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null));
@@ -523,6 +525,32 @@ async function reviewView(token, editEntry) {
 }
 
 // ------------------------------------------------------------ roles of a list
+
+// QR code of a list with sharing, mail, print and download (for those who manage it)
+async function listQR(id) {
+  if (!state.me) return loginView();
+  const list = await get(`/lists/${id}`);
+  if (!list.can_manage) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
+  const url = `${location.origin}/#/l/${encodeURIComponent(id)}`;
+  const src = `/api/v1/lists/${encodeURIComponent(id)}/qr.svg`;
+  const link = h('input', { type: 'text', readonly: true, value: url });
+  const share = navigator.share ? h('button', { class: 'btn', onclick: async () => {
+    try { await navigator.share({ title: list.title, text: t('qr.share_text', { title: list.title }), url }); } catch (e) { if (e.name !== 'AbortError') announce(t('qr.share_failed')); }
+  } }, t('qr.share')) : null;
+  const mail = `mailto:?subject=${encodeURIComponent(list.title)}&body=${encodeURIComponent(t('qr.share_text', { title: list.title }) + '\n' + url)}`;
+  page(t('qr.title', { title: list.title }),
+    h('p', { class: 'no-print' }, h('a', { href: `#/l/${id}` }, t('roles.back'))),
+    h('p', { class: 'no-print' }, t('qr.text')),
+    h('figure', { class: 'qr' }, h('img', { src, alt: t('qr.alt', { url }), width: '320', height: '320' }), h('figcaption', {}, url)),
+    h('div', { class: 'no-print' }, field(t('qr.link'), link),
+      h('button', { class: 'btn', onclick: async () => {
+        try { await navigator.clipboard.writeText(url); announce(t('qr.copied')); } catch { link.select(); announce(t('qr.copy_failed')); }
+      } }, t('qr.copy'))),
+    h('div', { class: 'actions' }, share,
+      h('a', { class: 'btn', href: mail }, t('qr.mail')),
+      h('button', { class: 'btn', onclick: () => window.print() }, t('qr.print')),
+      h('a', { class: 'btn', href: src + '?download=1', download: 'tickytally-qr.svg' }, t('qr.download'))));
+}
 
 async function listRoles(id) {
   if (!state.me) return loginView();
