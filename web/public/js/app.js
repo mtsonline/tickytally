@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=26';
-import { api, get, post, put, del, ApiError } from './api.js?v=26';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=26';
-import * as passkey from './passkey.js?v=26';
-import * as notify from './notify.js?v=26';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=28';
+import { api, get, post, put, del, ApiError } from './api.js?v=28';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=28';
+import * as passkey from './passkey.js?v=28';
+import * as notify from './notify.js?v=28';
 
-export const APP_VERSION = '26';
+export const APP_VERSION = '28';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -161,13 +161,19 @@ async function route() {
 const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
 function page(title, ...content) {
+  const changed = state.title !== title;
   state.title = title;
   setTitle();
+  // the modern look (glass, gradient) for signed-in people; the login page stays as it is
+  document.documentElement.classList.toggle('fancy', !!state.me);
   const h1 = h('h1', { tabindex: '-1' }, title);
   update.dirty = false;
   main().replaceChildren(h1, ...content);
   h1.focus();
+  if (changed && state.me && !calm.matches && main().animate) main().animate([{ transform: 'translateY(8px)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' }); // no fading: text keeps its full contrast
 }
 
 function showError(e) {
@@ -218,6 +224,7 @@ function loginForm({ list, invite, next } = {}) {
 
 function loginView() {
   page(t('login.title'), h('p', {}, t('login.intro')), ...loginForm());
+  document.documentElement.classList.remove('fancy');
 }
 
 async function loginLink(token) {

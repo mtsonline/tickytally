@@ -7,6 +7,7 @@ test('login view is accessible, also in dark mode and English', async ({ page })
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await checkA11y(page, 'login');
+  await expect(page.locator('html')).not.toHaveClass(/fancy/); // the login page keeps its plain look
   await page.emulateMedia({ colorScheme: 'dark' });
   await checkA11y(page, 'login dark');
   await page.evaluate(() => localStorage.setItem('tt-lang', 'en'));
@@ -603,6 +604,11 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(todo.getByRole('link', { name: 'Aufbau' })).toBeVisible();
   await expect(todo.getByText('1 Punkt für dich offen')).toBeVisible();
   await checkA11y(page, 'home with open points');
+  // modern look (glass, gradient) once signed in, also accessible in dark mode
+  await expect(page.locator('html')).toHaveClass(/fancy/);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkA11y(page, 'home dark');
+  await page.emulateMedia({ colorScheme: 'light' });
   // new checklist with its first points; others may add points; sorting by name
   await menu(page, 'Neue Checkliste');
   await page.getByLabel('Titel').fill('Einkauf');
