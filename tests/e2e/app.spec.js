@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, mailLink, checkA11y } from './helpers.js';
+import { loginByMail, loginLink, mailLink, checkA11y, menu } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -25,7 +25,7 @@ test('a login link works once and only after the click on the page', async ({ pa
   await checkA11y(page, 'confirm login');
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
-  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await menu(page, 'Abmelden', 'button');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await page.goto('/#/login/' + token);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
@@ -37,7 +37,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
   await loginByMail(page, 'admin@example.com');
-  await page.getByRole('link', { name: 'Profil' }).click();
+  await menu(page, 'Profil');
   await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
   await checkA11y(page, 'profile');
   const dl = page.waitForEvent('download');
@@ -55,7 +55,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await page.getByLabel('Name für den Passkey').fill('Testgerät');
   await page.getByRole('button', { name: 'Passkey anlegen' }).click();
   await expect(page.getByText(/^Testgerät – angelegt am/)).toBeVisible();
-  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await menu(page, 'Abmelden', 'button');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
@@ -63,7 +63,19 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
 
 test('admin creates a group and a user', async ({ page }) => {
   await loginByMail(page, 'admin@example.com');
-  await page.getByRole('link', { name: 'Verwaltung' }).click();
+  // main menu: closed side drawer, keyboard operable
+  const menuBtn = page.getByRole('button', { name: 'Menü', exact: true });
+  await expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('link', { name: 'Verwaltung' })).toBeHidden();
+  await page.keyboard.press('Control+m');
+  await expect(page.getByRole('dialog', { name: 'Tickytally' })).toBeVisible();
+  await expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: 'Listen' })).toBeFocused();
+  await checkA11y(page, 'menu');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Tickytally' })).toBeHidden();
+  await expect(menuBtn).toBeFocused();
+  await menu(page, 'Verwaltung');
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   await checkA11y(page, 'admin');
   await page.getByRole('button', { name: 'Gruppe anlegen' }).click();
@@ -97,7 +109,7 @@ test('admin creates a group and a user', async ({ page }) => {
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {
   await loginByMail(page, 'admin@example.com');
   await checkA11y(page, 'home');
-  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await menu(page, 'Neue Anmeldeliste');
   await expect(page.getByRole('heading', { level: 1, name: 'Neue Anmeldeliste' })).toBeVisible();
   await page.getByLabel('Titel').fill('Sommerfest');
   await page.getByLabel('Beschreibung').fill('Wer bringt was mit?');
@@ -169,7 +181,8 @@ test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ pag
   await page.setViewportSize({ width: 320, height: 640 });
   await loginByMail(page, 'bea@example.com'); // per address only 5 links per hour (also in tests)
   for (const name of ['Sommerfest', 'Neue Anmeldeliste', 'Profil', 'Listen']) {
-    await page.getByRole('link', { name }).first().click();
+    if (name === 'Sommerfest') await page.getByRole('link', { name }).first().click();
+    else await menu(page, name);
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(overflow, `horizontal scrolling on ${name}`).toBe(false);
@@ -178,7 +191,7 @@ test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ pag
 
 test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await loginByMail(page, 'bea@example.com');
-  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Probenplan');
   const d = new Date(Date.now() + 10 * 86400e3), p = (n) => String(n).padStart(2, '0');
   await page.getByLabel('Läuft ab am').fill(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T18:00`);
@@ -223,7 +236,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await checkA11y(other, 'review page confirmed');
 
   // the manager sees the confirmation in the overview
-  await page.getByRole('link', { name: 'Listen' }).click();
+  await menu(page, 'Listen');
   await expect(page.getByRole('listitem').filter({ hasText: 'Probenplan' }).getByText('alles bestätigt')).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await checkA11y(page, 'home with confirmed badge, dark');
@@ -231,7 +244,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
 
 test('roles per list: give a template role and an own role', async ({ page }) => {
   await loginByMail(page, 'bea@example.com');
-  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Kassabuch');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Kassabuch' })).toBeVisible();
@@ -262,7 +275,7 @@ test('roles per list: give a template role and an own role', async ({ page }) =>
 
 test('entries: search, sort and card view', async ({ page }) => {
   await loginByMail(page, 'bea@example.com');
-  await page.getByRole('link', { name: 'Neue Anmeldeliste' }).click();
+  await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Fahrgemeinschaft');
   await page.getByLabel('Höchstens Einträge pro Person').fill('5');
   await page.getByRole('button', { name: 'Speichern' }).click();
@@ -328,7 +341,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('link', { name: 'Zurück zur Liste' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Listen' }).click();
+  await menu(page, 'Listen');
   await page.getByLabel('Status').selectOption({ label: 'alles bestätigt' });
   await expect(page.getByRole('status').filter({ hasText: '1 Treffer' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Probenplan' })).toBeVisible();
@@ -336,7 +349,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'home with status filter');
 
   // checklist: two people per point, assignment, comment
-  await page.getByRole('link', { name: 'Neue Checkliste' }).click();
+  await menu(page, 'Neue Checkliste');
   await page.getByLabel('Titel').fill('Aufbau');
   await expect(page.getByRole('heading', { level: 2, name: 'Spalten' })).toHaveCount(0);
   await page.getByLabel('Wie viele Personen müssen einen Punkt abhaken?').fill('2');
@@ -372,11 +385,11 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await checkA11y(page, 'checklist dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByRole('link', { name: 'Listen' }).click();
+  await menu(page, 'Listen');
   await expect(page.getByText(/0 von 2 erledigt/)).toBeVisible();
 
   // date finding: propose, answer, fix
-  await page.getByRole('link', { name: 'Neue Terminfindung' }).click();
+  await menu(page, 'Neue Terminfindung');
   await page.getByLabel('Titel').fill('Probe');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Noch keine Terminvorschläge.')).toBeVisible();
@@ -404,8 +417,8 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'date finding fixed');
 
   // poll: one answer, anonymous; the new vote replaces the old one
-  await page.getByRole('link', { name: 'Listen' }).click();
-  await page.getByRole('link', { name: 'Neue Umfrage' }).click();
+  await menu(page, 'Listen');
+  await menu(page, 'Neue Umfrage');
   await page.getByLabel('Titel').fill('Ausflugsziel');
   await page.getByLabel('Anonym (Namen sehen nur die Verwaltenden)').check();
   await page.getByRole('button', { name: 'Speichern' }).click();

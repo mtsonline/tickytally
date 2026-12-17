@@ -47,3 +47,11 @@ export async function checkA11y(page, what) {
   const v = r.violations.map(x => `${x.id}: ${x.nodes.map(n => n.target.join(' ')).join(', ')}`);
   expect(v, `axe violations in ${what}`).toEqual([]);
 }
+
+/** Opens the main menu and activates an entry (link or button). */
+export async function menu(page, name, role = 'link') {
+  await page.getByRole('button', { name: /^(Menü|Menu)$/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Tickytally' });
+  await dlg.getByRole(role, { name }).click();
+  await expect(dlg).toBeHidden();
+}
