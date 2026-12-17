@@ -12,6 +12,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
 const reviewTTL = 30 * 24 * time.Hour
@@ -29,8 +30,8 @@ func fmtTime(t time.Time, lang string) string {
 }
 
 // SendReminders sends the due reminders of all lists (called every minute).
-// Recipients: everyone with entries, and for group lists also the members
-// who still have fewer entries than the minimum. Each reminder goes out once:
+// Recipients: everyone with entries, for group lists also the members, and
+// those invited by link. Each reminder goes out once:
 // the mails and the mark are written in one transaction.
 func (s *Service) SendReminders(ctx context.Context) (int, error) {
 	sent := 0
@@ -72,7 +73,8 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 		rows, err := tx.Query(ctx, `WITH counts AS (SELECT user_id, count(*) n FROM entries WHERE list_id=$1 GROUP BY user_id),
 			people AS (
 			  SELECT user_id FROM counts
-			  UNION SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups')
+			  UNION SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
+			  UNION SELECT user_id FROM list_invitees WHERE list_id=$1)
 			SELECT u.email, u.lang, coalesce(c.n, 0) FROM people p JOIN users u ON u.id=p.user_id LEFT JOIN counts c ON c.user_id=p.user_id
 			WHERE u.disabled_at IS NULL ORDER BY u.id`, id, visibility)
 		if err != nil {
@@ -316,4 +318,101 @@ func (s *Service) ReviewConfirm(ctx context.Context, token string) error {
 		}
 		return audit.Log(ctx, tx, uid, "list.review_confirm", "list", l.ID, nil, nil)
 	})
+}
+
+// RemindNow mails everyone who belongs to the list but has not reacted yet
+// (managers, at most once per hour): members of the list's groups, people
+// with a list role who do not manage it, and those invited by link.
+// Not reacted: sign-up lists fewer entries than the minimum (at least one),
+// date finding no answer, polls no vote. Returns the number of mails.
+func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) (int, error) {
+	n := 0
+	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		l, err := s.load(ctx, tx, p, pid, true)
+		if err != nil {
+			return err
+		}
+		if !l.CanManage {
+			return apperr.Forbidden("err.forbidden")
+		}
+		def, _, _ := plugin.Type(l.Type)
+		model := def.Model
+		if model == "" {
+			model = "entries"
+		}
+		if model == "items" {
+			return apperr.BadRequest("err.remind_type")
+		}
+		if l.Closed || l.Expired || !l.Published {
+			return apperr.Conflict("err.closed")
+		}
+		var recent bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_log WHERE action='list.remind_now' AND entity='list' AND entity_id=$1
+			AND at > now() - interval '1 hour')`, l.ID).Scan(&recent); err != nil {
+			return err
+		}
+		if recent {
+			return apperr.Conflict("err.remind_wait")
+		}
+		need := 1
+		if v, _ := l.Settings["per_user_min"].(float64); int(v) > need && model == "entries" {
+			need = int(v)
+		}
+		reacted := `(SELECT count(*) FROM entries e WHERE e.list_id=$1 AND e.user_id=u.id) >= $3`
+		if model != "entries" {
+			reacted = `EXISTS (SELECT 1 FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1 AND m.user_id=u.id) AND $3 > 0`
+		}
+		rows, err := tx.Query(ctx, `WITH people AS (
+			  SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
+			  UNION SELECT user_id FROM list_invitees WHERE list_id=$1
+			  UNION SELECT m.user_id FROM role_members m JOIN roles r ON r.id=m.role_id
+			    WHERE m.list_id=$1 AND m.user_id IS NOT NULL AND NOT ('core.list.edit' = ANY(r.perms))
+			  UNION SELECT ug.user_id FROM role_members m JOIN roles r ON r.id=m.role_id JOIN user_groups ug ON ug.group_id=m.group_id
+			    WHERE m.list_id=$1 AND NOT ('core.list.edit' = ANY(r.perms)))
+			SELECT u.email, u.lang FROM people pp JOIN users u ON u.id=pp.user_id
+			WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id <> $4 AND NOT (`+reacted+`) ORDER BY u.id`,
+			l.ID, l.Visibility, need, l.OwnerID)
+		if err != nil {
+			return err
+		}
+		type rcpt struct{ email, lang string }
+		var to []rcpt
+		for rows.Next() {
+			var r rcpt
+			if err := rows.Scan(&r.email, &r.lang); err != nil {
+				return err
+			}
+			to = append(to, r)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		link := s.BaseURL + "/#/l/" + l.PublicID
+		for _, r := range to {
+			subj, body := remindMail(r.lang, model, l, link)
+			if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
+				return err
+			}
+		}
+		n = len(to)
+		return audit.Log(ctx, tx, p.UserID, "list.remind_now", "list", l.ID, nil, map[string]any{"recipients": n})
+	})
+	return n, err
+}
+
+func remindMail(lang, model string, l *List, link string) (string, string) {
+	if lang == "en" {
+		what := map[string]string{"entries": "signed up", "dates": "answered the proposed dates", "poll": "voted"}[model]
+		body := fmt.Sprintf("Hello,\n\n%s reminds you of the list \"%s\": you have not %s yet.\n", l.OwnerName, l.Title, what)
+		if l.ClosesAt != nil {
+			body += fmt.Sprintf("The list closes on %s.\n", fmtTime(*l.ClosesAt, "en"))
+		}
+		return "Reminder: " + l.Title, body + "\n" + link + "\n"
+	}
+	what := map[string]string{"entries": "eingetragen", "dates": "auf die Terminvorschläge geantwortet", "poll": "abgestimmt"}[model]
+	body := fmt.Sprintf("Hallo,\n\n%s erinnert dich an die Liste „%s“: Du hast noch nicht %s.\n", l.OwnerName, l.Title, what)
+	if l.ClosesAt != nil {
+		body += fmt.Sprintf("Die Liste schließt am %s.\n", fmtTime(*l.ClosesAt, "de"))
+	}
+	return "Erinnerung: " + l.Title, body + "\n" + link + "\n"
 }

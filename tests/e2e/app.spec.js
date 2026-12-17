@@ -431,6 +431,12 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(first.getByRole('radio', { name: 'Ja' })).toBeFocused();
   await expect(first.getByText('Ja 1 · Vielleicht 0 · Nein 0 · beste Wahl')).toBeVisible();
   await checkA11y(page, 'date finding');
+  await page.getByRole('button', { name: 'Erinnerung senden' }).click();
+  const remind = page.getByRole('dialog', { name: 'Erinnerung senden?' });
+  await checkA11y(page, 'remind dialog');
+  await remind.getByRole('button', { name: 'Erinnerung senden' }).click();
+  await expect(remind).toBeHidden();
+  await expect(page.locator('#live')).toHaveText('Alle haben schon reagiert, keine Erinnerung nötig.');
   await first.getByRole('button', { name: /^Diesen Termin festlegen/ }).click();
   await page.getByRole('dialog', { name: 'Termin festlegen?' }).getByRole('button', { name: 'Diesen Termin festlegen' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Der Termin steht fest' })).toBeVisible();

@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists/{id}/invite", s.user(s.setInvite))
 	h("DELETE /api/v1/lists/{id}/invite", s.user(s.setInvite))
 	h("POST /api/v1/lists/{id}/join", s.user(s.joinList))
+	h("POST /api/v1/lists/{id}/remind", s.user(s.remindNow))
 	h("POST /api/v1/invite", s.limitedTokens(s.inviteInfo))
 	h("GET /api/v1/lists/{id}/items", s.items)
 	h("POST /api/v1/lists/{id}/items", s.user(s.saveItem))
@@ -1084,4 +1085,14 @@ func (s *Server) joinList(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// remindNow mails everyone who belongs to the list and has not reacted yet.
+func (s *Server) remindNow(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	n, err := s.Lists.RemindNow(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	s.Wake()
+	return writeJSON(w, 200, map[string]int{"sent": n})
 }

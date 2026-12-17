@@ -1396,3 +1396,59 @@ func TestInvite(t *testing.T) {
 		t.Fatalf("export: %+v", mine.Invited)
 	}
 }
+
+func TestRemindNow(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	var g struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Chor"}, &g, 200)
+	for _, m := range []string{"anna", "bert"} {
+		a.must("POST", "/users", map[string]any{"email": m + "@example.com", "name": m, "groups": []int64{g.ID}}, nil, 200)
+	}
+	for _, m := range []string{"carl", "dora"} {
+		a.must("POST", "/users", map[string]any{"email": m + "@example.com", "name": m}, nil, 200)
+	}
+	var roles []auth.Role
+	a.must("GET", "/roles", nil, &roles, 200)
+	ids := map[string]int64{}
+	for _, r := range roles {
+		ids[r.Builtin] = r.ID
+	}
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{g.ID}}), &created, 201)
+	path := "/lists/" + created.ID
+	a.must("POST", path+"/members", map[string]any{"role_id": ids["view"], "email": "carl@example.com"}, nil, 201)
+	a.must("POST", path+"/members", map[string]any{"role_id": ids["co_manage"], "email": "dora@example.com"}, nil, 201)
+	var inv struct{ Invite string }
+	a.must("POST", path+"/invite", nil, &inv, 200)
+	gast := e.client()
+	gast.must("POST", "/auth/link", map[string]string{"email": "gast@example.com", "list": created.ID, "invite": inv.Invite}, nil, 200)
+	gast.must("POST", "/auth/link/consume", map[string]string{"token": e.lastLink("gast@example.com")}, nil, 200)
+	bert := e.client()
+	bert.login("bert@example.com")
+	var l lists.List
+	bert.must("GET", path, nil, &l, 200)
+	bert.must("POST", path+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Bert"}}, nil, 201)
+	bert.must("POST", path+"/remind", nil, nil, 403)
+
+	var res struct{ Sent int }
+	a.must("POST", path+"/remind", nil, &res, 200)
+	if res.Sent != 3 {
+		rows, _ := e.pool.Query(context.Background(), `SELECT to_addr FROM mail_outbox WHERE subject=$1`, "Erinnerung: Ausflug")
+		to, _ := pgx.CollectRows(rows, pgx.RowTo[string])
+		t.Fatalf("sent %d, want 3 (anna, carl, gast): %v", res.Sent, to)
+	}
+	rows, err := e.pool.Query(context.Background(), `SELECT to_addr FROM mail_outbox WHERE subject='Erinnerung: Ausflug' ORDER BY to_addr`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(to, ",") != "anna@example.com,carl@example.com,gast@example.com" {
+		t.Fatalf("recipients %v %v", to, err)
+	}
+	a.must("POST", path+"/remind", nil, nil, 409) // once per hour
+
+	var cl struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated", "columns": []any{}}, &cl, 201)
+	a.must("POST", "/lists/"+cl.ID+"/remind", nil, nil, 400)
+}
