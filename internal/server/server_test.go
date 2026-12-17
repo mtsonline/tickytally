@@ -1539,15 +1539,26 @@ func TestMailTemplates(t *testing.T) {
 	if subj != "Dein Zugang zum Verein" {
 		t.Fatalf("login mail: %q", subj)
 	}
-	subj, body, err := mailtpl.Render(ctx, e.pool, "review", "de", map[string]string{"title": "{{link}} Fest\r\n", "link": "L"})
+	subj, body, err := mailtpl.Render(ctx, e.pool, "review", "de", "anna@example.com", map[string]string{"title": "{{link}} Fest\r\n", "link": "L"})
 	if err != nil || subj != "Prüfen: {{link}} Fest" || body != "{{link}} Fest\r\n: L" {
 		t.Fatalf("review: %q %q %v", subj, body, err)
 	}
 	// English still uses the default; lines of empty values are dropped
-	_, body, err = mailtpl.Render(ctx, e.pool, "remind_now", "en", map[string]string{"owner": "Ann", "title": "T", "status": "You have not voted yet.", "link": "L"})
+	_, body, err = mailtpl.Render(ctx, e.pool, "remind_now", "en", "anna@example.com", map[string]string{"owner": "Ann", "title": "T", "status": "You have not voted yet.", "link": "L"})
 	if err != nil || body != "Hello,\n\nAnn reminds you of the list \"T\": You have not voted yet.\n\nL\n" {
 		t.Fatalf("remind_now: %q %v", body, err)
 	}
+	// common placeholders: name and address of the recipient, name of the app
+	a.must("PUT", "/mail-templates/poll_ended/en", map[string]string{"subject": "{{site}}: {{title}}", "body": "Hi {{name}} ({{email}}), {{link}}"}, nil, 200)
+	a.must("PUT", "/me", map[string]any{"name": "Ada Admin"}, nil, 200)
+	subj, body, err = mailtpl.Render(ctx, e.pool, "poll_ended", "en", "admin@example.com", map[string]string{"title": "T", "link": "L"})
+	if err != nil || subj != "Tickytally: T" || body != "Hi Ada Admin (admin@example.com), L" {
+		t.Fatalf("common vars: %q %q %v", subj, body, err)
+	}
+	a.must("PUT", "/mail-templates/login/en", map[string]string{"subject": "Login", "body": "{{link}} {{expires}}"}, nil, 200)
+	a.must("PUT", "/mail-templates/login/en", map[string]string{"subject": "Login", "body": "{{link}} {{owner}}"}, nil, 400)
+	a.must("DELETE", "/mail-templates/login/en", nil, nil, 200)
+	a.must("DELETE", "/mail-templates/poll_ended/en", nil, nil, 200)
 	a.must("GET", "/mail-templates", nil, &all, 200)
 	if !all[0].Custom || all[0].Text.Subject != "Dein Zugang zum Verein" || all[1].Custom {
 		t.Fatalf("after save: %+v", all[:2])
@@ -1560,7 +1571,7 @@ func TestMailTemplates(t *testing.T) {
 		t.Fatalf("after reset: %+v", all[0])
 	}
 	var n int
-	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('mailtpl.save','mailtpl.reset')`).Scan(&n); err != nil || n != 3 {
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('mailtpl.save','mailtpl.reset')`).Scan(&n); err != nil || n != 7 { // 3 + 2 saves and 2 resets of the placeholder check
 		t.Fatalf("audit: %d %v", n, err)
 	}
 }

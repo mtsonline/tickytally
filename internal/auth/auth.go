@@ -164,12 +164,13 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 		if inviteList > 0 {
 			inv = &inviteList
 		}
+		expires := time.Now().Add(LinkTTL)
 		if _, err := tx.Exec(ctx, `INSERT INTO login_links (token_hash, email, guest, next, expires_at, invite_list) VALUES ($1,$2,$3,$4,$5,$6)`,
-			hash, email, !exists && !s.Registration, next, time.Now().Add(LinkTTL), inv); err != nil {
+			hash, email, !exists && !s.Registration, next, expires, inv); err != nil {
 			return err
 		}
 		link := s.BaseURL.String() + "/#/login/" + token
-		subj, body, err := mailtpl.Render(ctx, tx, "login", lang, map[string]string{"link": link})
+		subj, body, err := mailtpl.Render(ctx, tx, "login", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang)})
 		if err != nil {
 			return err
 		}

@@ -211,7 +211,7 @@ func (s *Service) SaveMyGroup(ctx context.Context, p *Principal, id int64, name 
 			if uid == p.UserID || disabled || kind == "deleted" {
 				continue // no mail; the answer is the same, so nobody learns about other accounts
 			}
-			subj, body, err := mailtpl.Render(ctx, tx, "group_added", lang, map[string]string{"owner": owner, "group": name, "email": e, "link": link})
+			subj, body, err := mailtpl.Render(ctx, tx, "group_added", lang, e, map[string]string{"owner": owner, "group": name, "email": e, "link": link})
 			if err != nil {
 				return err
 			}

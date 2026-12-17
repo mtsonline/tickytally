@@ -145,12 +145,16 @@ test('admin creates a group and a user', async ({ page }) => {
   const reminderRow = page.getByRole('row', { name: /Geplante Erinnerung \(Deutsch\)/ });
   await expect(reminderRow).toContainText('Standard');
   await reminderRow.getByRole('button', { name: 'Bearbeiten' }).click();
-  await dlg.getByLabel('Text').fill('Hallo {{name}}');
+  await dlg.getByLabel('Text').fill('Hallo {{owner}}');
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   await expect(dlg.getByRole('alert')).toContainText('Unbekannter Platzhalter');
   await checkA11y(page, 'mail template dialog');
   await dlg.getByRole('button', { name: 'Standardtext einfügen' }).click();
-  await dlg.getByLabel('Betreff').fill('Nicht vergessen: {{title}}');
+  await dlg.getByLabel('Betreff').fill('Nicht vergessen: ');
+  await dlg.getByLabel('Platzhalter', { exact: true }).selectOption('title');
+  await dlg.getByRole('button', { name: 'Platzhalter einfügen' }).click();
+  await expect(dlg.getByLabel('Betreff')).toHaveValue('Nicht vergessen: {{title}}');
+  await expect(dlg.getByLabel('Betreff')).toBeFocused();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   await expect(reminderRow).toContainText('Angepasst');
   await expect(reminderRow).toContainText('Nicht vergessen: {{title}}');
@@ -375,15 +379,29 @@ test('entries: search, sort and card view', async ({ page }) => {
   await loginByMail(page, 'bea@example.com');
   await menu(page, 'Neue Anmeldeliste');
   await page.getByLabel('Titel').fill('Fahrgemeinschaft');
+  await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
+  await page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Bezeichnung').fill('Fahrzeit');
+  await page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Art').selectOption('duration');
   await moreSettings(page);
   await page.getByLabel('Höchstens Einträge pro Person').fill('5');
+  await page.getByLabel('Zusammenfassung unter der Liste').check();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
-  for (const name of ['Berta', 'Carla', 'Anton']) {
+  // duration: h:mm or h:mm:ss; anything else is refused at the field
+  await page.getByLabel('Name').fill('Berta');
+  await page.getByLabel('Fahrzeit').fill('eine Stunde');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByLabel('Fahrzeit')).toHaveAttribute('aria-invalid', 'true');
+  for (const [name, time] of [['Berta', '1:30'], ['Carla', '0:45:30'], ['Anton', '']]) {
     await page.getByLabel('Name').fill(name);
+    await page.getByLabel('Fahrzeit').fill(time);
     await page.getByRole('button', { name: 'Speichern' }).click();
-    await expect(page.getByRole('cell', { name })).toBeVisible();
+    await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
   }
+  await expect(page.getByRole('cell', { name: '0:45:30' })).toBeVisible();
+  const summary = page.locator('section.summary');
+  await expect(summary).toContainText('Einträge insgesamt');
+  await expect(summary.getByRole('definition').filter({ hasText: '2:15:30' })).toBeVisible();
   await page.getByRole('button', { name: 'Name' }).click();
   await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
   await expect(page.getByRole('button', { name: 'Name' })).toBeFocused();
@@ -400,27 +418,32 @@ test('entries: search, sort and card view', async ({ page }) => {
 
   // print view: only the list, without controls
   await expect(page.getByRole('button', { name: 'Drucken (auch als PDF)' })).toBeVisible();
+  await page.getByLabel('Tabelle').check();
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByText(/^Stand: /)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Drucken (auch als PDF)' })).toBeHidden();
   await expect(page.getByRole('navigation')).toBeHidden();
+  await expect(page.getByText(/ · von /)).toBeHidden(); // status line of the list
+  await expect(page.getByLabel('Einträge durchsuchen')).toBeHidden();
+  await expect(page.getByRole('columnheader', { name: 'Fahrzeit' })).toBeVisible(); // headers stay
+  await expect(page.locator('section.summary')).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
 
   // remove a column and restore it with its values
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
-  await page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Bezeichnung').fill('Sitze');
+  await page.getByRole('group', { name: 'Spalte 3' }).getByLabel('Bezeichnung').fill('Sitze');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
-  await page.getByRole('group', { name: 'Spalte 2' }).getByRole('button', { name: /^Entfernen/ }).click();
+  await page.getByRole('group', { name: 'Spalte 3' }).getByRole('button', { name: /^Entfernen/ }).click();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toBeVisible();
   await checkA11y(page, 'editor with removed columns');
   await page.getByRole('button', { name: 'Wiederherstellen (Sitze)' }).click();
-  await expect(page.getByRole('group', { name: 'Spalte 2' }).getByLabel('Bezeichnung')).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Spalte 3' }).getByLabel('Bezeichnung')).toBeFocused();
   await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Sitze').first()).toBeVisible();

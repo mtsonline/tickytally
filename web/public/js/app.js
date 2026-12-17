@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=10';
-import { api, get, post, put, del, ApiError } from './api.js?v=10';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=10';
-import * as passkey from './passkey.js?v=10';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=11';
+import { api, get, post, put, del, ApiError } from './api.js?v=11';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=11';
+import * as passkey from './passkey.js?v=11';
 
-export const APP_VERSION = '10';
+export const APP_VERSION = '11';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1478,10 +1478,22 @@ async function adminView() {
     const body = h('textarea', { rows: '12', maxlength: '5000', lang: m.lang, spellcheck: true }, m.text.body);
     const vars = m.vars.map(v => `{{${v}}} ${t('mailtpl.var.' + v)}`).join(', ');
     const err = errBox();
+    // insert a placeholder where the cursor was last (subject or text)
+    let target = body;
+    subject.addEventListener('focus', () => { target = subject; });
+    body.addEventListener('focus', () => { target = body; });
+    const varSel = h('select', {}, m.vars.map(v => h('option', { value: v }, `{{${v}}} ${t('mailtpl.var.' + v)}`)));
+    const insert = h('button', { type: 'button', class: 'btn', onclick: () => {
+      const text = `{{${varSel.value}}}`;
+      target.setRangeText(text, target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length, 'end');
+      target.focus();
+      announce(t('mailtpl.inserted', { v: text, field: t(target === subject ? 'mailtpl.subject' : 'mailtpl.body') }));
+    } }, t('mailtpl.insert'));
     const dlg = dialog(t('mailtpl.edit_title', { name: mailName(m) }), [
       h('p', { class: 'help' }, t('mailtpl.help')),
       field(t('mailtpl.subject'), subject, { required: true }),
-      field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }), err], [
+      field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }),
+      h('div', { class: 'inline-fields' }, field(t('mailtpl.var_choose'), varSel, { help: t('mailtpl.insert_help') }), h('p', {}, insert)), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         try { await put(`/mail-templates/${m.key}/${m.lang}`, { subject: subject.value, body: body.value }); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')),

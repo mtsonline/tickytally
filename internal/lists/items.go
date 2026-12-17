@@ -430,13 +430,13 @@ func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, email
 	return added, nil
 }
 
-func assignMail(ctx context.Context, q db.Querier, lang, by, list, item string, due *time.Time, link string) (string, string, error) {
+func assignMail(ctx context.Context, q db.Querier, to, lang, by, list, item string, due *time.Time, link string) (string, string, error) {
 	lang = langOf(lang)
 	dueLine := ""
 	if due != nil {
 		dueLine = map[string]string{"de": "Fällig: ", "en": "Due: "}[lang] + fmtTime(*due, lang)
 	}
-	return mailtpl.Render(ctx, q, "assigned", lang, map[string]string{"by": by, "list": list, "item": item, "due_line": dueLine, "link": link})
+	return mailtpl.Render(ctx, q, "assigned", lang, to, map[string]string{"by": by, "list": list, "item": item, "due_line": dueLine, "link": link})
 }
 
 // SaveItem creates (id 0) or changes a point (managers).
@@ -486,7 +486,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			if a[0] == p.Email {
 				continue // assigned oneself
 			}
-			subj, body, err := assignMail(ctx, tx, a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
+			subj, body, err := assignMail(ctx, tx, a[0], a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
 			if err != nil {
 				return err
 			}

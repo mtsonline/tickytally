@@ -97,7 +97,7 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		}
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
-			subj, body, err := mailtpl.Render(ctx, tx, "date_fixed", r.lang, map[string]string{
+			subj, body, err := mailtpl.Render(ctx, tx, "date_fixed", r.lang, r.email, map[string]string{
 				"title": l.Title, "when": fmtTime(start, r.lang) + suffix(title), "link": link})
 			if err != nil {
 				return err
