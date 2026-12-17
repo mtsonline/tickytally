@@ -603,6 +603,32 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(todo.getByRole('link', { name: 'Aufbau' })).toBeVisible();
   await expect(todo.getByText('1 Punkt für dich offen')).toBeVisible();
   await checkA11y(page, 'home with open points');
+  // new checklist with its first points; others may add points; sorting by name
+  await menu(page, 'Neue Checkliste');
+  await page.getByLabel('Titel').fill('Einkauf');
+  for (const title of ['Brot', 'Äpfel']) {
+    await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
+    await d.getByLabel('Punkt').fill(title);
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  await moreSettings(page);
+  await page.getByLabel('Andere dürfen Punkte hinzufügen').check();
+  await checkA11y(page, 'new checklist with points');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Einkauf' })).toBeVisible();
+  const boxes = page.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
+  await expect(boxes.first()).toContainText('Brot');
+  await page.getByLabel('Sortieren nach').selectOption({ label: 'Name' });
+  await expect(boxes.first()).toContainText('Äpfel');
+  await expect(page.getByRole('button', { name: /^Nach (oben|unten)/ })).toHaveCount(0);
+  await checkA11y(page, 'checklist sorted');
+  await page.getByRole('radio', { name: 'Raster' }).check();
+  await expect(page.locator('ul.items.grid')).toBeVisible();
+  await checkA11y(page, 'checklist grid');
+  await page.getByRole('radio', { name: 'Liste' }).check();
+  await page.getByLabel('Sortieren nach').selectOption({ label: 'Reihenfolge der Liste' });
 
   // date finding: propose, answer, fix
   await menu(page, 'Neue Terminfindung');

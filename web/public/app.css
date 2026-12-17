@@ -178,6 +178,8 @@ dialog h2 { margin-top: 0; }
   a { color: #000; text-decoration: none; }
 }
 .items { list-style: none; padding: 0; display: grid; gap: .75rem; }
+/* grid view: as many columns as fit (at least 18rem wide), one column on small screens */
+.items.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); align-items: start; }
 .items .comments { margin-top: .5rem; }
 .items .comments ul { padding-left: 1rem; }
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -91,10 +91,12 @@ type ItemsView struct {
 	TableView     bool         `json:"table_view"`        // date finding: the table is the default view
 }
 
-// othersPropose: in a date finding everyone who may take part may propose dates.
+// othersPropose: in a date finding everyone who may take part may propose
+// dates, in a checklist add points.
 func othersPropose(l *List) bool {
 	v, _ := l.Settings["others_propose"].(bool)
-	return v
+	w, _ := l.Settings["others_add"].(bool)
+	return v || w
 }
 
 // ItemInput is a new or changed point.
@@ -184,7 +186,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
 		var by int64
 		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity)
-		it.Own = dates && me != 0 && by == me
+		it.Own = !poll && me != 0 && by == me
 		return it, err
 	})
 	if err != nil {
@@ -380,8 +382,10 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		v.Items = items
 		return v, nil
 	}
+	v.MayPropose = me != 0 && (l.CanManage || (othersPropose(l) && l.CanEnter))
 	for i := range items {
 		it := &items[i]
+		it.Own = it.Own && othersPropose(l) && l.CanEnter
 		assigned := false
 		for _, a := range it.Assignees {
 			if a.id == me {
@@ -515,7 +519,7 @@ func (s *Service) proposeItems(ctx context.Context, tx pgx.Tx, p *auth.Principal
 	}
 	def, _ := itemDef(l)
 	me := uid(p)
-	if !def.Dates() || !othersPropose(l) || !l.CanEnter || me == 0 {
+	if def.Model == "poll" || !othersPropose(l) || !l.CanEnter || me == 0 {
 		return nil, apperr.Forbidden("err.forbidden")
 	}
 	var chosen, own bool
@@ -566,9 +570,11 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 		if err != nil {
 			return err
 		}
-		added, err := s.setAssignees(ctx, tx, id, in.Assignees)
-		if err != nil {
-			return err
+		var added [][2]string
+		if l.CanManage { // only managers assign people
+			if added, err = s.setAssignees(ctx, tx, id, in.Assignees); err != nil {
+				return err
+			}
 		}
 		by := p.Name
 		if by == "" {

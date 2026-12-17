@@ -16,7 +16,10 @@
       "settings": [
         { "key": "checks_needed", "type": "integer", "min": 0, "max": 1000, "default": 1,
           "label": { "de": "Wie viele Personen müssen einen Punkt abhaken?", "en": "How many people must check a point?" },
-          "help": { "de": "1 = einmal für alle, eine Zahl n = n verschiedene Personen, 0 = jede Person hakt für sich ab.", "en": "1 = once for everyone, a number n = n different people, 0 = each person checks for themselves." } }
+          "help": { "de": "1 = einmal für alle, eine Zahl n = n verschiedene Personen, 0 = jede Person hakt für sich ab.", "en": "1 = once for everyone, a number n = n different people, 0 = each person checks for themselves." } },
+        { "key": "others_add", "type": "boolean", "default": false,
+          "label": { "de": "Andere dürfen Punkte hinzufügen", "en": "Others may add points" },
+          "help": { "de": "Wer mitmachen darf, kann eigene Punkte hinzufügen und diese ändern oder löschen. Zuweisen und Verschieben bleibt bei der Verwaltung.", "en": "Everyone who may take part can add own points and change or delete them. Assigning and moving stays with the managers." } }
       ]
     }
   ]
