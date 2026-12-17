@@ -283,10 +283,6 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		var site string
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT nullif(name, '') FROM branding LIMIT 1), 'Tickytally')`).Scan(&site); err != nil {
-			return err
-		}
 		for _, it := range items {
 			n++
 			drows, err := tx.Query(ctx, `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id=$1`, it.uid)
@@ -300,7 +296,8 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			payload, err := json.Marshal(map[string]string{"title": site, "body": cut(it.subject, maxBody), "url": it.url})
+			// the subject is the title; the system shows the app name itself (iOS: "from Tickytally")
+			payload, err := json.Marshal(map[string]string{"title": cut(it.subject, maxBody), "url": it.url})
 			if err != nil {
 				return err
 			}

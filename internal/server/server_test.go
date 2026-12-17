@@ -1968,7 +1968,7 @@ func TestPushNotifications(t *testing.T) {
 		t.Fatalf("headers: %v", r.Header)
 	}
 	var msg struct{ Title, Body, URL string }
-	if err := json.Unmarshal(decryptPush(t, ua, secret, bodies[0]), &msg); err != nil || msg.Title != "Tickytally" || msg.Body != "Eins" || msg.URL != "https://listen.example.com/#/l/x" {
+	if err := json.Unmarshal(decryptPush(t, ua, secret, bodies[0]), &msg); err != nil || msg.Title != "Eins" || msg.Body != "" || msg.URL != "https://listen.example.com/#/l/x" {
 		t.Fatalf("message: %+v %v", msg, err)
 	}
 
