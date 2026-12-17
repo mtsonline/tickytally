@@ -277,6 +277,14 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel('Karten')).toBeChecked(); // the view stays on this device
 
+  // print view: only the list, without controls
+  await expect(page.getByRole('button', { name: 'Drucken (auch als PDF)' })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByText(/^Stand: /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Drucken (auch als PDF)' })).toBeHidden();
+  await expect(page.getByRole('navigation')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+
   // remove a column and restore it with its values
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
@@ -303,3 +311,4 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Fahrgemeinschaft' })).toBeHidden();
   await checkA11y(page, 'home with status filter');
 });
+
