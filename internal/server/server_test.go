@@ -1452,3 +1452,54 @@ func TestRemindNow(t *testing.T) {
 	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated", "columns": []any{}}, &cl, 201)
 	a.must("POST", "/lists/"+cl.ID+"/remind", nil, nil, 400)
 }
+
+func TestNotifications(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	count := func(subject, to string) int {
+		var n int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE subject=$1 AND to_addr=$2`, subject, to).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// assignment in a checklist: mail once to the newly assigned person, not to oneself
+	var cl struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated", "columns": []any{}}, &cl, 201)
+	var it struct{ ID int64 }
+	a.must("POST", "/lists/"+cl.ID+"/items", map[string]any{"title": "Beamer", "assignees": []string{"anna@example.com", "admin@example.com"}}, &it, 201)
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", cl.ID, it.ID), map[string]any{"title": "Beamer", "assignees": []string{"anna@example.com"}}, nil, 200)
+	if n := count("Dir zugewiesen: Beamer", "anna@example.com"); n != 1 {
+		t.Fatalf("assignment mails to anna: %d", n)
+	}
+	if n := count("Dir zugewiesen: Beamer", "admin@example.com"); n != 0 {
+		t.Fatalf("assignment mail to oneself: %d", n)
+	}
+	// poll end: everyone who voted hears about it once
+	var poll struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}, "settings": map[string]any{}}, &poll, 201)
+	var o struct{ ID int64 }
+	a.must("POST", "/lists/"+poll.ID+"/items", map[string]any{"title": "Berg"}, &o, 201)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", poll.ID, o.ID), map[string]bool{"checked": true}, nil, 200)
+	if _, err := e.lists.SendReminders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count("Umfrage beendet: Ausflug", "anna@example.com"); n != 0 {
+		t.Fatal("poll result mail before the end")
+	}
+	a.must("PUT", "/lists/"+poll.ID, map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}, "settings": map[string]any{}, "closed": true}, nil, 200)
+	for range 2 {
+		if _, err := e.lists.SendReminders(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count("Umfrage beendet: Ausflug", "anna@example.com"); n != 1 {
+		t.Fatalf("poll result mails: %d", n)
+	}
+	if n := count("Umfrage beendet: Ausflug", "admin@example.com"); n != 0 {
+		t.Fatal("poll result mail to someone who did not vote")
+	}
+}

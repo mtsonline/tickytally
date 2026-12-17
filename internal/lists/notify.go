@@ -34,7 +34,10 @@ func fmtTime(t time.Time, lang string) string {
 // those invited by link. Each reminder goes out once:
 // the mails and the mark are written in one transaction.
 func (s *Service) SendReminders(ctx context.Context) (int, error) {
-	sent := 0
+	sent, err := s.sendPollResults(ctx)
+	if err != nil {
+		return sent, err
+	}
 	for {
 		n, err := s.sendOneReminder(ctx)
 		if err != nil || n < 0 {
@@ -53,13 +56,13 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 		var pid, title string
 		var closes time.Time
 		var minEntries float64
-		var visibility string
-		err := tx.QueryRow(ctx, `SELECT l.id, m::int, l.public_id, l.title, l.closes_at, coalesce((l.settings->>'per_user_min')::float, 0), l.visibility
+		var visibility, typ string
+		err := tx.QueryRow(ctx, `SELECT l.id, m::int, l.public_id, l.title, l.closes_at, coalesce((l.settings->>'per_user_min')::float, 0), l.visibility, l.type
 			FROM lists l, jsonb_array_elements_text(l.reminders) m
 			WHERE l.deleted_at IS NULL AND NOT l.closed AND l.closes_at > now() AND (l.publish_at IS NULL OR l.publish_at <= now())
 			  AND l.closes_at - make_interval(mins => m::int) <= now()
 			  AND NOT EXISTS (SELECT 1 FROM list_reminders_sent r WHERE r.list_id=l.id AND r.minutes=m::int)
-			ORDER BY l.closes_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED`).Scan(&id, &minutes, &pid, &title, &closes, &minEntries, &visibility)
+			ORDER BY l.closes_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED`).Scan(&id, &minutes, &pid, &title, &closes, &minEntries, &visibility, &typ)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -70,7 +73,17 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 		if need < 1 {
 			need = 1
 		}
-		rows, err := tx.Query(ctx, `WITH counts AS (SELECT user_id, count(*) n FROM entries WHERE list_id=$1 GROUP BY user_id),
+		def, _, _ := plugin.Type(typ)
+		model := def.Model
+		if model == "" {
+			model = "entries"
+		}
+		counts := `SELECT user_id, count(*) n FROM entries WHERE list_id=$1 GROUP BY user_id`
+		if model != "entries" { // checklists, date finding, polls: own checks, answers or votes
+			need = 1
+			counts = `SELECT m.user_id, count(*) n FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1 GROUP BY m.user_id`
+		}
+		rows, err := tx.Query(ctx, `WITH counts AS (`+counts+`),
 			people AS (
 			  SELECT user_id FROM counts
 			  UNION SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
@@ -103,7 +116,9 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 				subj = "Reminder: " + title
 				body = fmt.Sprintf("Hello,\n\nthe list \"%s\" closes on %s.\n", title, fmtTime(closes, "en"))
 				if missing {
-					body += "You have not signed up yet (or not with enough entries).\n"
+					body += map[string]string{"entries": "You have not signed up yet (or not with enough entries).\n",
+						"dates": "You have not answered the proposed dates yet.\n", "poll": "You have not voted yet.\n",
+						"items": "You have not checked any point yet.\n"}[model]
 				} else {
 					body += "You can check and change your entries until then.\n"
 				}
@@ -112,7 +127,9 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 				subj = "Erinnerung: " + title
 				body = fmt.Sprintf("Hallo,\n\ndie Liste „%s“ schließt am %s.\n", title, fmtTime(closes, "de"))
 				if missing {
-					body += "Du hast dich noch nicht (oder noch nicht oft genug) eingetragen.\n"
+					body += map[string]string{"entries": "Du hast dich noch nicht (oder noch nicht oft genug) eingetragen.\n",
+						"dates": "Du hast auf die Terminvorschläge noch nicht geantwortet.\n", "poll": "Du hast noch nicht abgestimmt.\n",
+						"items": "Du hast noch keinen Punkt abgehakt.\n"}[model]
 				} else {
 					body += "Bis dahin kannst du deine Einträge prüfen und ändern.\n"
 				}
@@ -415,4 +432,75 @@ func remindMail(lang, model string, l *List, link string) (string, string) {
 		body += fmt.Sprintf("Die Liste schließt am %s.\n", fmtTime(*l.ClosesAt, "de"))
 	}
 	return "Erinnerung: " + l.Title, body + "\n" + link + "\n"
+}
+
+// sendPollResults tells everyone who voted in a poll that it has ended
+// (closed by hand or past closes_at), once per poll.
+func (s *Service) sendPollResults(ctx context.Context) (int, error) {
+	sent := 0
+	for {
+		n := -1
+		err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+			var id int64
+			var pid, title string
+			err := tx.QueryRow(ctx, `SELECT l.id, l.public_id, l.title FROM lists l
+				WHERE l.type IN (SELECT unnest($1::text[])) AND l.deleted_at IS NULL AND l.ended_notified_at IS NULL
+				  AND (l.closed OR l.closes_at <= now()) AND (l.publish_at IS NULL OR l.publish_at <= now())
+				ORDER BY l.id LIMIT 1 FOR UPDATE OF l SKIP LOCKED`, pollTypes()).Scan(&id, &pid, &title)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT DISTINCT u.id, u.email, u.lang FROM item_marks m JOIN list_items i ON i.id=m.item_id
+				JOIN users u ON u.id=m.user_id WHERE i.list_id=$1 AND u.disabled_at IS NULL AND u.kind IN ('user','guest') ORDER BY u.id`, id)
+			if err != nil {
+				return err
+			}
+			type rcpt struct {
+				id          int64
+				email, lang string
+			}
+			to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
+				var x rcpt
+				return x, r.Scan(&x.id, &x.email, &x.lang)
+			})
+			if err != nil {
+				return err
+			}
+			link := s.BaseURL + "/#/l/" + pid
+			for _, r := range to {
+				subj, body := "Umfrage beendet: "+title, fmt.Sprintf("Hallo,\n\ndie Umfrage „%s“ ist beendet. Das Ergebnis siehst du hier:\n\n%s\n", title, link)
+				if r.lang == "en" {
+					subj, body = "Poll ended: "+title, fmt.Sprintf("Hello,\n\nthe poll \"%s\" has ended. See the result here:\n\n%s\n", title, link)
+				}
+				if err := imail.Enqueue(ctx, tx, r.email, subj, body); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE lists SET ended_notified_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+			n = len(to)
+			return audit.Log(ctx, tx, 0, "list.poll_ended", "list", id, nil, map[string]any{"recipients": n})
+		})
+		if err != nil || n < 0 {
+			return sent, err
+		}
+		sent += n
+	}
+}
+
+// pollTypes lists the list types with the poll model.
+func pollTypes() []string {
+	var out []string
+	for _, p := range plugin.All() {
+		for _, t := range p.Manifest.ListTypes {
+			if t.Model == "poll" {
+				out = append(out, t.ID)
+			}
+		}
+	}
+	return out
 }

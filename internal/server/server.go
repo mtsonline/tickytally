@@ -930,6 +930,7 @@ func (s *Server) saveItem(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	if id, err = s.Lists.SaveItem(r.Context(), p, r.PathValue("id"), id, in); err != nil {
 		return err
 	}
+	s.Wake() // mails to newly assigned people
 	if created {
 		return writeJSON(w, 201, map[string]int64{"id": id})
 	}
