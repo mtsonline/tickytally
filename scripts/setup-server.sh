@@ -110,12 +110,31 @@ done
 # Mail
 smtp=$(get TT_SMTP_URL)
 case $smtp in ""|*mail.example.com*) smtp="" ;; esac
-if [ -n "$smtp" ] && ! yes "Mail-Zugang (SMTP) ändern?" n; then
-  :
+# Rechnername aus einer SMTP-Adresse (smtp://user:pass@host:port).
+smtphost() { printf '%s' "$1" | sed 's#^[a-z]*://##; s#^.*@##; s#:[0-9]*$##'; }
+islocal() { case $1 in localhost|localhost.*|127.*|::1|0.0.0.0) return 0 ;; esac; return 1; }
+localhint() {
+  say "  Hinweis: Im Container ist localhost der Container selbst, nicht dieser Server."
+  say "  Bitte den Namen des Mailservers eintragen, auf den sein Zertifikat lautet (z. B. mail.example.com)."
+  say "  Läuft der Mailserver auf diesem Server, leitet das Skript den Namen im Container hierher um."
+}
+if [ -n "$smtp" ] && islocal "$(smtphost "$smtp")"; then
+  say "Der bisherige Mail-Zugang zeigt auf $(smtphost "$smtp") und muss geändert werden."
+  localhint
+  change=1
+elif [ -n "$smtp" ] && ! yes "Mail-Zugang (SMTP) ändern?" n; then
+  change=0
 else
-  ask "SMTP-Server (z. B. mail.example.com)" ""
-  shost=$REPLY
-  case $shost in ""|*[!A-Za-z0-9.-]*) die "ungültiger SMTP-Server." ;; esac
+  change=1
+fi
+if [ "$change" = 1 ]; then
+  while :; do
+    ask "SMTP-Server (z. B. mail.example.com)" ""
+    shost=$REPLY
+    case $shost in ""|*[!A-Za-z0-9.-]*) say "Bitte einen Namen wie mail.example.com eingeben."; continue ;; esac
+    if islocal "$shost"; then localhint; continue; fi
+    break
+  done
   if yes "Verschlüsselung über Port 465 (SMTPS) statt 587 (STARTTLS)?" n; then scheme=smtps; sport=465; else scheme=smtp; sport=587; fi
   ask "SMTP-Port" "$sport"
   sport=$REPLY
@@ -126,6 +145,14 @@ else
   spass=$REPLY
   [ -n "$suser" ] && [ -n "$spass" ] || die "Benutzer und Passwort sind nötig."
   smtp="$scheme://$(urlenc "$suser"):$(urlenc "$spass")@$shost:$sport"
+fi
+shost=$(smtphost "$smtp")
+cur=$(get TT_SMTP_ON_HOST)
+if [ -n "$cur" ]; then def=j; else def=n; fi
+if yes "Läuft der Mailserver $shost auf diesem Server (z. B. Postfix)?" "$def"; then
+  onhost=$shost
+else
+  onhost=""
 fi
 cur=$(get TT_MAIL_FROM); case $cur in *listen@example.com*) cur="" ;; esac
 [ -n "$cur" ] || cur="Tickytally <listen@$host>"
@@ -146,7 +173,7 @@ case $dbpw in ""|wird-von-setup-server-gesetzt) dbpw=$(od -An -N24 -tx1 /dev/ura
 tmp=$(mktemp .env.neu.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 if [ -f .env ]; then
-  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_REGISTRATION|TT_PORT|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
+  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_REGISTRATION|TT_PORT|TT_SMTP_ON_HOST|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
 else
   say "# Erstellt von scripts/setup-server.sh. Nie ins Repository. Ändern: Skript erneut ausführen." > "$tmp"
 fi
@@ -157,6 +184,7 @@ fi
   say "TT_MAIL_FROM='$from'"
   say "TT_REGISTRATION=$reg"
   say "TT_PORT=$port"
+  say "TT_SMTP_ON_HOST=$onhost"
   say "TT_DB_PASSWORD=$dbpw"
   if [ "$proxy" = 0 ]; then say "COMPOSE_PROFILES=https"; else say "COMPOSE_PROFILES="; fi
 } >> "$tmp"
@@ -178,4 +206,12 @@ if [ "$proxy" = 1 ]; then
 else
   say "Caddy holt das HTTPS-Zertifikat für $host automatisch; die Ports 80 und 443 müssen frei sein"
   say "und der DNS-Eintrag von $host muss auf diesen Server zeigen."
+fi
+if [ -n "$onhost" ]; then
+  sp=$(printf '%s' "$smtp" | sed -n 's#.*:\([0-9][0-9]*\)$#\1#p'); [ -n "$sp" ] || sp=587
+  say ""
+  say "Mailserver auf diesem Server: Im Container zeigt $onhost auf diesen Server (Docker host-gateway)."
+  say "Der Mailserver muss dafür auch auf der Docker-Brücke lauschen (Postfix: inet_interfaces = all),"
+  say "und eine Firewall muss Verbindungen aus den Docker-Netzen erlauben, z. B. mit ufw:"
+  say "  ufw allow from 172.16.0.0/12 to any port $sp proto tcp"
 fi
