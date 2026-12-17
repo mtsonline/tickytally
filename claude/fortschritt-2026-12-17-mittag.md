@@ -26,4 +26,8 @@ Sicherheitsprüfung 2026-12-17 (fokussiert, ohne Befund mit Handlungsbedarf):
   Listentypen schon ab (Test `TestOpenAPICoversRoutes`); offen für ein Wiki-Plugin wäre höchstens Einbetten per iframe
   (CSP frame-ancestors 'none', nur nach Absprache ändern).
 
+- PR 29: „Weitere Einstellungen“ eingeklappt, Kontrollkästchen in einer Zeile (Prüfung in checkA11y), Anmeldedauer im
+  Admin (Migration 0007: Passkey Standard 0 = bis Abmelden, Mail-Link 7 Tage), „Überall abmelden“ im Profil.
+  Login-Seite bleibt unverändert (Martin).
+
 Offen für später (Martin): Backup; Test mit NVDA und VoiceOver durch Martin.

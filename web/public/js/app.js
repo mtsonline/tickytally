@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=8';
-import { api, get, post, put, del, ApiError } from './api.js?v=8';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=8';
-import * as passkey from './passkey.js?v=8';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=9';
+import { api, get, post, put, del, ApiError } from './api.js?v=9';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=9';
+import * as passkey from './passkey.js?v=9';
 
-export const APP_VERSION = '8';
+export const APP_VERSION = '9';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1250,14 +1250,20 @@ async function profile() {
         } }, t('account.delete_button')),
         h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
     } }, t('account.delete_button')));
-  page(t('profile.title'), form, pk, ak, mydata, delAcc);
+  const everywhere = h('section', { class: 'card' }, h('h2', {}, t('session.all_title')), h('p', {}, t('session.all_text')),
+    h('button', { class: 'btn', onclick: () => confirmDialog(t('session.all_title'), t('session.all_confirm'), t('session.all_button'), async () => {
+      await post('/auth/logout-all');
+      await refreshMe(); announce(t('logged_out'));
+      if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
+    }) }, t('session.all_button')));
+  page(t('profile.title'), form, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret, mails] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates')]);
+  const [users, groups, roles, trash, ret, mails, sess] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -1374,6 +1380,14 @@ async function adminView() {
   } }, h('p', { class: 'help' }, t('retention.help')),
     field(t('retention.trash'), rTrash, { required: true }), field(t('retention.audit'), rAudit, { required: true, help: t('retention.audit_help') }),
     field(t('retention.mail'), rMail, { required: true }), retErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const sPk = days(sess.passkey_days, 0), sLink = days(sess.link_days, 0);
+  const sessErr = errBox();
+  const sessForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await put('/session-days', { passkey_days: Number(sPk.value), link_days: Number(sLink.value) }); formError(sessErr, null); announce(t('saved')); } catch (e) { formError(sessErr, e); }
+  } }, h('p', { class: 'help' }, t('session.help')),
+    field(t('session.passkey'), sPk, { required: true }), field(t('session.link'), sLink, { required: true }),
+    sessErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
   const brand = state.site.brand || {};
   const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
@@ -1444,6 +1458,7 @@ async function adminView() {
     h('section', {}, h('h2', {}, t('brand.title')), brandForm, logoForm),
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
+    h('section', {}, h('h2', {}, t('session.title')), sessForm),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
 }
 
