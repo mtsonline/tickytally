@@ -2148,3 +2148,90 @@ func TestOthersProposeDates(t *testing.T) {
 	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": 0}, nil, 200)
 	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 200)
 }
+
+func TestDateOptions(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	base := func(extra map[string]any) map[string]any {
+		l := map[string]any{"type": "dates", "title": "Sprechstunde", "visibility": "authenticated", "entries_public": true, "columns": []any{}}
+		for k, v := range extra {
+			l[k] = v
+		}
+		return l
+	}
+	// answer options are checked
+	for _, bad := range [][]map[string]any{
+		{},
+		{{"label": "Gern"}}, // nothing counts as a promise
+		{{"label": "Ja", "counts": true}, {"label": "ja"}},
+		{{"label": "", "counts": true}},
+		{{"label": "1", "counts": true}, {"label": "2"}, {"label": "3"}, {"label": "4"}, {"label": "5"}, {"label": "6"}, {"label": "7"}},
+	} {
+		a.must("POST", "/lists", base(map[string]any{"answers": bad}), nil, 400)
+	}
+	var created struct{ ID string }
+	a.must("POST", "/lists", base(map[string]any{"answers": []map[string]any{{"label": "Buchen", "counts": true}},
+		"settings": map[string]any{"table_view": true}}), &created, 201)
+	id := created.ID
+	var l lists.List
+	a.must("GET", "/lists/"+id, nil, &l, 200)
+	if len(l.Answers) != 1 || l.Answers[0].Label != "Buchen" || !l.Answers[0].Counts || l.Answers[0].ID == "" {
+		t.Fatalf("answers: %+v", l.Answers)
+	}
+	book := l.Answers[0].ID
+	t1 := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1, "capacity": -1}, nil, 400)
+	var slot struct{ ID int64 }
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1, "capacity": 1}, &slot, 201)
+	ans := func(c *client, v string, want int) {
+		c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", id, slot.ID), map[string]string{"answer": v}, nil, want)
+	}
+	view := func(c *client) lists.ItemsView {
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+		return v
+	}
+	ans(anna, "yes", 400) // not an option of this list
+	ans(anna, book, 200)
+	ans(bert, book, 409) // the only place is taken
+	v := view(bert)
+	if !v.TableView || !v.Items[0].Full || v.Items[0].Capacity != 1 || v.Items[0].Counts[book] != 1 || len(v.Answers) != 1 {
+		t.Fatalf("full slot: %+v", v)
+	}
+	ans(anna, book, 200) // the own place stays bookable
+	ans(anna, "", 200)
+	ans(bert, book, 200) // free again
+	if v := view(bert); len(v.Items[0].Checkers) != 1 || !v.Items[0].Checkers[0].Me || v.Items[0].Checkers[0].Ref == 0 {
+		t.Fatalf("own mark: %+v", v.Items[0].Checkers)
+	}
+	// renaming keeps the id; removing a given answer is refused
+	upd := func(answers []map[string]any, settings map[string]any, want int) {
+		a.must("PUT", "/lists/"+id, base(map[string]any{"answers": answers, "settings": settings}), nil, want)
+	}
+	upd([]map[string]any{{"id": book, "label": "Reservieren", "counts": true}, {"label": "Lieber nicht"}}, nil, 200)
+	upd([]map[string]any{{"label": "Neu", "counts": true}}, nil, 409)
+	a.must("PUT", "/lists/"+id, base(nil), nil, 200) // without answers: unchanged
+	a.must("GET", "/lists/"+id, nil, &l, 200)
+	if len(l.Answers) != 2 || l.Answers[0].ID != book || l.Answers[0].Label != "Reservieren" {
+		t.Fatalf("renamed: %+v", l.Answers)
+	}
+	// others' answers only after the end
+	upd([]map[string]any{{"id": book, "label": "Reservieren", "counts": true}, {"id": l.Answers[1].ID, "label": "Lieber nicht"}},
+		map[string]any{"results_after_close": true}, 200)
+	if v := view(anna); !v.ResultsHidden || len(v.Items[0].Checkers) != 0 || v.Items[0].Counts != nil || !v.Items[0].Full {
+		t.Fatalf("hidden for anna: %+v", v.Items[0])
+	}
+	if v := view(a); v.ResultsHidden || v.Items[0].Counts[book] != 1 {
+		t.Fatalf("manager: %+v", v.Items[0])
+	}
+	// the default options are stored as none
+	var plain struct{ ID string }
+	a.must("POST", "/lists", base(map[string]any{"answers": []map[string]any{{"id": "yes", "counts": true}, {"id": "maybe"}, {"id": "no"}}}), &plain, 201)
+	a.must("GET", "/lists/"+plain.ID, nil, &l, 200)
+	if l.Answers != nil {
+		t.Fatalf("default answers stored: %+v", l.Answers)
+	}
+}

@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=18';
-import { api, get, post, put, del, ApiError } from './api.js?v=18';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=18';
-import * as passkey from './passkey.js?v=18';
-import * as notify from './notify.js?v=18';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=19';
+import { api, get, post, put, del, ApiError } from './api.js?v=19';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=19';
+import * as passkey from './passkey.js?v=19';
+import * as notify from './notify.js?v=19';
 
-export const APP_VERSION = '18';
+export const APP_VERSION = '19';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -831,13 +831,18 @@ function dateDialog(list, it, reload, onSave) {
   const end = h('input', { type: 'datetime-local', value: toLocalInput(it?.ends_at) });
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
+  const cap = h('input', { type: 'number', min: '0', max: '10000', step: '1', inputmode: 'numeric', value: it ? (it.capacity || '') : (state.lastCapacity || '') });
   const err = errBox();
   const dlg = dialog(it ? t('dates.edit_title') : t('dates.add'), [
     field(t('dates.start'), start, { required: true }), field(t('dates.end'), end, { help: t('dates.end_help') }),
-    field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('items.description'), desc), err], [
+    field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('dates.capacity'), cap, { help: t('dates.capacity_help') }),
+    field(t('items.description'), desc), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value.trim(), description: desc.value.trim(), starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value) };
+      const body = { title: title.value.trim(), description: desc.value.trim(), starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value),
+        capacity: cap.value === '' ? 0 : Number(cap.value) };
       try {
+        if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
+        state.lastCapacity = body.capacity || ''; // the next date gets the same number of places
         if (onSave) {
           if (!body.starts_at || (body.ends_at && new Date(body.ends_at) <= new Date(body.starts_at))) throw new ApiError(400, 'bad_request', 'err.date_times');
           dlg.close(); onSave(body); return;
@@ -850,6 +855,12 @@ function dateDialog(list, it, reload, onSave) {
   start.focus();
 }
 
+// date finding: answer options (own labels or the built-in yes, maybe, no)
+const DEFAULT_ANSWERS = [{ id: 'yes', label: '', counts: true }, { id: 'maybe', label: '', counts: false }, { id: 'no', label: '', counts: false }];
+const ansLabel = (a) => (a ? a.label || t('dates.a_' + a.id) : '');
+const ansOf = (v, id) => v.answers.find(a => a.id === id);
+const myPromise = (v, it) => !!ansOf(v, it.my_answer)?.counts;
+
 function showDates(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
@@ -861,44 +872,100 @@ function showDates(v, focusId) {
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
   if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => dateDialog(list, null, reload) }, t('dates.add'))));
-  const answers = ['yes', 'maybe', 'no', ''];
-  const li = v.items.map(it => {
+  if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('dates.results_hidden')));
+  // full dates are hidden for those without a place (managers see them)
+  const items = v.items.filter(it => !it.full || myPromise(v, it) || list.can_manage || it.chosen);
+  const hiddenFull = v.items.length - items.length;
+  if (hiddenFull) parts.push(h('p', { class: 'notice' }, t(hiddenFull === 1 ? 'dates.full_hidden_1' : 'dates.full_hidden_n', { n: hiddenFull })));
+  // view: list (cards) or table; the default comes from the list, everyone may switch
+  const viewKey = 'tt-dates-view';
+  const view = localStorage.getItem(viewKey) || (v.table_view ? 'table' : 'list');
+  if (items.length) {
+    parts.push(h('fieldset', { class: 'inline view-switch no-print' }, h('legend', {}, t('dates.view')),
+      ['list', 'table'].map(k => {
+        const r = h('input', { type: 'radio', name: 'dates-view', id: `dates-view-${k}`, value: k, checked: view === k });
+        r.addEventListener('change', () => { localStorage.setItem(viewKey, k); showDates(v, r.id); });
+        return field(t('dates.view_' + k), r);
+      })));
+  }
+  // answer options the caller may pick for a date ('' = no answer)
+  const options = (it) => ['', ...v.answers.filter(a => !(a.counts && it.full && !myPromise(v, it))).map(a => a.id)];
+  const answerText = (a) => (a ? ansLabel(ansOf(v, a)) : t('dates.a_none'));
+  const save = async (it, a, focus) => {
     const label = dateText(it);
-    const facts = [t('dates.counts', it)];
-    if (it.chosen) facts.push(t('dates.chosen'));
-    else if (it.best) facts.push(t('dates.best'));
-    const stateId = `date-${it.id}-state`;
-    const group = it.may_check ? h('fieldset', { class: 'inline answers', 'aria-describedby': stateId }, h('legend', {}, t('dates.your_answer')),
-      answers.map(a => {
-        const r = h('input', { type: 'radio', name: `date-${it.id}`, id: `date-${it.id}-${a || 'none'}`, value: a, checked: it.my_answer === a });
-        r.addEventListener('change', async () => {
-          try { await put(`/lists/${id}/items/${it.id}/answer`, { answer: a }); announce(t('dates.answered', { date: label, answer: t('dates.a_' + (a || 'none')) })); reload(r.id); }
-          catch (e) { announce(errText(e)); reload(); }
-        });
-        return field(t('dates.a_' + (a || 'none')), r);
-      })) : (it.my_answer ? h('p', {}, t('dates.your_answer_is', { answer: t('dates.a_' + it.my_answer) })) : null);
-    return h('li', { class: 'item card' + (it.chosen ? ' done' : '') },
-      h('h2', { class: 'h3' }, label),
-      h('p', { id: stateId, class: 'muted' }, facts.join(' · ')),
-      it.description ? h('p', { class: 'description' }, it.description) : null,
-      group,
-      it.checkers.length ? h('p', { class: 'muted' }, t('dates.who', { names: it.checkers.map(c => `${personName(c)}: ${t('dates.a_' + c.answer)}`).join(', ') })) : null,
-      list.can_manage ? h('div', { class: 'row-actions' },
-        it.chosen ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/choose`, { item: 0 }); announce(t('dates.unfixed')); reload(); } }, t('dates.unfix'))
-          : h('button', { class: 'btn small', onclick: () => confirmDialog(t('dates.fix_title'), t('dates.fix_text', { date: label }), t('dates.fix'), async () => { await post(`/lists/${id}/choose`, { item: it.id }); announce(t('dates.fixed', { date: label })); reload(); }) },
-            t('dates.fix'), h('span', { class: 'sr-only' }, ` ${label}`)),
-        h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
-        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
-          t('delete'), h('span', { class: 'sr-only' }, ` ${label}`)))
-        : it.own ? h('div', { class: 'row-actions' }, // own proposal (others may propose)
+    try { await put(`/lists/${id}/items/${it.id}/answer`, { answer: a }); announce(t('dates.answered', { date: label, answer: answerText(a) })); reload(focus); }
+    catch (e) { announce(errText(e)); reload(focus); }
+  };
+  const facts = (it) => {
+    const f = [v.results_hidden ? null : v.answers.map(a => `${ansLabel(a)} ${it.counts?.[a.id] || 0}`).join(' · ')];
+    if (it.capacity) f.push(it.full ? t('dates.full') : v.results_hidden ? t('dates.places_n', { n: it.capacity }) : t('dates.places_free', { free: it.capacity - it.yes, n: it.capacity }));
+    if (it.chosen) f.push(t('dates.chosen'));
+    else if (it.best) f.push(t('dates.best'));
+    return f.filter(Boolean).join(' · ');
+  };
+  if (!items.length) parts.push(h('p', { class: 'notice' }, t('dates.empty')));
+  else if (view === 'table') parts.push(datesTable(v, items, { options, answerText, save, facts }));
+  else {
+    const li = items.map(it => {
+      const label = dateText(it);
+      const stateId = `date-${it.id}-state`;
+      const group = it.may_check ? h('fieldset', { class: 'inline answers', 'aria-describedby': stateId }, h('legend', {}, t('dates.your_answer')),
+        options(it).map(a => {
+          const r = h('input', { type: 'radio', name: `date-${it.id}`, id: `date-${it.id}-${a || 'none'}`, value: a, checked: it.my_answer === a });
+          r.addEventListener('change', () => save(it, a, r.id));
+          return field(answerText(a), r);
+        })) : (it.my_answer ? h('p', {}, t('dates.your_answer_is', { answer: answerText(it.my_answer) })) : null);
+      return h('li', { class: 'item card' + (it.chosen ? ' done' : '') },
+        h('h2', { class: 'h3' }, label),
+        h('p', { id: stateId, class: 'muted' }, facts(it)),
+        it.description ? h('p', { class: 'description' }, it.description) : null,
+        group,
+        it.checkers.length && !v.results_hidden ? h('p', { class: 'muted' }, t('dates.who', { names: it.checkers.map(c => `${personName(c)}: ${answerText(c.answer)}`).join(', ') })) : null,
+        list.can_manage ? h('div', { class: 'row-actions' },
+          it.chosen ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/choose`, { item: 0 }); announce(t('dates.unfixed')); reload(); } }, t('dates.unfix'))
+            : h('button', { class: 'btn small', onclick: () => confirmDialog(t('dates.fix_title'), t('dates.fix_text', { date: label }), t('dates.fix'), async () => { await post(`/lists/${id}/choose`, { item: it.id }); announce(t('dates.fixed', { date: label })); reload(); }) },
+              t('dates.fix'), h('span', { class: 'sr-only' }, ` ${label}`)),
           h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
           h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
-            t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null,
-      commentsBlock(list, it, label, reload));
-  });
-  parts.push(v.items.length ? h('ul', { class: 'items', 'aria-label': t('dates.list') }, li) : h('p', { class: 'notice' }, t('dates.empty')));
+            t('delete'), h('span', { class: 'sr-only' }, ` ${label}`)))
+          : it.own ? h('div', { class: 'row-actions' }, // own proposal (others may propose)
+            h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
+            h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+              t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null,
+        commentsBlock(list, it, label, reload));
+    });
+    parts.push(h('ul', { class: 'items', 'aria-label': t('dates.list') }, li));
+  }
   page(list.title, ...parts);
   if (focusId) document.getElementById(focusId)?.focus();
+}
+
+/** Table view: people as rows, dates as columns, the own row to answer, totals below. */
+function datesTable(v, items, { options, answerText, save, facts }) {
+  const capId = uid('cap');
+  const none = () => [h('span', { 'aria-hidden': 'true' }, '–'), h('span', { class: 'sr-only' }, t('dates.a_none'))];
+  const people = new Map(); // other people by ref, in the order of their first answer
+  for (const it of items) for (const c of it.checkers) {
+    if (c.me) continue;
+    if (!people.has(c.ref)) people.set(c.ref, { name: personName(c), answers: {} });
+    people.get(c.ref).answers[it.id] = c.answer;
+  }
+  const head = h('tr', {}, h('th', { scope: 'col' }, t('dates.person')), items.map(it => h('th', { scope: 'col' }, dateText(it),
+    it.chosen ? h('span', { class: 'badge ok' }, ' ', t('dates.chosen')) : it.best ? h('span', { class: 'muted' }, ` (${t('dates.best')})`) : null)));
+  const mine = state.me ? h('tr', { class: 'mine' }, h('th', { scope: 'row' }, t('dates.you')), items.map(it => {
+    if (!it.may_check) return h('td', {}, it.my_answer ? answerText(it.my_answer) : none());
+    const sel = h('select', { id: `date-${it.id}-select`, 'aria-label': t('dates.your_answer_for', { date: dateText(it) }) },
+      options(it).map(a => h('option', { value: a, selected: it.my_answer === a }, answerText(a))));
+    sel.addEventListener('change', () => save(it, sel.value, sel.id));
+    return h('td', {}, sel);
+  })) : null;
+  const rows = [...people.values()].map(p => h('tr', {}, h('th', { scope: 'row' }, p.name),
+    items.map(it => h('td', {}, p.answers[it.id] ? answerText(p.answers[it.id]) : none()))));
+  const foot = h('tr', {}, h('th', { scope: 'row' }, t('dates.total')), items.map(it => h('td', {}, facts(it))));
+  return h('div', {}, h('div', { class: 'table-wrap', role: 'region', 'aria-labelledby': capId, tabindex: '0' },
+    h('table', { class: 'dates-table' }, h('caption', { id: capId }, t('dates.table_caption')),
+      h('thead', {}, head), h('tbody', {}, mine, rows), h('tfoot', {}, foot))),
+    h('p', { class: 'help no-print' }, t('dates.table_help')));
 }
 
 function pollDialog(list, it, reload) {
@@ -1217,8 +1284,37 @@ async function editList(id, type) {
   };
   drawInvite();
 
+  // date finding: answer options (default yes, maybe, no), add and remove
+  let answersBox = null;
+  const answerRows = [];
+  if (state.site.list_types.find(x => x.id === lt.id)?.model === 'dates') {
+    const rowsBox = h('div', { class: 'stack' });
+    const status = h('p', { role: 'status', class: 'sr-only' });
+    const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => { addRow(null, true); status.textContent = t('answers.added'); } }, t('answers.add'));
+    const renumber = () => {
+      answerRows.forEach((r, i) => { r.fs.querySelector('legend').textContent = t('answers.n', { n: i + 1 }); r.remove.hidden = answerRows.length <= 1; });
+      addBtn.hidden = answerRows.length >= 6;
+    };
+    const addRow = (a, focus) => {
+      const label = h('input', { type: 'text', maxlength: '40', value: a ? ansLabel(a) : '' });
+      const counts = h('input', { type: 'checkbox', checked: !!a?.counts });
+      const row = { id: a?.id, label, counts, builtin: a && !a.label ? t('dates.a_' + a.id) : null };
+      row.remove = h('button', { type: 'button', class: 'btn small danger', onclick: () => {
+        const i = answerRows.indexOf(row);
+        answerRows.splice(i, 1); row.fs.remove(); renumber();
+        status.textContent = t('answers.removed');
+        (answerRows[i] || answerRows[i - 1]).label.focus();
+      } }, t('answers.remove'));
+      row.fs = h('fieldset', { class: 'card answer-row' }, h('legend', {}), field(t('answers.label'), label, { required: true }),
+        field(t('answers.counts'), counts, { help: t('answers.counts_help') }), row.remove);
+      answerRows.push(row); rowsBox.append(row.fs); renumber();
+      if (focus) label.focus();
+    };
+    (list?.answers?.length ? list.answers : DEFAULT_ANSWERS).forEach(a => addRow(a));
+    answersBox = h('section', {}, h('h2', {}, t('answers.title')), h('p', { class: 'help' }, t('answers.help')), rowsBox, addBtn, status);
+  }
   // less important, optional settings: folded away so the form stays clear
-  const more = h('details', { class: 'more-settings' }, h('summary', {}, t('edit.more')),
+  const more = h('details', { class: 'more-settings' }, h('summary', {}, t('edit.more')), answersBox,
     settingInputs.length ? h('section', {}, h('h2', {}, t('edit.rules')), settingInputs) : null,
     h('section', {}, h('h2', {}, t('edit.more_access')),
       field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
@@ -1234,7 +1330,7 @@ async function editList(id, type) {
     const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => dateDialog(null, null, null, (b) => { pending.push(b); draw(); announce(t('dates.added', { date: dateText(b) })); addBtn.focus(); }) }, t('dates.add_new'));
     const draw = () => {
       none.hidden = pending.length > 0;
-      ul.replaceChildren(...pending.map((b, i) => h('li', {}, dateText(b), ' ',
+      ul.replaceChildren(...pending.map((b, i) => h('li', {}, dateText(b), b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '', ' ',
         h('button', { type: 'button', class: 'btn small danger', onclick: () => {
           pending.splice(i, 1); draw(); announce(t('dates.removed', { date: dateText(b) })); addBtn.focus();
         } }, t('delete'), h('span', { class: 'sr-only' }, ` ${dateText(b)}`)))));
@@ -1252,7 +1348,9 @@ async function editList(id, type) {
         ...(list?.group_ids || []).filter(id => !groups.some(g => g.id === id))], // private groups of others stay
       allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
       publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
-      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
+      reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))),
+      answers: answersBox ? answerRows.map(r => ({ id: r.id, counts: r.counts.checked,
+        label: r.builtin !== null && [r.builtin, ''].includes(r.label.value.trim()) ? '' : r.label.value })) : undefined };
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
       else {

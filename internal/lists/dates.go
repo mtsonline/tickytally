@@ -15,23 +15,23 @@ import (
 	"github.com/mtsonline/tickytally/internal/push"
 )
 
-// Answer sets the caller's answer to a proposed date: yes, maybe, no or
-// "" (remove). Answers are closed once the date is fixed.
+// Answer sets the caller's answer to a proposed date: the id of an answer
+// option or "" (remove). Answers are closed once the date is fixed; a promise
+// needs a free place.
 func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id int64, answer string) error {
 	if p == nil {
 		return apperr.Unauthorized("err.login_needed")
 	}
-	switch answer {
-	case "", "yes", "maybe", "no":
-	default:
-		return apperr.BadRequest("err.answer")
-	}
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		l, it, err := s.itemFor(ctx, tx, p, pid, id)
+		l, it, err := s.itemFor(ctx, tx, p, pid, id) // the list row is locked: places are counted one after the other
 		if err != nil {
 			return err
 		}
 		if def, _ := itemDef(l); !def.Dates() {
+			return apperr.BadRequest("err.answer")
+		}
+		opt, ok := findAnswer(l.dateAnswers(), answer)
+		if answer != "" && !ok {
 			return apperr.BadRequest("err.answer")
 		}
 		if !it.MayCheck {
@@ -39,6 +39,22 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 				return apperr.Conflict("err.date_fixed")
 			}
 			return apperr.Forbidden("err.forbidden")
+		}
+		if opt.Counts && it.Capacity > 0 {
+			promises := []string{}
+			for _, a := range l.dateAnswers() {
+				if a.Counts {
+					promises = append(promises, a.ID)
+				}
+			}
+			var taken int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_marks WHERE item_id=$1 AND user_id<>$2 AND answer = ANY($3)`,
+				id, p.UserID, promises).Scan(&taken); err != nil {
+				return err
+			}
+			if taken >= it.Capacity {
+				return apperr.Conflict("err.slot_full")
+			}
 		}
 		if answer == "" {
 			_, err = tx.Exec(ctx, `DELETE FROM item_marks WHERE item_id=$1 AND user_id=$2`, id, p.UserID)

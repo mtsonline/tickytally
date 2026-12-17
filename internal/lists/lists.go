@@ -56,6 +56,7 @@ type List struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"`
+	Answers       []DateAnswer   `json:"answers"`         // date finding: answer options (null: yes, maybe, no)
 	Removed       []Column       `json:"removed_columns"` // removed columns, can be restored (managers only)
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
@@ -97,6 +98,7 @@ type Input struct {
 	PublishAt     *time.Time     `json:"publish_at"`
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"` // minutes before closes_at
+	Answers       []DateAnswer   `json:"answers"`   // date finding: answer options (null: default, on change: keep)
 }
 
 // Review counts the review requests of a list and their confirmations.
@@ -240,6 +242,14 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 	if err := clean(&in, def, nil); err != nil {
 		return "", err
 	}
+	var answers []DateAnswer
+	if def.Dates() && in.Answers != nil {
+		a, err := cleanAnswers(in.Answers, nil, nil)
+		if err != nil {
+			return "", err
+		}
+		answers = a
+	}
 	pid := publicID()
 	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		var id int64
@@ -247,9 +257,9 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		set, _ := json.Marshal(in.Settings)
 		rem, _ := json.Marshal(in.Reminders)
 		if err := tx.QueryRow(ctx, `INSERT INTO lists (public_id, type, owner_id, title, description, columns, settings, visibility, allow_guests, entries_public, closed,
-			publish_at, closes_at, reminders)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, pid, in.Type, p.UserID, in.Title, in.Description, cols, set,
-			in.Visibility, in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem).Scan(&id); err != nil {
+			publish_at, closes_at, reminders, answers)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, pid, in.Type, p.UserID, in.Title, in.Description, cols, set,
+			in.Visibility, in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem, answersJSON(answers)).Scan(&id); err != nil {
 			return err
 		}
 		if err := resetReminders(ctx, tx, id); err != nil {
@@ -305,13 +315,13 @@ const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,
 	coalesce(array(SELECT group_id FROM list_groups g WHERE g.list_id=l.id ORDER BY group_id), '{}'),
 	l.publish_at, l.closes_at, l.reminders, l.removed_columns,
 	(SELECT count(*) FROM reviews r WHERE r.list_id=l.id), (SELECT count(*) FROM reviews r WHERE r.list_id=l.id AND r.confirmed_at IS NOT NULL),
-	coalesce(l.invite_token, '')`
+	coalesce(l.invite_token, ''), l.answers`
 
 func scanList(row pgx.Row) (*List, error) {
 	l := &List{}
 	err := row.Scan(&l.ID, &l.PublicID, &l.Type, &l.OwnerID, &l.OwnerName, &l.Title, &l.Description, &l.Columns, &l.Settings,
 		&l.Visibility, &l.AllowGuests, &l.EntriesPublic, &l.Closed, &l.CreatedAt, &l.UpdatedAt, &l.deleted, &l.GroupIDs,
-		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Removed, &l.Review.Requested, &l.Review.Confirmed, &l.inviteTok)
+		&l.PublishAt, &l.ClosesAt, &l.Reminders, &l.Removed, &l.Review.Requested, &l.Review.Confirmed, &l.inviteTok, &l.Answers)
 	now := time.Now()
 	l.Expired = l.ClosesAt != nil && !now.Before(*l.ClosesAt)
 	l.Published = l.PublishAt == nil || !now.Before(*l.PublishAt)
@@ -530,13 +540,24 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := clean(&in, def, known); err != nil {
 			return err
 		}
+		answers := l.Answers // not sent: unchanged
+		if def.Dates() && in.Answers != nil {
+			used, err := usedAnswers(ctx, tx, l.ID)
+			if err != nil {
+				return err
+			}
+			if answers, err = cleanAnswers(in.Answers, l.dateAnswers(), used); err != nil {
+				return err
+			}
+		}
+		in.Answers = answers
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
 		rem, _ := json.Marshal(in.Reminders)
 		removed, _ := json.Marshal(removedColumns(l, in.Columns))
 		if _, err := tx.Exec(ctx, `UPDATE lists SET title=$2, description=$3, columns=$4, settings=$5, visibility=$6, allow_guests=$7,
-			entries_public=$8, closed=$9, publish_at=$10, closes_at=$11, reminders=$12, removed_columns=$13, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
-			in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem, removed); err != nil {
+			entries_public=$8, closed=$9, publish_at=$10, closes_at=$11, reminders=$12, removed_columns=$13, answers=$14, updated_at=now() WHERE id=$1`, l.ID, in.Title, in.Description, cols, set, in.Visibility,
+			in.AllowGuests, in.EntriesPublic, in.Closed, in.PublishAt, in.ClosesAt, rem, removed, answersJSON(answers)); err != nil {
 			return err
 		}
 		if err := resetReminders(ctx, tx, l.ID); err != nil {

@@ -3398,6 +3398,30 @@
        "maximum": 86400
       },
       "description": "reminder mails, minutes before closes_at"
+     },
+     "answers": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "description": "date finding: answer options (null: yes, maybe, no; when changing a list, null keeps them)",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "empty for a new option"
+        },
+        "label": {
+         "type": "string",
+         "description": "empty: built-in option, translated by its id"
+        },
+        "counts": {
+         "type": "boolean",
+         "description": "counts as acceptance (places, best date)"
+        }
+       }
+      }
      }
     }
    },
@@ -4325,6 +4349,21 @@
      "own": {
       "type": "boolean",
       "description": "date finding: the caller proposed this date and may change or delete it"
+     },
+     "capacity": {
+      "type": "integer",
+      "description": "date finding: places (0 = unlimited)"
+     },
+     "full": {
+      "type": "boolean",
+      "description": "date finding: all places are taken"
+     },
+     "counts": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "description": "date finding: number of answers per option (missing while results are hidden)"
      }
     }
    },
@@ -4370,6 +4409,10 @@
        "null"
       ],
       "format": "date-time"
+     },
+     "capacity": {
+      "type": "integer",
+      "description": "date finding: places (0 = unlimited)"
      }
     },
     "description": "Checklists need a title; date findings need starts_at (title optional)."

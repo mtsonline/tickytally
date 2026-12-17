@@ -640,6 +640,17 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(first.getByRole('radio', { name: 'Ja' })).toBeFocused();
   await expect(first.getByText('Ja 1 · Vielleicht 0 · Nein 0 · beste Wahl')).toBeVisible();
   await checkA11y(page, 'date finding');
+  // table view: people as rows, the own answer with a select; the choice stays
+  await page.getByRole('radio', { name: 'Tabelle' }).check();
+  const table = page.getByRole('table', { name: 'Antworten je Termin' });
+  await expect(table).toBeVisible();
+  await checkA11y(page, 'date finding table');
+  await table.getByRole('combobox', { name: /Saal 2$/ }).selectOption({ label: 'Vielleicht' });
+  await expect(page.locator('#live')).toContainText('Vielleicht gespeichert');
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Antworten je Termin' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Liste' }).check();
+  await expect(page.getByRole('table')).toHaveCount(0);
   await page.getByRole('button', { name: 'Erinnerung senden' }).click();
   const remind = page.getByRole('dialog', { name: 'Erinnerung senden?' });
   await checkA11y(page, 'remind dialog');
@@ -650,8 +661,29 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Termin festlegen?' }).getByRole('button', { name: 'Diesen Termin festlegen' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Der Termin steht fest' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Kalenderdatei herunterladen' })).toBeVisible();
-  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Deine Antwort' })).toHaveCount(0);
   await checkA11y(page, 'date finding fixed');
+
+  // office hours: one own answer "Buchen", one place per date
+  await menu(page, 'Neue Terminfindung');
+  await page.getByLabel('Titel').fill('Sprechstunde');
+  await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
+  const slot = page.getByRole('dialog', { name: 'Termin vorschlagen' });
+  await slot.getByLabel('Beginn').fill('2030-06-03T09:00');
+  await slot.getByLabel('Plätze (optional)').fill('1');
+  await slot.getByRole('button', { name: 'Speichern' }).click();
+  await expect(slot).toBeHidden();
+  await moreSettings(page);
+  await page.getByRole('group', { name: 'Antwort 3' }).getByRole('button', { name: 'Antwort entfernen' }).click();
+  await page.getByRole('group', { name: 'Antwort 2' }).getByRole('button', { name: 'Antwort entfernen' }).click();
+  await expect(page.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort')).toBeFocused();
+  await page.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort').fill('Buchen');
+  await checkA11y(page, 'answer options');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sprechstunde' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Buchen' }).check();
+  await expect(page.getByText('Buchen 1 · ausgebucht')).toBeVisible();
+  await checkA11y(page, 'office hours');
 
   // poll: one answer, anonymous; the new vote replaces the old one
   await menu(page, 'Listen');

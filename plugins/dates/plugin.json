@@ -16,7 +16,13 @@
       "settings": [
         { "key": "others_propose", "type": "boolean", "default": false,
           "label": { "de": "Andere dürfen Termine vorschlagen", "en": "Others may propose dates" },
-          "help": { "de": "Wer mitmachen darf, kann eigene Terminvorschläge hinzufügen und diese ändern oder löschen, solange noch kein Termin festgelegt ist.", "en": "Everyone who may take part can add own proposed dates and change or delete them while no date is fixed yet." } }
+          "help": { "de": "Wer mitmachen darf, kann eigene Terminvorschläge hinzufügen und diese ändern oder löschen, solange noch kein Termin festgelegt ist.", "en": "Everyone who may take part can add own proposed dates and change or delete them while no date is fixed yet." } },
+        { "key": "table_view", "type": "boolean", "default": false,
+          "label": { "de": "Tabelle als Standardansicht", "en": "Table as default view" },
+          "help": { "de": "Personen als Zeilen, Termine als Spalten; gut am großen Bildschirm. Jede Person kann selbst zwischen Liste und Tabelle umschalten.", "en": "People as rows, dates as columns; good on a large screen. Everyone can switch between list and table." } },
+        { "key": "results_after_close", "type": "boolean", "default": false,
+          "label": { "de": "Antworten der anderen erst nach dem Ende zeigen", "en": "Show the answers of others only after the end" },
+          "help": { "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.", "en": "Until the list is closed, everyone sees only their own answers; managers see everything." } }
       ]
     }
   ]
