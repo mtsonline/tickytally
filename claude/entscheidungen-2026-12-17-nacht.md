@@ -16,3 +16,7 @@
 
 ## Arbeitszeit
 - Verbrauch 00:45: 25 %. Spätestens 02:45 pausieren und Stand dokumentieren; Martin entscheidet morgen übers Weitermachen.
+
+## Konto löschen (17.12.2026)
+- Einträge bleiben, werden anonymisiert: Konto ohne Name und Mail, Passkeys, Schlüssel und Sitzungen gelöscht.
+- Werte von Freitext- und Mail-Spalten werden mit entfernt (können Namen enthalten).

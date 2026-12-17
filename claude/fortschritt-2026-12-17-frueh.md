@@ -28,12 +28,11 @@ Druckansicht (PR #8, gemergt): Knopf „Drucken (auch als PDF)“ in der Liste; 
 
 Branch `v1-konto-loeschen`: Konto löschen (Martin 17.12.: Einträge anonymisieren). `DELETE /api/v1/me` mit `{"confirm": eigene Mail}`.
 - Konto bleibt als `kind='deleted'` ohne Name, Mail `deleted-<id>@deleted.invalid`, gesperrt; Sitzungen, Passkeys, Schlüssel, Gruppen, Rollen, Reviews, Login-Links und ungesendete Mails werden gelöscht, gesendete Mails anonymisiert.
-- Einträge bleiben; Werte von Text- und Mail-Spalten werden entfernt (können Namen enthalten), Auswahl/Zahl/Datum/Häkchen bleiben. Anzeige „Gelöschtes Konto“.
+- Einträge bleiben; Werte von Text- und Mail-Spalten werden entfernt (können Namen enthalten; Martin bestätigt 17.12.), Auswahl/Zahl/Datum/Häkchen bleiben. Anzeige „Gelöschtes Konto“.
 - Wer noch eigene Listen besitzt, muss sie vorher löschen. Der letzte Admin kann sich nicht löschen.
 - Die Mail-Adresse ist danach frei; ein neues Konto sieht die alten Einträge nicht.
 
 ## Offen / nächste Schritte (Version 1)
 - DSGVO: Aufbewahrungsfristen klären (Papierkorb, Protokoll mit Mail-Adressen, Metadaten gesendeter Mails).
-- Martin fragen: Freitext beim Konto-Löschen entfernen (so gebaut) oder behalten?
 - Lizenz festlegen (Vorschlag Apache-2.0). CLAUDE.md für das Repo vorschlagen (braucht Martins Freigabe).
 - Branches `kern-mvp` und `v1-zeitplan-review` auf GitHub löschen (Proxy verbietet es hier, Martin macht es).
