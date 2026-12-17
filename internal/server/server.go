@@ -1327,12 +1327,13 @@ func (s *Server) answerItem(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		return err
 	}
 	var in struct {
-		Answer string `json:"answer"`
+		Answer  string `json:"answer"`
+		Checked *bool  `json:"checked"` // multiple answers: add (true) or take back (false)
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if err := s.Lists.Answer(r.Context(), p, r.PathValue("id"), id, in.Answer); err != nil {
+	if err := s.Lists.Answer(r.Context(), p, r.PathValue("id"), id, in.Answer, in.Checked); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

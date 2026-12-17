@@ -77,6 +77,11 @@ section { margin-block: 1.5rem; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.danger { color: var(--danger); border-color: var(--danger); }
 .btn.small { min-height: 44px; padding: .25rem .8rem; font-size: 1rem; }
+/* toggle button (one answer): pressed shows a check mark, not only a colour */
+.btn.toggle::before { content: ""; inline-size: 1.1em; block-size: 1.1em; border: 2px solid currentColor; border-radius: 4px; flex: none; }
+.btn.toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.toggle[aria-pressed="true"]::before { content: "✓" / ""; display: grid; place-items: center; line-height: 1; border-color: currentColor; }
+@media (forced-colors: active) { .btn.toggle[aria-pressed="true"] { border-width: 3px; } }
 .actions, .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
 .row-actions { margin: 0; }
 .row-actions.inline { display: inline-flex; margin-left: .5rem; vertical-align: middle; }

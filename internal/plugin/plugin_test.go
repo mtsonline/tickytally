@@ -28,6 +28,9 @@ func TestInvalidManifests(t *testing.T) {
 		"default list perm":     `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"permissions":[{"key":"x.y","scope":"list","default":true,"label":{"de":"a","en":"a"}}]}`,
 		"list create_perm":      `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","scope":"list","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create"}]}`,
 		"bad version":           `{"id":"x","name":{"de":"x","en":"x"},"version":"1","kinds":["core"]}`,
+		"choice default":        `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"choice","options":[{"value":"a","label":{"de":"a","en":"a"}},{"value":"b","label":{"de":"b","en":"b"}}],"default":"c","label":{"de":"a","en":"a"}}]}]}`,
+		"options on boolean":    `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"boolean","options":[{"value":"a","label":{"de":"a","en":"a"}},{"value":"b","label":{"de":"b","en":"b"}}],"default":true,"label":{"de":"a","en":"a"}}]}]}`,
+		"setting twice":         `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"boolean","default":true,"label":{"de":"a","en":"a"}},{"key":"v","type":"boolean","default":true,"label":{"de":"a","en":"a"}}]}]}`,
 	}
 	for name, raw := range bad {
 		if _, err := plugin.Parse([]byte(raw)); err == nil {

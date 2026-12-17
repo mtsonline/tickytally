@@ -707,9 +707,38 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'answer options');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sprechstunde' })).toBeVisible();
-  await page.getByRole('radio', { name: 'Buchen' }).check();
+  // only one answer: a toggle button instead of radio buttons
+  const book = page.getByRole('button', { name: 'Buchen', exact: true });
+  await book.click();
+  await expect(book).toHaveAttribute('aria-pressed', 'true');
+  await expect(book).toBeFocused();
   await expect(page.getByText('Buchen 1 · ausgebucht')).toBeVisible();
   await checkA11y(page, 'office hours');
+  await book.click();
+  await expect(book).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#live')).toContainText('Buchen entfernt');
+
+  // several answers per date, shown first as a table
+  await page.evaluate(() => localStorage.removeItem('tt-dates-view'));
+  await menu(page, 'Neue Terminfindung');
+  await page.getByLabel('Titel').fill('Chorwoche');
+  await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
+  const week = page.getByRole('dialog', { name: 'Termin vorschlagen' });
+  await week.getByLabel('Beginn').fill('2030-07-01T19:00');
+  await week.getByRole('button', { name: 'Speichern' }).click();
+  await expect(week).toBeHidden();
+  await moreSettings(page);
+  await page.getByLabel('Mehrfachauswahl').check();
+  await page.getByLabel('Standardansicht').selectOption({ label: 'Tabelle' });
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const multi = page.getByRole('table', { name: 'Antworten je Termin' });
+  await expect(multi).toBeVisible();
+  await multi.getByRole('checkbox', { name: /^Ja / }).check();
+  await expect(page.locator('#live')).toContainText('Ja gespeichert');
+  await multi.getByRole('checkbox', { name: /^Vielleicht / }).check();
+  await expect(multi.getByRole('checkbox', { name: /^Ja / })).toBeChecked();
+  await expect(multi.getByRole('checkbox', { name: /^Vielleicht / })).toBeChecked();
+  await checkA11y(page, 'several answers');
 
   // poll: one answer, anonymous; the new vote replaces the old one
   await menu(page, 'Listen');

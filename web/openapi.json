@@ -2169,7 +2169,7 @@
           },
           "multiple": {
            "type": "boolean",
-           "description": "Poll: several answers allowed"
+           "description": "Poll or date finding: several answers allowed"
           },
           "anonymous": {
            "type": "boolean",
@@ -2182,6 +2182,34 @@
           "voters": {
            "type": "integer",
            "description": "Poll: people who voted (0 while results are hidden)"
+          },
+          "may_propose": {
+           "type": "boolean",
+           "description": "Checklist or date finding: the caller may add own points or dates"
+          },
+          "answers": {
+           "type": "array",
+           "description": "Date finding: answer options",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "label": {
+              "type": "string",
+              "description": "empty: built-in option, translated by its id"
+             },
+             "counts": {
+              "type": "boolean",
+              "description": "counts as acceptance (places, best date)"
+             }
+            }
+           }
+          },
+          "default_view": {
+           "type": "string",
+           "description": "Date finding: view shown first (list, grid or table)"
           }
          }
         }
@@ -2488,7 +2516,7 @@
   "/lists/{id}/items/{iid}/answer": {
    "put": {
     "operationId": "answerDate",
-    "summary": "Answer a proposed date (yes, maybe, no; empty removes). Closed once the date is fixed.",
+    "summary": "Answer a proposed date (an answer option; empty removes all own answers). With multiple answers, checked sets or removes one answer. Closed once the date is fixed.",
     "parameters": [
      {
       "name": "id",
@@ -2519,12 +2547,11 @@
         "properties": {
          "answer": {
           "type": "string",
-          "enum": [
-           "",
-           "yes",
-           "maybe",
-           "no"
-          ]
+          "pattern": "^([a-z0-9]{1,12})?$"
+         },
+         "checked": {
+          "type": "boolean",
+          "description": "Multiple answers: true adds, false removes this answer (required then)"
          }
         }
        }
@@ -4221,12 +4248,15 @@
      },
      "answer": {
       "type": "string",
-      "enum": [
-       "yes",
-       "maybe",
-       "no"
-      ],
-      "description": "Date finding"
+      "pattern": "^[a-z0-9]{1,12}$",
+      "description": "Date finding: id of an answer option (built-in yes, maybe, no or own options)"
+     },
+     "answers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Date finding: all answers of the person (several when multiple answers are allowed)"
      }
     }
    },
@@ -4335,12 +4365,7 @@
      },
      "my_answer": {
       "type": "string",
-      "enum": [
-       "",
-       "yes",
-       "maybe",
-       "no"
-      ]
+      "description": "Date finding: the own (first) answer, empty without one"
      },
      "best": {
       "type": "boolean",
@@ -4364,6 +4389,16 @@
        "type": "integer"
       },
       "description": "date finding: number of answers per option (missing while results are hidden)"
+     },
+     "my_answers": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      },
+      "description": "Date finding: all own answers"
      }
     }
    },

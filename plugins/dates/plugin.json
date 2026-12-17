@@ -1,28 +1,112 @@
 {
   "id": "dates",
-  "name": { "de": "Terminfindung", "en": "Date finding" },
+  "name": {
+    "de": "Terminfindung",
+    "en": "Date finding"
+  },
   "version": "0.1.0",
-  "kinds": ["list_type"],
+  "kinds": [
+    "list_type"
+  ],
   "permissions": [
-    { "key": "dates.create", "label": { "de": "Terminfindungen anlegen", "en": "Create date findings" }, "default": true }
+    {
+      "key": "dates.create",
+      "label": {
+        "de": "Terminfindungen anlegen",
+        "en": "Create date findings"
+      },
+      "default": true
+    }
   ],
   "list_types": [
     {
       "id": "dates",
-      "label": { "de": "Terminfindung", "en": "Date finding" },
-      "description": { "de": "Termine vorschlagen, alle antworten mit Ja, Vielleicht oder Nein, dann den Termin festlegen.", "en": "Propose dates, everyone answers yes, maybe or no, then fix the date." },
+      "label": {
+        "de": "Terminfindung",
+        "en": "Date finding"
+      },
+      "description": {
+        "de": "Termine vorschlagen, alle antworten mit Ja, Vielleicht oder Nein, dann den Termin festlegen.",
+        "en": "Propose dates, everyone answers yes, maybe or no, then fix the date."
+      },
       "create_perm": "dates.create",
       "model": "dates",
       "settings": [
-        { "key": "others_propose", "type": "boolean", "default": false,
-          "label": { "de": "Andere dürfen Termine vorschlagen", "en": "Others may propose dates" },
-          "help": { "de": "Wer mitmachen darf, kann eigene Terminvorschläge hinzufügen und diese ändern oder löschen, solange noch kein Termin festgelegt ist.", "en": "Everyone who may take part can add own proposed dates and change or delete them while no date is fixed yet." } },
-        { "key": "table_view", "type": "boolean", "default": false,
-          "label": { "de": "Tabelle als Standardansicht", "en": "Table as default view" },
-          "help": { "de": "Personen als Zeilen, Termine als Spalten; gut am großen Bildschirm. Jede Person kann selbst zwischen Liste und Tabelle umschalten.", "en": "People as rows, dates as columns; good on a large screen. Everyone can switch between list and table." } },
-        { "key": "results_after_close", "type": "boolean", "default": false,
-          "label": { "de": "Antworten der anderen erst nach dem Ende zeigen", "en": "Show the answers of others only after the end" },
-          "help": { "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.", "en": "Until the list is closed, everyone sees only their own answers; managers see everything." } }
+        {
+          "key": "others_propose",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Andere dürfen Termine vorschlagen",
+            "en": "Others may propose dates"
+          },
+          "help": {
+            "de": "Wer mitmachen darf, kann eigene Terminvorschläge hinzufügen und diese ändern oder löschen, solange noch kein Termin festgelegt ist.",
+            "en": "Everyone who may take part can add own proposed dates and change or delete them while no date is fixed yet."
+          }
+        },
+        {
+          "key": "results_after_close",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Antworten der anderen erst nach dem Ende zeigen",
+            "en": "Show the answers of others only after the end"
+          },
+          "help": {
+            "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.",
+            "en": "Until the list is closed, everyone sees only their own answers; managers see everything."
+          }
+        },
+        {
+          "key": "multiple_answers",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Mehrfachauswahl",
+            "en": "Several answers"
+          },
+          "help": {
+            "de": "Pro Termin können mehrere Antworten gewählt werden (Kontrollkästchen statt Auswahl).",
+            "en": "Several answers can be picked per date (checkboxes instead of a choice)."
+          }
+        },
+        {
+          "key": "default_view",
+          "type": "choice",
+          "default": "list",
+          "label": {
+            "de": "Standardansicht",
+            "en": "Default view"
+          },
+          "help": {
+            "de": "So wird die Liste zuerst angezeigt. Jede Person kann selbst umschalten; ihre Wahl bleibt im Browser gespeichert.",
+            "en": "How the list is shown first. Everyone can switch; their choice stays in their browser."
+          },
+          "options": [
+            {
+              "value": "list",
+              "label": {
+                "de": "Liste",
+                "en": "List"
+              }
+            },
+            {
+              "value": "grid",
+              "label": {
+                "de": "Raster",
+                "en": "Grid"
+              }
+            },
+            {
+              "value": "table",
+              "label": {
+                "de": "Tabelle",
+                "en": "Table"
+              }
+            }
+          ]
+        }
       ]
     }
   ]

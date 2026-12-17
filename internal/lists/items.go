@@ -28,7 +28,8 @@ type Person struct {
 	Name    string     `json:"name"`
 	Email   string     `json:"email,omitempty"`
 	At      *time.Time `json:"at,omitempty"`
-	Answer  string     `json:"answer,omitempty"`  // date finding: id of the answer option
+	Answer  string     `json:"answer,omitempty"`  // date finding: id of the (first) answer option
+	Answers []string   `json:"answers,omitempty"` // date finding: all answers of the person (several with multiple answers)
 	Deleted bool       `json:"deleted,omitempty"` // the account was deleted
 	Ref     int        `json:"ref,omitempty"`     // the same number for the same person within one view
 	Me      bool       `json:"me,omitempty"`      // the caller
@@ -60,7 +61,8 @@ type Item struct {
 	Counts      map[string]int `json:"counts,omitempty"` // date finding: number per answer option
 	Capacity    int            `json:"capacity"`         // date finding: places (0 = unlimited)
 	Full        bool           `json:"full"`             // all places are taken
-	MyAnswer    string         `json:"my_answer"`        // date finding: own answer (empty: none)
+	MyAnswer    string         `json:"my_answer"`        // date finding: own (first) answer (empty: none)
+	MyAnswers   []string       `json:"my_answers"`       // date finding: all own answers
 	Best        bool           `json:"best"`             // most promises (the built-in "maybe" counts half)
 	Assignees   []Person       `json:"assignees"`
 	Marks       int            `json:"marks"`    // how many have checked
@@ -88,7 +90,7 @@ type ItemsView struct {
 	Total         int          `json:"total"`             // points that count (for needed 0: those for the caller)
 	MayPropose    bool         `json:"may_propose"`       // date finding: the caller may add own proposed dates
 	Answers       []DateAnswer `json:"answers,omitempty"` // date finding: answer options
-	TableView     bool         `json:"table_view"`        // date finding: the table is the default view
+	DefaultView   string       `json:"default_view"`      // date finding: list, grid or table
 }
 
 // othersPropose: in a date finding everyone who may take part may propose
@@ -161,7 +163,11 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
 	if dates {
 		v.Answers = l.dateAnswers()
-		v.TableView, _ = l.Settings["table_view"].(bool)
+		v.DefaultView, _ = l.Settings["default_view"].(string)
+		if old, _ := l.Settings["table_view"].(bool); old && v.DefaultView == "" { // setting before default_view
+			v.DefaultView = "table"
+		}
+		v.Multiple, _ = l.Settings["multiple_answers"].(bool)
 		after, _ := l.Settings["results_after_close"].(bool)
 		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
 	}
@@ -233,6 +239,8 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if err != nil {
 		return nil, err
 	}
+	promised := map[[2]int64]bool{} // date finding: (item, person) already counted as a promise
+	seen := map[[2]int64]int{}      // date finding: (item, person) -> position in Checkers + 1
 	for rows.Next() {
 		var item, id int64
 		var name, email, kind, answer string
@@ -250,14 +258,18 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 			it.Yes++
 		} else {
 			a, _ := findAnswer(v.Answers, answer)
-			promise = a.Counts
+			key := [2]int64{item, id}
+			promise = a.Counts && !promised[key] // a person takes one place, also with several answers
+			promised[key] = promised[key] || a.Counts
 			if it.Counts == nil {
 				it.Counts = map[string]int{}
 			}
 			it.Counts[answer]++
 			switch {
 			case a.Counts:
-				it.Yes++
+				if promise {
+					it.Yes++
+				}
 			case answer == "maybe":
 				it.Maybe++
 			default:
@@ -268,14 +280,26 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 			it.Marks++
 		}
 		if id == me {
-			it.Mine, it.MyAnswer = true, answer
+			if !it.Mine {
+				it.MyAnswer = answer
+			}
+			it.Mine = true
+			if dates {
+				it.MyAnswers = append(it.MyAnswers, answer)
+			}
 		}
 		if names || id == me {
+			if n := seen[[2]int64{item, id}]; dates && n > 0 {
+				c := &it.Checkers[n-1]
+				c.Answers = append(c.Answers, answer)
+				continue
+			}
 			pp := person(id, name, email, kind, &at)
 			if dates {
-				pp.Answer = answer
+				pp.Answer, pp.Answers = answer, []string{answer}
 			}
 			it.Checkers = append(it.Checkers, pp)
+			seen[[2]int64{item, id}] = len(it.Checkers)
 		}
 	}
 	rows.Close()
