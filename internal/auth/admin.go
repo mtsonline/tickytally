@@ -106,7 +106,7 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 				return err
 			}
 		} else {
-			tag, err := tx.Exec(ctx, `UPDATE users SET name=$2, lang=$3, kind='user', disabled_at = CASE WHEN $4 THEN coalesce(disabled_at, now()) END WHERE id=$1`,
+			tag, err := tx.Exec(ctx, `UPDATE users SET name=$2, lang=$3, kind='user', disabled_at = CASE WHEN $4 THEN coalesce(disabled_at, now()) END WHERE id=$1 AND kind <> 'deleted'`,
 				id, in.Name, in.Lang, in.Disabled)
 			if err != nil {
 				return err

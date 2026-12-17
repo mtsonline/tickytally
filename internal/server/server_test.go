@@ -890,3 +890,50 @@ func TestExportMine(t *testing.T) {
 	anon := e.client()
 	anon.must("GET", "/me/export", nil, nil, 401)
 }
+
+func TestDeleteSelf(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	a.must("DELETE", "/me", map[string]string{"confirm": "admin@example.com"}, nil, 409) // last admin
+	cols := []map[string]any{{"label": "Name", "type": "text"}, {"label": "Mail", "type": "email"}, {"label": "Essen", "type": "select", "options": []string{"Fleisch", "Fisch"}}}
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"columns": cols}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	u := e.client()
+	u.login("anna@example.com")
+	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna A.", l.Columns[1].ID: "anna@example.com", l.Columns[2].ID: "Fisch"}}, nil, 201)
+	var own struct{ ID string }
+	u.must("POST", "/lists", signupList(nil), &own, 201)
+	u.must("DELETE", "/me", map[string]string{"confirm": "bert@example.com"}, nil, 400)
+	u.must("DELETE", "/me", map[string]string{"confirm": "anna@example.com"}, nil, 409) // owns a list
+	u.must("DELETE", "/lists/"+own.ID, nil, nil, 200)
+	u.must("DELETE", "/me", map[string]string{"confirm": " Anna@Example.com "}, nil, 200)
+	var after struct{ User *auth.Principal }
+	u.must("GET", "/me", nil, &after, 200)
+	if after.User != nil {
+		t.Fatalf("still logged in: %+v", after.User)
+	}
+
+	var got struct{ Entries []lists.Entry }
+	a.must("GET", "/lists/"+created.ID+"/entries", nil, &got, 200)
+	if len(got.Entries) != 1 {
+		t.Fatalf("entries: %+v", got.Entries)
+	}
+	en := got.Entries[0]
+	if !en.Deleted || en.Name != "" || en.Email != "" || len(en.Values) != 1 || en.Values[l.Columns[2].ID] != "Fisch" {
+		t.Fatalf("not anonymised: %+v", en)
+	}
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND name<>'')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("user data left: %d %v", n, err)
+	}
+	// the address is free again: a new login creates a new, empty account
+	u2 := e.client()
+	u2.login("anna@example.com")
+	var d lists.MyData
+	u2.must("GET", "/me/export", nil, &d, 200)
+	if len(d.Entries) != 0 {
+		t.Fatalf("new account sees old entries: %+v", d.Entries)
+	}
+}

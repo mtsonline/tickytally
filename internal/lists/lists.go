@@ -112,6 +112,7 @@ type Entry struct {
 	Email     string         `json:"email,omitempty"` // only for the list manager
 	Values    map[string]any `json:"values"`
 	Mine      bool           `json:"mine"`
+	Deleted   bool           `json:"deleted,omitempty"` // the person deleted the account (entry anonymised)
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
@@ -834,7 +835,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 		uid = p.UserID
 	}
 	all := l.CanRead || (l.EntriesPublic && p != nil)
-	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, u.email, e."values", e.created_at, e.updated_at
+	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, CASE WHEN u.kind='deleted' THEN '' ELSE u.email END, u.kind='deleted', e."values", e.created_at, e.updated_at
 		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND ($2 OR e.user_id=$3) ORDER BY e.id`, l.ID, all, uid)
 	if err != nil {
 		return nil, nil, err
@@ -843,7 +844,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 	out := []Entry{}
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Values, &e.CreatedAt, &e.UpdatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Deleted, &e.Values, &e.CreatedAt, &e.UpdatedAt); err != nil {
 			return nil, nil, err
 		}
 		e.Mine = e.UserID == uid
@@ -873,6 +874,9 @@ func (s *Service) Missing(l *List, entries []Entry) []map[string]any {
 	count := map[string]int{}
 	names := map[string]string{}
 	for _, e := range entries {
+		if e.Deleted {
+			continue
+		}
 		count[e.Email]++
 		names[e.Email] = e.Name
 	}

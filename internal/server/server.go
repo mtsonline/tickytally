@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/site", s.site)
 	h("GET /api/v1/me", s.me)
 	h("PUT /api/v1/me", s.updateMe)
+	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
 	h("POST /api/v1/auth/link/consume", s.limited(s.consumeLink))
 	h("POST /api/v1/auth/logout", s.logout)
@@ -807,4 +808,18 @@ func (s *Server) exportMine(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="tickytally-meine-daten.json"`)
 	return writeJSON(w, 200, d)
+}
+
+func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Auth.DeleteSelf(r.Context(), p, in.Confirm); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
