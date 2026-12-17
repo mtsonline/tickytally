@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js';
-import { api, get, post, put, del, ApiError } from './api.js';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js';
-import * as passkey from './passkey.js';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=2';
+import { api, get, post, put, del, ApiError } from './api.js?v=2';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=2';
+import * as passkey from './passkey.js?v=2';
 
-export const APP_VERSION = '1';
+export const APP_VERSION = '2';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -16,6 +16,7 @@ async function start() {
   await loadLang(localStorage.getItem('tt-lang') || pref);
   state.site = await get('/site');
   await refreshMe();
+  setupMenu();
   window.addEventListener('hashchange', route);
   registerSW();
   route();
@@ -46,7 +47,35 @@ function renderChrome() {
   if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
   nav.setAttribute('aria-label', t('nav.label'));
   nav.replaceChildren(ul);
+  document.getElementById('menu-label').textContent = t('nav.menu');
+  document.getElementById('menu-close').setAttribute('aria-label', t('nav.close'));
   markCurrent();
+}
+
+// Menu: a modal side drawer (focus stays inside, Escape closes, focus returns to the button).
+function setupMenu() {
+  const dlg = document.getElementById('menu');
+  const btn = document.getElementById('menu-btn');
+  const open = () => {
+    if (dlg.open) return;
+    dlg.showModal(); btn.setAttribute('aria-expanded', 'true');
+    (dlg.querySelector('#nav [aria-current="page"]') || dlg.querySelector('#nav a, #nav button'))?.focus();
+  };
+  const close = () => { if (dlg.open) dlg.close(); };
+  dlg.addEventListener('close', () => { btn.setAttribute('aria-expanded', 'false'); if (!dlg.dataset.nav) btn.focus(); delete dlg.dataset.nav; });
+  btn.addEventListener('click', open);
+  document.getElementById('menu-close').addEventListener('click', close);
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) close(); }); // click on the backdrop
+  dlg.addEventListener('click', (ev) => {
+    const el = ev.target.closest('#nav a, #nav button');
+    if (!el) return;
+    // a new page gets the focus itself; for the current page the focus goes back to the menu button
+    if (!(el.tagName === 'A' && el.getAttribute('href') === (location.hash || '#/'))) dlg.dataset.nav = '1';
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'm') { ev.preventDefault(); dlg.open ? close() : open(); }
+  });
 }
 
 function markCurrent() {
