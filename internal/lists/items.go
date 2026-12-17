@@ -28,8 +28,10 @@ type Person struct {
 	Name    string     `json:"name"`
 	Email   string     `json:"email,omitempty"`
 	At      *time.Time `json:"at,omitempty"`
-	Answer  string     `json:"answer,omitempty"`  // date finding: yes, maybe, no
+	Answer  string     `json:"answer,omitempty"`  // date finding: id of the answer option
 	Deleted bool       `json:"deleted,omitempty"` // the account was deleted
+	Ref     int        `json:"ref,omitempty"`     // the same number for the same person within one view
+	Me      bool       `json:"me,omitempty"`      // the caller
 	id      int64
 }
 
@@ -45,27 +47,30 @@ type Comment struct {
 
 // Item is a point of a checklist.
 type Item struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	DueAt       *time.Time `json:"due_at"`
-	StartsAt    *time.Time `json:"starts_at"` // date finding
-	EndsAt      *time.Time `json:"ends_at"`
-	Chosen      bool       `json:"chosen"` // the final date
-	Yes         int        `json:"yes"`    // date finding: answers
-	Maybe       int        `json:"maybe"`
-	No          int        `json:"no"`
-	MyAnswer    string     `json:"my_answer"` // date finding: own answer (empty: none)
-	Best        bool       `json:"best"`      // most yes (maybe counts half)
-	Assignees   []Person   `json:"assignees"`
-	Marks       int        `json:"marks"`    // how many have checked
-	Checkers    []Person   `json:"checkers"` // who checked (only if the caller may see names)
-	Mine        bool       `json:"mine"`     // the caller checked
-	Done        bool       `json:"done"`
-	ForMe       bool       `json:"for_me"` // the point applies to the caller (not assigned to others)
-	MayCheck    bool       `json:"may_check"`
-	Own         bool       `json:"own"` // date finding: the caller proposed it (may change and delete it)
-	Comments    []Comment  `json:"comments"`
+	ID          int64          `json:"id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	DueAt       *time.Time     `json:"due_at"`
+	StartsAt    *time.Time     `json:"starts_at"` // date finding
+	EndsAt      *time.Time     `json:"ends_at"`
+	Chosen      bool           `json:"chosen"`           // the final date
+	Yes         int            `json:"yes"`              // date finding: promises (answers that count)
+	Maybe       int            `json:"maybe"`            // the built-in "maybe"
+	No          int            `json:"no"`               // all other answers
+	Counts      map[string]int `json:"counts,omitempty"` // date finding: number per answer option
+	Capacity    int            `json:"capacity"`         // date finding: places (0 = unlimited)
+	Full        bool           `json:"full"`             // all places are taken
+	MyAnswer    string         `json:"my_answer"`        // date finding: own answer (empty: none)
+	Best        bool           `json:"best"`             // most promises (the built-in "maybe" counts half)
+	Assignees   []Person       `json:"assignees"`
+	Marks       int            `json:"marks"`    // how many have checked
+	Checkers    []Person       `json:"checkers"` // who checked (only if the caller may see names)
+	Mine        bool           `json:"mine"`     // the caller checked
+	Done        bool           `json:"done"`
+	ForMe       bool           `json:"for_me"` // the point applies to the caller (not assigned to others)
+	MayCheck    bool           `json:"may_check"`
+	Own         bool           `json:"own"` // date finding: the caller proposed it (may change and delete it)
+	Comments    []Comment      `json:"comments"`
 }
 
 // ItemsView is a checklist with its points and the progress.
@@ -74,14 +79,16 @@ type ItemsView struct {
 	Items []Item `json:"items"`
 	Model string `json:"model"` // items (checklist), dates (date finding) or poll
 	// polls
-	Multiple      bool `json:"multiple"`       // several answers allowed
-	Anonymous     bool `json:"anonymous"`      // names only for managers
-	ResultsHidden bool `json:"results_hidden"` // results only after the poll closes
-	Voters        int  `json:"voters"`         // people who voted (0 while hidden)
-	Needed        int  `json:"needed"`         // checks per point; 0 = each person for themselves
-	Done          int  `json:"done"`           // done points (for needed 0: own)
-	Total         int  `json:"total"`          // points that count (for needed 0: those for the caller)
-	MayPropose    bool `json:"may_propose"`    // date finding: the caller may add own proposed dates
+	Multiple      bool         `json:"multiple"`          // several answers allowed
+	Anonymous     bool         `json:"anonymous"`         // names only for managers
+	ResultsHidden bool         `json:"results_hidden"`    // results only after the poll closes
+	Voters        int          `json:"voters"`            // people who voted (0 while hidden)
+	Needed        int          `json:"needed"`            // checks per point; 0 = each person for themselves
+	Done          int          `json:"done"`              // done points (for needed 0: own)
+	Total         int          `json:"total"`             // points that count (for needed 0: those for the caller)
+	MayPropose    bool         `json:"may_propose"`       // date finding: the caller may add own proposed dates
+	Answers       []DateAnswer `json:"answers,omitempty"` // date finding: answer options
+	TableView     bool         `json:"table_view"`        // date finding: the table is the default view
 }
 
 // othersPropose: in a date finding everyone who may take part may propose dates.
@@ -97,6 +104,7 @@ type ItemInput struct {
 	DueAt       *time.Time `json:"due_at"`
 	StartsAt    *time.Time `json:"starts_at"` // date finding: required
 	EndsAt      *time.Time `json:"ends_at"`
+	Capacity    int        `json:"capacity"`  // date finding: places (0 = unlimited)
 	Assignees   []string   `json:"assignees"` // e-mail addresses of existing accounts
 }
 
@@ -149,6 +157,12 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	}
 	dates, poll := def.Dates(), def.Model == "poll"
 	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
+	if dates {
+		v.Answers = l.dateAnswers()
+		v.TableView, _ = l.Settings["table_view"].(bool)
+		after, _ := l.Settings["results_after_close"].(bool)
+		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
+	}
 	if poll {
 		v.Multiple, _ = l.Settings["multiple"].(bool)
 		v.Anonymous, _ = l.Settings["anonymous"].(bool)
@@ -162,15 +176,15 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if dates {
 		order = "starts_at, id"
 	}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0) FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
 		var by int64
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by)
-		it.Own = me != 0 && by == me
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity)
+		it.Own = dates && me != 0 && by == me
 		return it, err
 	})
 	if err != nil {
@@ -180,8 +194,12 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	for i := range items {
 		idx[items[i].ID] = &items[i]
 	}
+	refs := map[int64]int{}
 	person := func(id int64, name, email string, kind string, at *time.Time) Person {
-		pp := Person{id: id, Name: name, At: at}
+		if refs[id] == 0 {
+			refs[id] = len(refs) + 1
+		}
+		pp := Person{id: id, Name: name, At: at, Ref: refs[id], Me: me != 0 && id == me}
 		if kind == "deleted" {
 			pp.Name, pp.Deleted = "", true
 		} else if l.CanRead {
@@ -225,15 +243,26 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		if it == nil {
 			continue
 		}
-		switch answer {
-		case "yes":
+		promise := !dates
+		if !dates { // checklist checks and poll votes are stored as "yes"
 			it.Yes++
-		case "maybe":
-			it.Maybe++
-		default:
-			it.No++
+		} else {
+			a, _ := findAnswer(v.Answers, answer)
+			promise = a.Counts
+			if it.Counts == nil {
+				it.Counts = map[string]int{}
+			}
+			it.Counts[answer]++
+			switch {
+			case a.Counts:
+				it.Yes++
+			case answer == "maybe":
+				it.Maybe++
+			default:
+				it.No++
+			}
 		}
-		if !dates || answer == "yes" {
+		if promise {
 			it.Marks++
 		}
 		if id == me {
@@ -315,15 +344,33 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if dates {
 		chosen := false
 		best := 0
+		score := func(it *Item) int {
+			n := 0
+			for _, a := range v.Answers {
+				n += a.score() * it.Counts[a.ID]
+			}
+			return n
+		}
 		for i := range items {
-			if sc := 2*items[i].Yes + items[i].Maybe; sc > best {
+			if sc := score(&items[i]); sc > best {
 				best = sc
 			}
 			chosen = chosen || items[i].Chosen
 		}
 		for i := range items {
 			it := &items[i]
-			it.Best = best > 0 && 2*it.Yes+it.Maybe == best
+			it.Full = it.Capacity > 0 && it.Marks >= it.Capacity
+			it.Best = best > 0 && score(it) == best
+			if v.ResultsHidden { // only the own answer until the end
+				it.Yes, it.Maybe, it.No, it.Marks, it.Counts, it.Best = 0, 0, 0, 0, nil, false
+				mine := []Person{}
+				for _, c := range it.Checkers {
+					if c.Me {
+						mine = append(mine, c)
+					}
+				}
+				it.Checkers = mine
+			}
 			it.ForMe = true
 			it.MayCheck = l.CanEnter && !chosen // answers are closed once the date is fixed
 			it.Done = it.Chosen
@@ -393,8 +440,11 @@ func cleanItem(in *ItemInput, dates bool) error {
 			return apperr.BadRequest("err.date_times")
 		}
 		in.DueAt, in.Assignees = nil, nil
+		if in.Capacity < 0 || in.Capacity > 10000 {
+			return apperr.BadRequest("err.capacity")
+		}
 	} else {
-		in.StartsAt, in.EndsAt = nil, nil
+		in.StartsAt, in.EndsAt, in.Capacity = nil, nil, 0
 	}
 	if len([]rune(in.Description)) > 2000 {
 		return apperr.BadRequest("err.description")
@@ -502,13 +552,13 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.too_many_items")
 			}
 			action = "item.create"
-			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by)
-				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0)) RETURNING id`,
-				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p)).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by, capacity)
+				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0), $8) RETURNING id`,
+				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p), in.Capacity).Scan(&id)
 		} else {
 			var tag interface{ RowsAffected() int64 }
-			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, updated_at=now() WHERE id=$1 AND list_id=$2`,
-				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt)
+			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, capacity=$8, updated_at=now() WHERE id=$1 AND list_id=$2`,
+				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, in.Capacity)
 			if err == nil && tag.RowsAffected() == 0 {
 				return apperr.NotFound("err.not_found")
 			}
