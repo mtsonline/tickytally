@@ -32,6 +32,8 @@ export async function mailLink(email, after, re) {
 export async function loginByMail(page, email) {
   const t0 = Date.now();
   await page.goto('/');
+  // the passkey offer after a mail-link login is checked in the login test only
+  await page.evaluate(() => localStorage.setItem('tt-pk-asked', '1'));
   await page.getByLabel('E-Mail-Adresse').fill(email);
   await page.getByRole('button', { name: 'Anmelde-Link senden' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Link unterwegs' })).toBeVisible();

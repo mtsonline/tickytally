@@ -25,6 +25,12 @@ test('a login link works once and only after the click on the page', async ({ pa
   await checkA11y(page, 'confirm login');
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  // after a mail-link login a passkey is offered once per device
+  const offer = page.getByRole('dialog', { name: 'Passkey für dieses Gerät speichern?' });
+  await expect(offer).toBeVisible();
+  await checkA11y(page, 'passkey offer');
+  await offer.getByRole('button', { name: 'Nicht jetzt' }).click();
+  await expect(offer).toBeHidden();
   await menu(page, 'Abmelden', 'button');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await page.goto('/#/login/' + token);

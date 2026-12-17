@@ -1,10 +1,13 @@
 {
+  "id": "./",
   "name": "Tickytally",
   "short_name": "Tickytally",
   "description": "Anmeldelisten, Checklisten, Umfragen und Terminfindung",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "categories": ["productivity"],
   "background_color": "#f4f3f8",
   "theme_color": "#2f2a8f",
   "lang": "de",

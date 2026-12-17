@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=5';
-import { api, get, post, put, del, ApiError } from './api.js?v=5';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=5';
-import * as passkey from './passkey.js?v=5';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=7';
+import { api, get, post, put, del, ApiError } from './api.js?v=7';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=7';
+import * as passkey from './passkey.js?v=7';
 
-export const APP_VERSION = '5';
+export const APP_VERSION = '7';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -66,6 +66,8 @@ function renderChrome() {
   }
   if (state.me && state.me.kind === 'guest') links.push(['#/groups', t('nav.groups')]);
   const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
+  if (install.prompt) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: installApp }, t('install.button'))));
+  else if (install.ios) ul.append(h('li', {}, h('p', { class: 'help install-hint' }, t('install.ios'))));
   if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
   nav.setAttribute('aria-label', t('nav.label'));
   nav.replaceChildren(ul);
@@ -214,8 +216,23 @@ async function loginLink(token) {
         await refreshMe();
         announce(t('logged_in'));
         location.hash = '#' + (r.next || '/');
+        offerPasskey();
       } catch (e) { formError(err, e); }
     } }, t('login.confirm')));
+}
+
+/** After a login by mail link: offer a passkey for this device (once per device). */
+async function offerPasskey() {
+  if (!state.me || state.me.kind === 'guest' || !passkey.supported() || localStorage.getItem('tt-pk-asked')) return;
+  const keys = await get('/me/passkeys').catch(() => null);
+  if (!keys || keys.length) return;
+  localStorage.setItem('tt-pk-asked', '1');
+  const err = errBox();
+  const dlg = dialog(t('passkey.offer_title'), [h('p', {}, t('passkey.text')), h('p', { class: 'help' }, t('passkey.offer_later')), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      try { await passkey.register(''); dlg.close(); announce(t('passkey.added')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
+    } }, t('passkey.add')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('passkey.offer_no'))]);
 }
 
 // ------------------------------------------------------------ status
@@ -1437,7 +1454,31 @@ function toLocalInput(iso) {
 
 const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 
+// Install as an app: Chrome/Edge/Android offer a prompt, iPhone/iPad need "Add to Home Screen".
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const install = { prompt: null, ios: /iPad|iPhone|iPod/.test(navigator.userAgent) && !standalone() };
+window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); install.prompt = ev; renderChrome(); });
+window.addEventListener('appinstalled', () => { install.prompt = null; renderChrome(); announce(t('install.done')); });
+async function installApp() {
+  const ev = install.prompt;
+  if (!ev) return;
+  install.prompt = null;
+  document.getElementById('menu').close();
+  await ev.prompt();
+  renderChrome();
+}
+
+// Connection state for everyone, also screen reader users (WCAG 4.1.3).
+function setupOnline() {
+  const bar = document.getElementById('offline');
+  const show = () => { bar.hidden = navigator.onLine; bar.textContent = navigator.onLine ? '' : t('offline.text'); };
+  window.addEventListener('online', () => { show(); announce(t('offline.back')); });
+  window.addEventListener('offline', show);
+  show();
+}
+
 function registerSW() {
+  setupOnline();
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then(reg => {
     reg.addEventListener('updatefound', () => {
@@ -1451,6 +1492,7 @@ function registerSW() {
       });
     });
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => {});
 }
 
