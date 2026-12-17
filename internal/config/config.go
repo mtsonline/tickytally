@@ -17,6 +17,7 @@ type Config struct {
 	MailFrom     string // TT_MAIL_FROM
 	Registration bool   // TT_REGISTRATION=open lets anyone create an account by e-mail
 	TrustProxy   bool   // TT_TRUST_PROXY=true: client address from X-Forwarded-For (only behind a proxy)
+	AdminEmail   string // TT_ADMIN_EMAIL: becomes administrator at start, but only while there is no administrator yet
 }
 
 func Load() (*Config, error) {
@@ -27,6 +28,7 @@ func Load() (*Config, error) {
 		MailFrom:     os.Getenv("TT_MAIL_FROM"),
 		Registration: os.Getenv("TT_REGISTRATION") == "open",
 		TrustProxy:   os.Getenv("TT_TRUST_PROXY") == "true",
+		AdminEmail:   strings.TrimSpace(os.Getenv("TT_ADMIN_EMAIL")),
 	}
 	var errs []error
 	if c.DatabaseURL == "" {

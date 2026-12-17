@@ -47,24 +47,33 @@ Neue Version holen: `docker compose -f docker-compose.local.yml up -d` (lädt da
 Beenden: `docker compose -f docker-compose.local.yml down`, alles samt Daten löschen: zusätzlich `-v`.
 Weitere Personen können sich mit beliebigen Adressen anmelden; ihre Mails liegen ebenfalls in `mails`.
 
-## Betrieb mit Docker
+## Betrieb auf dem Server (Docker)
+
+Voraussetzungen: Linux-Server mit Docker und Compose, eine Domain, deren DNS auf den Server zeigt,
+freie Ports 80 und 443, ein Mail-Zugang (SMTP) beim vorhandenen Mailserver.
 
 ```bash
-cp .env.example .env        # ausfüllen: Adresse, Mailserver, Datenbank-Passwort
+git clone https://github.com/mtsonline/tickytally.git && cd tickytally
+./scripts/setup-server.sh   # einmalig: legt .env mit zufälligem Datenbank-Passwort an
+nano .env                   # TT_HOST, TT_ADMIN_EMAIL, TT_SMTP_URL, TT_MAIL_FROM eintragen
 docker compose up -d
-docker compose run --rm app admin du@example.com "Dein Name"   # ersten Administrator anlegen
 ```
 
-Die App lauscht auf `127.0.0.1:8080`; HTTPS kommt von einem Reverse Proxy davor (Passkeys brauchen
-HTTPS und einen Domainnamen). Mails gehen per SMTP-Submission an einen vorhandenen Mailserver;
-die App hat einen eigenen Postausgang in der Datenbank und versucht es bei Fehlern erneut.
-Nach dem Versand wird der Mailtext gelöscht, damit keine Anmelde-Links gespeichert bleiben.
+Dann `https://<TT_HOST>` öffnen und mit `TT_ADMIN_EMAIL` per Anmelde-Link anmelden. Diese Adresse wird
+beim ersten Start Administrator (nur solange es keinen gibt). Das HTTPS-Zertifikat holt Caddy automatisch.
+Läuft auf dem Server schon ein Reverse Proxy, die Zeile `COMPOSE_PROFILES=https` aus `.env` entfernen und
+den Proxy auf `127.0.0.1:8080` weiterleiten lassen (Passkeys brauchen HTTPS und einen Domainnamen).
+
+**Updates:** `git pull && docker compose up -d` (holt auch das neueste Image). Nach jedem grünen Stand auf
+`main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`; die Geräte laden die neue Oberfläche selbst.
+Migrationen laufen beim Start automatisch.
 
 **Sicherung:** `docker compose exec db pg_dump -U tickytally -Fc tickytally > tickytally.dump`
-(Wiederherstellen mit `pg_restore`). Migrationen laufen beim Start automatisch.
+(Wiederherstellen mit `pg_restore`).
 
-**Updates:** Nach jedem grünen Stand auf `main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`.
-`docker compose pull && docker compose up -d` holt es; die Geräte laden die neue Oberfläche selbst.
+Mails gehen per SMTP-Submission an den vorhandenen Mailserver; die App hat einen eigenen Postausgang in der
+Datenbank und versucht es bei Fehlern erneut. Nach dem Versand wird der Mailtext gelöscht, damit keine
+Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-Netz.
 
 ### Einstellungen (Umgebungsvariablen)
 
@@ -77,6 +86,8 @@ Nach dem Versand wird der Mailtext gelöscht, damit keine Anmelde-Links gespeich
 | `TT_REGISTRATION` | `open`: jede Adresse kann ein Konto anlegen; sonst nur angelegte Konten |
 | `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
+| `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
+| `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
 
 ## Entwicklung und Tests
 

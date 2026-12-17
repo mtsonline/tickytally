@@ -290,6 +290,19 @@ func (s *Service) DeleteAPIKey(ctx context.Context, p *Principal, id int64) erro
 }
 
 // Bootstrap creates or promotes an administrator (command line, first start).
+// BootstrapFirst makes email the administrator, but only if there is no
+// administrator yet (TT_ADMIN_EMAIL at start). It reports whether it did.
+func (s *Service) BootstrapFirst(ctx context.Context, email string) (bool, error) {
+	if err := s.EnsureRoles(ctx); err != nil {
+		return false, err
+	}
+	if hasAdmin(ctx, s.Pool) {
+		return false, nil
+	}
+	_, err := s.Bootstrap(ctx, email, "")
+	return err == nil, err
+}
+
 func (s *Service) Bootstrap(ctx context.Context, email, name string) (int64, error) {
 	email, err := NormEmail(email)
 	if err != nil {

@@ -100,6 +100,13 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if cfg.AdminEmail != "" {
+		if made, err := a.auth.BootstrapFirst(ctx, cfg.AdminEmail); err != nil {
+			return fmt.Errorf("TT_ADMIN_EMAIL: %w", err)
+		} else if made {
+			slog.Info("administrator created from TT_ADMIN_EMAIL; log in with the e-mail link")
+		}
+	}
 	go a.sender.Run(ctx)
 	go func() { // reminders before lists close
 		t := time.NewTicker(time.Minute)
