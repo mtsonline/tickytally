@@ -283,11 +283,14 @@ async function showList(id, editEntry) {
     list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
   const parts = [info];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
-  if (list.can_read || list.can_manage || list.can_roles || list.can_delete) {
-    parts.push(h('div', { class: 'actions' },
+  const printHelp = h('p', { class: 'help no-print', id: uid('help') }, t('print.help'));
+  parts.push(h('p', { class: 'print-only' }, t('print.stand', { date: fmtDate(new Date().toISOString()) })));
+  {
+    parts.push(printHelp, h('div', { class: 'actions' },
       list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
       list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
       list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
+      h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
       list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null));
   }
   const reload = () => showList(id);
@@ -376,11 +379,11 @@ function entriesTable(list, entries, reload) {
     }
     box.replaceChildren(h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
       h('thead', {}, h('tr', {}, cols.map(c => h('th', { scope: 'col', 'aria-sort': st.sort === c.id ? (st.dir === 'asc' ? 'ascending' : 'descending') : null }, sortButton(c))),
-        h('th', { scope: 'col' }, t('entries.actions')))),
+        h('th', { scope: 'col', class: 'no-print' }, t('entries.actions')))),
       h('tbody', {}, shown.map(({ e, n }) => h('tr', {},
         showWho ? h('th', { scope: 'row' }, who(e), list.can_read && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
         list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
-        h('td', {}, actions(e, n) || '')))))));
+        h('td', { class: 'no-print' }, actions(e, n) || '')))))));
   }
 
   let timer;
