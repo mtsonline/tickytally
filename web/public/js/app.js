@@ -756,7 +756,21 @@ async function profile() {
         out.select();
       } catch (e) { formError(akErr, e); }
     } }, t('apikey.create')));
-  page(t('profile.title'), form, pk, ak);
+  const dataErr = errBox();
+  const mydata = h('section', { class: 'card' }, h('h2', {}, t('mydata.title')), h('p', {}, t('mydata.text')), dataErr,
+    h('button', { class: 'btn', onclick: async () => {
+      try {
+        const res = await fetch('/api/v1/me/export', { credentials: 'same-origin' });
+        if (!res.ok) throw new ApiError(res.status, 'error', (await res.json()).error.message);
+        const url = URL.createObjectURL(await res.blob());
+        const link = h('a', { href: url, download: 'tickytally-meine-daten.json' });
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        formError(dataErr, null);
+        announce(t('mydata.done'));
+      } catch (e) { formError(dataErr, e); }
+    } }, t('mydata.download')));
+  page(t('profile.title'), form, pk, ak, mydata);
 }
 
 // ------------------------------------------------------------ admin

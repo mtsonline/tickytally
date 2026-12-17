@@ -68,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/auth/logout", s.logout)
 	h("POST /api/v1/auth/passkey/begin", s.limited(s.passkeyLoginBegin))
 	h("POST /api/v1/auth/passkey/finish", s.limited(s.passkeyLoginFinish))
+	h("GET /api/v1/me/export", s.user(s.exportMine))
 	h("GET /api/v1/me/passkeys", s.user(s.passkeys))
 	h("POST /api/v1/me/passkeys/begin", s.user(s.passkeyRegisterBegin))
 	h("POST /api/v1/me/passkeys/finish", s.user(s.passkeyRegisterFinish))
@@ -797,4 +798,13 @@ func (s *Server) deleteMember(w http.ResponseWriter, r *http.Request, p *auth.Pr
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) exportMine(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.Lists.ExportMine(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="tickytally-meine-daten.json"`)
+	return writeJSON(w, 200, d)
 }

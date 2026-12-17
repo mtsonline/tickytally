@@ -856,3 +856,37 @@ func TestListRoles(t *testing.T) {
 	}
 	owner.must("DELETE", path, nil, nil, 200)
 }
+
+func TestExportMine(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(nil), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	u := e.client()
+	u.login("anna@example.com")
+	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna A."}}, nil, 201)
+	a.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Ada"}}, nil, 201)
+	var d lists.MyData
+	u.must("GET", "/me/export", nil, &d, 200)
+	if d.Account["email"] != "anna@example.com" || len(d.Entries) != 1 || len(d.OwnLists) != 0 || len(d.Sessions) != 1 {
+		t.Fatalf("export: %+v", d)
+	}
+	if v, _ := d.Entries[0]["values"].(map[string]any); v["Name"] != "Anna A." {
+		t.Fatalf("entry values: %+v", d.Entries[0])
+	}
+	raw, _ := json.Marshal(d)
+	for _, secret := range []string{"Ada", "token", "credential", "admin@example.com"} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("export contains %q: %s", secret, raw)
+		}
+	}
+	var ad lists.MyData
+	a.must("GET", "/me/export", nil, &ad, 200)
+	if len(ad.OwnLists) != 1 || len(ad.Roles) != 1 || ad.Roles[0]["role"] != "admin" {
+		t.Fatalf("admin export: %+v", ad)
+	}
+	anon := e.client()
+	anon.must("GET", "/me/export", nil, nil, 401)
+}

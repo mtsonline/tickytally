@@ -20,10 +20,13 @@ Rollen-Umbau (PR #5, gemergt): Rechte nur über Rollen, siehe `entscheidungen-20
 - Liste: Seite „Rollen“ (`#/l/<id>/roles`): Rolle an Person (Mail) oder Gruppe vergeben, eigene Rollen der Liste.
 - Hinweis Umgebung: nach Neustart der Cloud-Umgebung Docker so starten: `containerd &`, dann `dockerd --containerd=/run/containerd/containerd.sock &`; Postgres-Image über `mirror.gcr.io/library/postgres:19` (Docker Hub limitiert).
 
-Branch `v1-spalten-zurueck` (PR #6): entfernte Spalten merkt sich die Liste (`removed_columns`), im Editor „Entfernte Spalten“ mit „Wiederherstellen“; die Werte kommen zurück.
+Entfernte Spalten (PR #6, gemergt): entfernte Spalten merkt sich die Liste (`removed_columns`), im Editor „Entfernte Spalten“ mit „Wiederherstellen“; die Werte kommen zurück.
+
+Branch `v1-datenauskunft` (PR #7): „Meine Daten herunterladen“ im Profil (`GET /api/v1/me/export`, JSON, ohne Geheimnisse, wird protokolliert).
+Frage an Martin (Karte, offen): Was passiert beim Löschen eines Kontos? Empfehlung: Einträge anonymisieren (bleiben ohne Name/Mail), Konto/Passkeys/Schlüssel löschen. Danach Aufbewahrungsfristen (Papierkorb, Protokoll) klären.
 
 ## Offen / nächste Schritte (Version 1)
-- DSGVO: Datenauskunft/Löschen eigener Daten, Aufbewahrungsfristen.
+- DSGVO: Konto löschen (nach Martins Entscheidung), Aufbewahrungsfristen.
 - PDF-Export.
 - Lizenz festlegen (Vorschlag Apache-2.0). CLAUDE.md für das Repo vorschlagen (braucht Martins Freigabe).
 - Branches `kern-mvp` und `v1-zeitplan-review` auf GitHub löschen (Proxy verbietet es hier, Martin macht es).
