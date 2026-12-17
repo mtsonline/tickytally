@@ -9,6 +9,8 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: 'http://localhost:8091',
+    actionTimeout: 20_000, // a stuck click names itself instead of eating the whole test time
+    navigationTimeout: 30_000,
     locale: 'de-AT',
     permissions: ['notifications'], // no offer to allow notifications (checked in one test)
     launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
