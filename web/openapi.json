@@ -64,7 +64,7 @@
    },
    "put": {
     "operationId": "updateMe",
-    "summary": "Change own name and language",
+    "summary": "Change own name, language and whether one is suggested to others",
     "requestBody": {
      "required": true,
      "content": {
@@ -2815,6 +2815,52 @@
      }
     }
    }
+  },
+  "/people": {
+   "get": {
+    "operationId": "suggestPeople",
+    "summary": "Suggest people by name or address while typing (people who manage lists or groups; admins search everyone, others only people they share a list or group with; at most 10, rate limited)",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 3,
+       "maxLength": 254
+      },
+      "description": "part of the name or address; fewer than 3 characters give an empty list"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "maxItems": 10,
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "email": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2953,6 +2999,10 @@
        "de",
        "en"
       ]
+     },
+     "suggest": {
+      "type": "boolean",
+      "description": "may be suggested to others while they type an address; missing = unchanged"
      }
     }
    },

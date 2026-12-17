@@ -38,8 +38,10 @@ type Principal struct {
 	Kind   string  `json:"kind"` // user | guest
 	Lang   string  `json:"lang"`
 	Groups []int64 `json:"groups"`
-	perms  map[string]bool
-	admin  bool
+	// Suggest: the person may be suggested to others while they type an address.
+	Suggest bool `json:"suggest"`
+	perms   map[string]bool
+	admin   bool
 }
 
 // Guest reports an account that was created only to sign up on a list.
@@ -340,8 +342,8 @@ func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, err
 func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	p := &Principal{UserID: uid, perms: map[string]bool{}, Groups: []int64{}}
 	var disabled *time.Time
-	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, disabled_at FROM users WHERE id=$1`, uid).
-		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &disabled); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, suggest, disabled_at FROM users WHERE id=$1`, uid).
+		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.Suggest, &disabled); err != nil {
 		return nil, err
 	}
 	if disabled != nil {

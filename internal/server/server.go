@@ -42,6 +42,7 @@ type Server struct {
 	limiter    *limiter // requests that send mails (login links)
 	tokens     *limiter // other requests without login that check a token
 	lookups    *limiter // e-mail lookups per account (role assignment)
+	suggests   *limiter // address suggestions per account (while typing)
 }
 
 type ctxKey struct{}
@@ -58,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	// the tokens themselves are far too long to guess.
 	s.tokens = newLimiter(300, time.Minute)
 	s.lookups = newLimiter(20, time.Minute)
+	s.suggests = newLimiter(60, time.Minute)
 	m := http.NewServeMux()
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) error) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/site", s.site)
 	h("GET /api/v1/me", s.me)
 	h("PUT /api/v1/me", s.updateMe)
+	h("GET /api/v1/people", s.user(s.people))
 	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
 	h("POST /api/v1/auth/link/consume", s.limitedTokens(s.consumeLink))
@@ -424,7 +427,24 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" && r.Header.Get("Authorization") == "" {
 		s.setSession(w, r, c.Value) // keeps long sessions alive in the browser
 	}
-	return writeJSON(w, 200, map[string]any{"user": p, "perms": p.Perms(), "admin": p.Admin()})
+	can, err := s.Auth.CanSuggest(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]any{"user": p, "perms": p.Perms(), "admin": p.Admin(), "can_suggest": can})
+}
+
+// people suggests names and addresses while typing (managers only, limited).
+func (s *Server) people(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if !s.suggests.allow(strconv.FormatInt(p.UserID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		return apperr.RateLimited("err.rate_limited")
+	}
+	l, err := s.Auth.Suggest(r.Context(), p, r.URL.Query().Get("q"))
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
 }
 
 func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) error {
@@ -432,11 +452,14 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) error {
 	if p == nil {
 		return apperr.Unauthorized("err.login_needed")
 	}
-	var in struct{ Name, Lang string }
+	var in struct {
+		Name, Lang string
+		Suggest    *bool `json:"suggest"` // missing: unchanged
+	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if err := s.Auth.UpdateProfile(r.Context(), p, in.Name, in.Lang); err != nil {
+	if err := s.Auth.UpdateProfile(r.Context(), p, in.Name, in.Lang, in.Suggest); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
