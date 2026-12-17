@@ -24,7 +24,11 @@ func (s *Server) listQR(w http.ResponseWriter, r *http.Request) error {
 	if !l.CanManage {
 		return apperr.Forbidden("err.forbidden")
 	}
-	svg, err := qrSVG(s.listURL(l.PublicID))
+	url := s.listURL(l.PublicID)
+	if l.Invite != "" { // with the invitation link, people without account can register
+		url = strings.TrimSuffix(s.Lists.BaseURL, "/") + "/#/join/" + l.PublicID + "/" + l.Invite
+	}
+	svg, err := qrSVG(url)
 	if err != nil {
 		return err
 	}

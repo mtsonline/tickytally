@@ -28,6 +28,7 @@ type MyData struct {
 	Checks     []map[string]any `json:"checks"`   // own checks in checklists
 	Comments   []map[string]any `json:"comments"` // own comments in checklists
 	Assigned   []map[string]any `json:"assigned"` // points assigned to the caller
+	Invited    []map[string]any `json:"invited"`  // lists joined through an invitation link
 	Activity   []map[string]any `json:"activity"` // own changes from the audit log (newest 10000)
 }
 
@@ -87,6 +88,8 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			JOIN list_items i ON i.id=c.item_id JOIN lists l ON l.id=i.list_id WHERE c.user_id=$1 ORDER BY c.created_at`},
 		{&d.Assigned, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS item FROM item_assignees a
 			JOIN list_items i ON i.id=a.item_id JOIN lists l ON l.id=i.list_id WHERE a.user_id=$1 ORDER BY l.id, i.pos`},
+		{&d.Invited, `SELECT l.public_id AS list_id, l.title AS list_title, i.created_at FROM list_invitees i JOIN lists l ON l.id=i.list_id
+			WHERE i.user_id=$1 ORDER BY i.created_at`},
 		{&d.Activity, `SELECT at, action, entity FROM audit_log WHERE actor_id=$1 ORDER BY at DESC, id DESC LIMIT 10000`},
 	}
 	for _, q := range queries {

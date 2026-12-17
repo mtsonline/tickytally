@@ -103,6 +103,7 @@ const routes = [
   [/^#\/l\/([\w-]+)\/roles$/, listRoles],
   [/^#\/l\/([\w-]+)\/qr$/, listQR],
   [/^#\/review\/([\w-]+)$/, reviewView],
+  [/^#\/join\/([\w-]+)\/([\w-]+)$/, joinView],
   [/^#\/profile$/, profile],
   [/^#\/admin$/, adminView],
 ];
@@ -146,7 +147,7 @@ const errBox = () => h('p', { class: 'form-error', role: 'alert', hidden: true }
 
 // ------------------------------------------------------------ login
 
-function loginForm({ list, next } = {}) {
+function loginForm({ list, invite, next } = {}) {
   const email = h('input', { type: 'email', autocomplete: 'email', name: 'email' });
   const err = errBox();
   const done = h('p', { role: 'status', class: 'success' });
@@ -155,7 +156,7 @@ function loginForm({ list, next } = {}) {
     setFieldError(email, email.value.trim() && email.checkValidity() ? '' : t('err.email'));
     if (!email.value.trim() || !email.checkValidity()) return email.focus();
     try {
-      await post('/auth/link', { email: email.value.trim(), next: next || location.hash.slice(1) || '/', lang, list: list || '' });
+      await post('/auth/link', { email: email.value.trim(), next: next || location.hash.slice(1) || '/', lang, list: list || '', invite: invite || '' });
       formError(err, null);
       done.textContent = t('login.sent');
     } catch (e) { formError(err, e); }
@@ -164,7 +165,7 @@ function loginForm({ list, next } = {}) {
   field(t('login.email'), email, { required: true, help: t('login.email_help') }),
   err, h('button', { class: 'btn primary', type: 'submit' }, t('login.send')), done);
   const parts = [form];
-  if (passkey.supported() && !list) {
+  if (passkey.supported() && (!list || invite)) {
     const perr = errBox();
     parts.push(h('div', { class: 'card' }, h('h2', {}, t('login.passkey_heading')), h('p', {}, t('login.passkey_text')), perr,
       h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -566,7 +567,7 @@ async function listQR(id) {
   if (!state.me) return loginView();
   const list = await get(`/lists/${id}`);
   if (!list.can_manage) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const url = `${location.origin}/#/l/${encodeURIComponent(id)}`;
+  const url = list.invite ? joinURL(id, list.invite) : `${location.origin}/#/l/${encodeURIComponent(id)}`;
   const src = `/api/v1/lists/${encodeURIComponent(id)}/qr.svg`;
   const link = h('input', { type: 'text', readonly: true, value: url });
   const share = navigator.share ? h('button', { class: 'btn', onclick: async () => {
@@ -576,6 +577,7 @@ async function listQR(id) {
   page(t('qr.title', { title: list.title }),
     h('p', { class: 'no-print' }, h('a', { href: `#/l/${id}` }, t('roles.back'))),
     h('p', { class: 'no-print' }, t('qr.text')),
+    list.invite ? h('p', { class: 'no-print notice' }, t('invite.qr_note')) : null,
     h('figure', { class: 'qr' }, h('img', { src, alt: t('qr.alt', { url }), width: '320', height: '320' }), h('figcaption', {}, url)),
     h('div', { class: 'no-print' }, field(t('qr.link'), link),
       h('button', { class: 'btn', onclick: async () => {
@@ -982,6 +984,35 @@ async function editList(id, type) {
   vis.forEach(r => r.addEventListener('change', syncVis));
   syncVis();
 
+  // invitation link: register and take part through the link or QR code (existing lists)
+  const inviteBox = h('div', { class: 'card' });
+  const drawInvite = (focus) => {
+    const parts = [h('h3', {}, t('invite.title')), h('p', { class: 'help' }, t('invite.help'))];
+    if (!list) parts.push(h('p', { class: 'muted' }, t('invite.after_save')));
+    else if (list.invite) {
+      const link = h('input', { type: 'text', readonly: true, value: joinURL(id, list.invite) });
+      parts.push(field(t('invite.link'), link),
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn', onclick: async () => {
+            try { await navigator.clipboard.writeText(link.value); announce(t('qr.copied')); } catch { link.select(); announce(t('qr.copy_failed')); }
+          } }, t('qr.copy')),
+          h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')),
+          h('button', { type: 'button', class: 'btn', onclick: () => confirmDialog(t('invite.renew_title'), t('invite.renew_text'), t('invite.renew'), async () => {
+            list.invite = (await post(`/lists/${id}/invite`)).invite; announce(t('invite.renewed')); drawInvite('input');
+          }) }, t('invite.renew')),
+          h('button', { type: 'button', class: 'btn danger', onclick: () => confirmDialog(t('invite.off_title'), t('invite.off_text'), t('invite.off'), async () => {
+            await del(`/lists/${id}/invite`); list.invite = ''; announce(t('invite.switched_off')); drawInvite('button');
+          }) }, t('invite.off'))));
+    } else {
+      parts.push(h('button', { type: 'button', class: 'btn', onclick: async () => {
+        try { list.invite = (await post(`/lists/${id}/invite`)).invite; announce(t('invite.switched_on')); drawInvite('input'); } catch (e) { announce(errText(e)); }
+      } }, t('invite.on')));
+    }
+    inviteBox.replaceChildren(...parts);
+    if (focus) inviteBox.querySelector(focus)?.focus();
+  };
+  drawInvite();
+
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
@@ -1004,13 +1035,32 @@ async function editList(id, type) {
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
     groupFs, field(t('edit.guests'), guests, { help: t('edit.guests_help') }), field(t('edit.entries_public'), pub, { help: t('edit.entries_public_help') }),
-    field(t('edit.closed'), closed)),
+    field(t('edit.closed'), closed), inviteBox),
   h('section', {}, h('h2', {}, t('edit.schedule')),
     field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }),
     field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }), remFs),
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
+}
+
+// ------------------------------------------------------------ invitation link
+
+const joinURL = (id, token) => `${location.origin}/#/join/${encodeURIComponent(id)}/${encodeURIComponent(token)}`;
+
+// Someone opens the invitation link of a list (also from the QR code).
+async function joinView(id, token) {
+  let info;
+  try { info = await post('/invite', { list: id, token }); }
+  catch (e) { return page(t('invite.invalid_title'), h('p', { role: 'alert' }, t('err.invite_invalid'))); }
+  if (state.me) {
+    await post(`/lists/${id}/join`, { token });
+    announce(t('invite.joined', { title: info.title }));
+    location.replace(`#/l/${id}`);
+    return;
+  }
+  page(t('invite.join_title', { title: info.title }), h('p', {}, t('invite.join_text')),
+    ...loginForm({ list: id, invite: token, next: `/l/${id}` }));
 }
 
 // ------------------------------------------------------------ profile

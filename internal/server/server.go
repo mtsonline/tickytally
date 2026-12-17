@@ -36,8 +36,9 @@ type Server struct {
 	OpenAPI    []byte
 	Version    string
 	TrustProxy bool
-	Wake       func() // mail sender
-	limiter    *limiter
+	Wake       func()   // mail sender
+	limiter    *limiter // requests that send mails (login links)
+	tokens     *limiter // other requests without login that check a token
 	lookups    *limiter // e-mail lookups per account (role assignment)
 }
 
@@ -51,6 +52,9 @@ func principal(r *http.Request) *auth.Principal {
 // Handler builds the routes.
 func (s *Server) Handler() http.Handler {
 	s.limiter = newLimiter(30, time.Minute)
+	// Several people behind one address (e.g. a QR code at an event) must not block each other;
+	// the tokens themselves are far too long to guess.
+	s.tokens = newLimiter(300, time.Minute)
 	s.lookups = newLimiter(20, time.Minute)
 	m := http.NewServeMux()
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) error) {
@@ -65,10 +69,10 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/me", s.updateMe)
 	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
-	h("POST /api/v1/auth/link/consume", s.limited(s.consumeLink))
+	h("POST /api/v1/auth/link/consume", s.limitedTokens(s.consumeLink))
 	h("POST /api/v1/auth/logout", s.logout)
-	h("POST /api/v1/auth/passkey/begin", s.limited(s.passkeyLoginBegin))
-	h("POST /api/v1/auth/passkey/finish", s.limited(s.passkeyLoginFinish))
+	h("POST /api/v1/auth/passkey/begin", s.limitedTokens(s.passkeyLoginBegin))
+	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
 	h("GET /api/v1/me/export", s.user(s.exportMine))
 	h("GET /api/v1/me/passkeys", s.user(s.passkeys))
 	h("POST /api/v1/me/passkeys/begin", s.user(s.passkeyRegisterBegin))
@@ -81,6 +85,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists", s.user(s.createList))
 	h("GET /api/v1/lists/{id}", s.getList)
 	h("GET /api/v1/lists/{id}/qr.svg", s.listQR)
+	h("POST /api/v1/lists/{id}/invite", s.user(s.setInvite))
+	h("DELETE /api/v1/lists/{id}/invite", s.user(s.setInvite))
+	h("POST /api/v1/lists/{id}/join", s.user(s.joinList))
+	h("POST /api/v1/invite", s.limitedTokens(s.inviteInfo))
 	h("GET /api/v1/lists/{id}/items", s.items)
 	h("POST /api/v1/lists/{id}/items", s.user(s.saveItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}", s.user(s.saveItem))
@@ -111,9 +119,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/v1/lists/{id}/roles/{rid}", s.user(s.deleteListRole))
 	h("POST /api/v1/lists/{id}/members", s.user(s.addMember))
 	h("DELETE /api/v1/lists/{id}/members/{mid}", s.user(s.deleteMember))
-	h("GET /api/v1/reviews/{token}", s.limited(s.review))
-	h("PUT /api/v1/reviews/{token}/entries/{eid}", s.limited(s.reviewUpdate))
-	h("POST /api/v1/reviews/{token}/confirm", s.limited(s.reviewConfirm))
+	h("GET /api/v1/reviews/{token}", s.limitedTokens(s.review))
+	h("PUT /api/v1/reviews/{token}/entries/{eid}", s.limitedTokens(s.reviewUpdate))
+	h("POST /api/v1/reviews/{token}/confirm", s.limitedTokens(s.reviewConfirm))
 	h("GET /api/v1/users", s.user(s.users))
 	h("POST /api/v1/users", s.user(s.saveUser))
 	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
@@ -229,6 +237,17 @@ func (s *Server) clientIP(r *http.Request) string {
 }
 
 // limited applies the per-address limit for login requests.
+// limitedTokens is limited like limited, with the larger budget for token checks.
+func (s *Server) limitedTokens(fn func(w http.ResponseWriter, r *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if !s.tokens.allow(s.clientIP(r)) {
+			w.Header().Set("Retry-After", "60")
+			return apperr.RateLimited("err.rate_limited")
+		}
+		return fn(w, r)
+	}
+}
+
 func (s *Server) limited(fn func(w http.ResponseWriter, r *http.Request) error) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if !s.limiter.allow(s.clientIP(r)) {
@@ -338,17 +357,25 @@ func (s *Server) requestLink(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Email, Next, Lang string
 		List              string `json:"list"`
+		Invite            string `json:"invite"` // token of the list's invitation link
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
 	guestOK := false
-	if in.List != "" {
+	var inviteList int64
+	if in.List != "" && in.Invite != "" {
+		id, err := s.Lists.InviteListID(r.Context(), in.List, in.Invite)
+		if err != nil {
+			return err
+		}
+		guestOK, inviteList = true, id
+	} else if in.List != "" {
 		if l, err := s.Lists.Get(r.Context(), nil, in.List); err == nil && l.AllowGuests && !l.Closed {
 			guestOK = true
 		}
 	}
-	if err := s.Auth.RequestLink(r.Context(), in.Email, in.Next, in.Lang, guestOK); err != nil {
+	if err := s.Auth.RequestLink(r.Context(), in.Email, in.Next, in.Lang, guestOK, inviteList); err != nil {
 		return err
 	}
 	s.Wake()
@@ -1023,4 +1050,38 @@ func (s *Server) eventICS(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, err = w.Write([]byte(ics))
 	return err
+}
+
+// setInvite creates or renews (POST) or removes (DELETE) the invitation link of a list.
+func (s *Server) setInvite(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	tok, err := s.Lists.SetInvite(r.Context(), p, r.PathValue("id"), r.Method == http.MethodPost)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]string{"invite": tok})
+}
+
+// inviteInfo shows the title of a list for a valid invitation link (also without login).
+func (s *Server) inviteInfo(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ List, Token string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	info, err := s.Lists.Invite(r.Context(), in.List, in.Token)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, info)
+}
+
+// joinList records that a logged-in person came through the invitation link.
+func (s *Server) joinList(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct{ Token string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Join(r.Context(), p, r.PathValue("id"), in.Token); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
