@@ -1,5 +1,9 @@
-# Betrieb: docker compose up -d   (Einstellungen in .env, Vorlage .env.example)
-# HTTPS kommt von einem vorgeschalteten Reverse Proxy (z. B. Caddy, nginx), der auf 127.0.0.1:8080 weiterleitet.
+# Betrieb auf dem Server (Anleitung in der README, Abschnitt „Betrieb auf dem Server“):
+#   ./scripts/setup-server.sh        einmalig: legt .env mit zufälligem Datenbank-Passwort an
+#   .env ausfüllen: TT_HOST, TT_ADMIN_EMAIL, Mail-Zugang
+#   docker compose up -d
+# HTTPS: Caddy holt das Zertifikat automatisch (Ports 80 und 443). Wer schon einen Reverse Proxy
+# hat, entfernt COMPOSE_PROFILES=https aus .env und leitet auf 127.0.0.1:8080 weiter.
 services:
   db:
     image: postgres:19
@@ -7,9 +11,10 @@ services:
     environment:
       POSTGRES_USER: tickytally
       POSTGRES_DB: tickytally
-      POSTGRES_PASSWORD: ${TT_DB_PASSWORD:?TT_DB_PASSWORD fehlt in .env}
+      POSTGRES_PASSWORD: ${TT_DB_PASSWORD:?TT_DB_PASSWORD fehlt in .env (scripts/setup-server.sh ausführen)}
     volumes:
       - db:/var/lib/postgresql
+    networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tickytally -d tickytally"]
       interval: 10s
@@ -17,24 +22,52 @@ services:
 
   app:
     image: ghcr.io/mtsonline/tickytally:${TT_IMAGE_TAG:-latest}
-    build: .
+    pull_policy: always
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
       TT_DATABASE_URL: postgres://tickytally:${TT_DB_PASSWORD}@db:5432/tickytally?sslmode=disable
-      TT_BASE_URL: ${TT_BASE_URL:?TT_BASE_URL fehlt in .env}
+      TT_BASE_URL: https://${TT_HOST:?TT_HOST fehlt in .env}
       TT_SMTP_URL: ${TT_SMTP_URL:?TT_SMTP_URL fehlt in .env}
       TT_MAIL_FROM: ${TT_MAIL_FROM:?TT_MAIL_FROM fehlt in .env}
+      TT_ADMIN_EMAIL: ${TT_ADMIN_EMAIL:-}
       TT_REGISTRATION: ${TT_REGISTRATION:-closed}
       TT_TRUST_PROXY: "true"
     ports:
       - "127.0.0.1:8080:8080"
+    networks: [internal, web]
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
 
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [app]
+    command: ["caddy", "reverse-proxy", "--from", "${TT_HOST}", "--to", "app:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy:/data
+      - caddy-config:/config
+    networks: [web]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  internal:
+    internal: true
+  web:
+
 volumes:
   db:
+  caddy:
+  caddy-config:

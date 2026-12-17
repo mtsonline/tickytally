@@ -1047,3 +1047,21 @@ func TestRetentionAndTrash(t *testing.T) {
 		t.Fatalf("deleted accounts left: %d", n)
 	}
 }
+
+func TestBootstrapFirst(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := context.Background()
+	if made, err := e.auth.BootstrapFirst(ctx, " First@Example.com "); err != nil || !made {
+		t.Fatalf("first: %v %v", made, err)
+	}
+	if made, err := e.auth.BootstrapFirst(ctx, "second@example.com"); err != nil || made {
+		t.Fatalf("second: %v %v", made, err)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE email IN ('first@example.com', 'second@example.com')`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("users: %d %v", n, err)
+	}
+	if _, err := e.auth.BootstrapFirst(ctx, "kein-mail"); err != nil {
+		t.Fatalf("invalid address must not matter once an admin exists: %v", err)
+	}
+}
