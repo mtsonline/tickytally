@@ -37,13 +37,29 @@ type Permission struct {
 func (p Permission) List() bool { return p.Scope == "list" }
 
 type Setting struct {
-	Key     string `json:"key"`
-	Type    string `json:"type"`
-	Label   Text   `json:"label"`
-	Help    *Text  `json:"help,omitempty"`
-	Min     *int   `json:"min,omitempty"`
-	Max     *int   `json:"max,omitempty"`
-	Default any    `json:"default"`
+	Key     string   `json:"key"`
+	Type    string   `json:"type"`
+	Label   Text     `json:"label"`
+	Help    *Text    `json:"help,omitempty"`
+	Min     *int     `json:"min,omitempty"`
+	Max     *int     `json:"max,omitempty"`
+	Options []Option `json:"options,omitempty"` // choice
+	Default any      `json:"default"`
+}
+
+// Option is one value of a choice setting.
+type Option struct {
+	Value string `json:"value"`
+	Label Text   `json:"label"`
+}
+
+func (s Setting) hasOption(v string) bool {
+	for _, o := range s.Options {
+		if o.Value == v {
+			return true
+		}
+	}
+	return false
 }
 
 type ListTypeDef struct {
@@ -145,7 +161,12 @@ func Parse(raw []byte) (Manifest, error) {
 		if !own[t.CreatePerm] || m.perm(t.CreatePerm).List() {
 			return m, fmt.Errorf("list type %s: create_perm %s is not declared by the plugin", t.ID, t.CreatePerm)
 		}
+		keys := map[string]bool{}
 		for _, s := range t.Settings {
+			if keys[s.Key] {
+				return m, fmt.Errorf("list type %s: setting %s declared twice", t.ID, s.Key)
+			}
+			keys[s.Key] = true
 			if err := checkSettingDef(s); err != nil {
 				return m, fmt.Errorf("list type %s: %w", t.ID, err)
 			}
@@ -174,6 +195,14 @@ func checkSettingDef(s Setting) error {
 		if _, ok := s.Default.(bool); !ok {
 			return fmt.Errorf("setting %s: default must be a boolean", s.Key)
 		}
+	case "choice":
+		d, ok := s.Default.(string)
+		if !ok || !s.hasOption(d) {
+			return fmt.Errorf("setting %s: default must be one of the options", s.Key)
+		}
+	}
+	if s.Type != "choice" && len(s.Options) > 0 {
+		return fmt.Errorf("setting %s: options only for choice", s.Key)
 	}
 	return nil
 }
@@ -270,6 +299,12 @@ func Settings(def ListTypeDef, in map[string]any) (map[string]any, error) {
 				return nil, fmt.Errorf("%s", s.Key)
 			}
 			out[s.Key] = b
+		case "choice":
+			c, ok := v.(string)
+			if !ok || !s.hasOption(c) {
+				return nil, fmt.Errorf("%s", s.Key)
+			}
+			out[s.Key] = c
 		}
 	}
 	for k := range in {

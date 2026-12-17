@@ -18,7 +18,8 @@ import (
 // Answer sets the caller's answer to a proposed date: the id of an answer
 // option or "" (remove). Answers are closed once the date is fixed; a promise
 // needs a free place.
-func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id int64, answer string) error {
+// With multiple answers, checked adds (true) or removes (false) one answer.
+func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id int64, answer string, checked *bool) error {
 	if p == nil {
 		return apperr.Unauthorized("err.login_needed")
 	}
@@ -40,7 +41,15 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 			}
 			return apperr.Forbidden("err.forbidden")
 		}
-		if opt.Counts && it.Capacity > 0 {
+		multiple, _ := l.Settings["multiple_answers"].(bool)
+		if multiple && answer != "" && checked == nil {
+			return apperr.BadRequest("err.answer")
+		}
+		if multiple && answer != "" && !*checked { // take one answer back
+			_, err = tx.Exec(ctx, `DELETE FROM item_marks WHERE item_id=$1 AND user_id=$2 AND answer=$3`, id, p.UserID, answer)
+			return err
+		}
+		if opt.Counts && it.Capacity > 0 && !promisedBy(l, it) {
 			promises := []string{}
 			for _, a := range l.dateAnswers() {
 				if a.Counts {
@@ -48,7 +57,7 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 				}
 			}
 			var taken int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_marks WHERE item_id=$1 AND user_id<>$2 AND answer = ANY($3)`,
+			if err := tx.QueryRow(ctx, `SELECT count(DISTINCT user_id) FROM item_marks WHERE item_id=$1 AND user_id<>$2 AND answer = ANY($3)`,
 				id, p.UserID, promises).Scan(&taken); err != nil {
 				return err
 			}
@@ -56,11 +65,13 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 				return apperr.Conflict("err.slot_full")
 			}
 		}
-		if answer == "" {
-			_, err = tx.Exec(ctx, `DELETE FROM item_marks WHERE item_id=$1 AND user_id=$2`, id, p.UserID)
-		} else {
-			_, err = tx.Exec(ctx, `INSERT INTO item_marks (item_id, user_id, answer) VALUES ($1,$2,$3)
-				ON CONFLICT (item_id, user_id) DO UPDATE SET answer=EXCLUDED.answer, at=now()`, id, p.UserID, answer)
+		if answer == "" || !multiple { // one answer: the new one replaces the old ones
+			if _, err := tx.Exec(ctx, `DELETE FROM item_marks WHERE item_id=$1 AND user_id=$2 AND answer<>$3`, id, p.UserID, answer); err != nil {
+				return err
+			}
+		}
+		if answer != "" {
+			_, err = tx.Exec(ctx, `INSERT INTO item_marks (item_id, user_id, answer) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, id, p.UserID, answer)
 		}
 		return err
 	})
@@ -191,4 +202,14 @@ func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end
 	b.WriteString(icsText("URL", s.BaseURL+"/#/l/"+l.PublicID))
 	b.WriteString("END:VEVENT\r\nEND:VCALENDAR\r\n")
 	return b.String()
+}
+
+// promisedBy: the caller already holds a place on the date (a counting answer).
+func promisedBy(l *List, it *Item) bool {
+	for _, a := range it.MyAnswers {
+		if o, ok := findAnswer(l.dateAnswers(), a); ok && o.Counts {
+			return true
+		}
+	}
+	return false
 }

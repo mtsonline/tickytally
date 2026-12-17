@@ -44,12 +44,19 @@
               "type": "object", "additionalProperties": false, "required": ["key", "type", "label", "default"],
               "properties": {
                 "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
-                "type": { "enum": ["integer", "boolean"] },
+                "type": { "enum": ["integer", "boolean", "choice"] },
                 "label": { "$ref": "#/$defs/text" },
                 "help": { "$ref": "#/$defs/text" },
                 "min": { "type": "integer" },
                 "max": { "type": "integer" },
-                "default": { "type": ["integer", "boolean"] }
+                "options": {
+                  "type": "array", "minItems": 2, "maxItems": 10,
+                  "items": {
+                    "type": "object", "additionalProperties": false, "required": ["value", "label"],
+                    "properties": { "value": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 }, "label": { "$ref": "#/$defs/text" } }
+                  }
+                },
+                "default": { "type": ["integer", "boolean", "string"] }
               }
             }
           }

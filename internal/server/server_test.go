@@ -2174,7 +2174,7 @@ func TestDateOptions(t *testing.T) {
 	}
 	var created struct{ ID string }
 	a.must("POST", "/lists", base(map[string]any{"answers": []map[string]any{{"label": "Buchen", "counts": true}},
-		"settings": map[string]any{"table_view": true}}), &created, 201)
+		"settings": map[string]any{"default_view": "table"}}), &created, 201)
 	id := created.ID
 	var l lists.List
 	a.must("GET", "/lists/"+id, nil, &l, 200)
@@ -2198,7 +2198,7 @@ func TestDateOptions(t *testing.T) {
 	ans(anna, book, 200)
 	ans(bert, book, 409) // the only place is taken
 	v := view(bert)
-	if !v.TableView || !v.Items[0].Full || v.Items[0].Capacity != 1 || v.Items[0].Counts[book] != 1 || len(v.Answers) != 1 {
+	if v.DefaultView != "table" || !v.Items[0].Full || v.Items[0].Capacity != 1 || v.Items[0].Counts[book] != 1 || len(v.Answers) != 1 {
 		t.Fatalf("full slot: %+v", v)
 	}
 	ans(anna, book, 200) // the own place stays bookable
@@ -2272,4 +2272,58 @@ func TestOthersAddPoints(t *testing.T) {
 		t.Fatalf("after change: %+v", v.Items[0])
 	}
 	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 200)
+}
+
+func TestMultipleAnswers(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Workshop", "visibility": "authenticated", "entries_public": true, "columns": []any{},
+		"answers":  []map[string]any{{"label": "Vormittag", "counts": true}, {"label": "Nachmittag", "counts": true}, {"label": "Mit Essen"}},
+		"settings": map[string]any{"multiple_answers": true, "default_view": "grid"}}, &created, 201)
+	id := created.ID
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "X", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"default_view": "kalender"}}, nil, 400)
+	var l lists.List
+	a.must("GET", "/lists/"+id, nil, &l, 200)
+	am, pm, food := l.Answers[0].ID, l.Answers[1].ID, l.Answers[2].ID
+	var slot struct{ ID int64 }
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": time.Date(2030, 7, 1, 9, 0, 0, 0, time.UTC), "capacity": 1}, &slot, 201)
+	ans := func(c *client, v string, on *bool, want int) {
+		body := map[string]any{"answer": v}
+		if on != nil {
+			body["checked"] = *on
+		}
+		c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", id, slot.ID), body, nil, want)
+	}
+	yes, no := true, false
+	ans(anna, am, nil, 400) // checked is needed
+	ans(anna, am, &yes, 200)
+	ans(anna, pm, &yes, 200)   // a second promise takes no second place
+	ans(anna, food, &yes, 200) //
+	ans(bert, am, &yes, 409)   // the place is taken
+	ans(bert, food, &yes, 200) // not a promise
+	var v lists.ItemsView
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	it := v.Items[0]
+	if !v.Multiple || v.DefaultView != "grid" || len(it.MyAnswers) != 3 || it.Marks != 1 || it.Yes != 1 || !it.Full || it.Counts[food] != 2 || len(it.Checkers) != 2 {
+		t.Fatalf("multiple view: %+v", v)
+	}
+	for _, c := range it.Checkers {
+		if c.Me && len(c.Answers) != 3 {
+			t.Fatalf("own answers: %+v", c)
+		}
+	}
+	ans(anna, am, &no, 200)
+	ans(bert, am, &yes, 409) // anna still holds the place with "Nachmittag"
+	ans(anna, pm, &no, 200)
+	ans(bert, am, &yes, 200)
+	ans(anna, "", nil, 200) // remove all own answers
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if len(v.Items[0].MyAnswers) != 0 || v.Items[0].Counts[food] != 1 {
+		t.Fatalf("after removing: %+v", v.Items[0])
+	}
 }
