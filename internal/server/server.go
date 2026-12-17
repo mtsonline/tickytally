@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/lists", s.user(s.listOverview))
 	h("POST /api/v1/lists", s.user(s.createList))
 	h("GET /api/v1/lists/{id}", s.getList)
+	h("GET /api/v1/lists/{id}/qr.svg", s.listQR)
 	h("PUT /api/v1/lists/{id}", s.user(s.updateList))
 	h("DELETE /api/v1/lists/{id}", s.user(s.deleteList))
 	h("GET /api/v1/lists/{id}/entries", s.entries)
