@@ -2090,3 +2090,61 @@ func TestTodos(t *testing.T) {
 		t.Fatalf("bea todos after: %v", got)
 	}
 }
+
+func TestOthersProposeDates(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Probe", "visibility": "authenticated", "columns": []any{}}, &created, 201)
+	id := created.ID
+	t1 := time.Date(2030, 5, 6, 17, 0, 0, 0, time.UTC)
+	date := map[string]any{"starts_at": t1}
+	view := func(c *client) lists.ItemsView {
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+		return v
+	}
+	// off by default: only managers add dates
+	anna.must("POST", "/lists/"+id+"/items", date, nil, 403)
+	if v := view(anna); v.MayPropose {
+		t.Fatal("may propose without setting")
+	}
+	if v := view(a); !v.MayPropose {
+		t.Fatal("manager may propose")
+	}
+	a.must("PUT", "/lists/"+id, map[string]any{"type": "dates", "title": "Probe", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"others_propose": true}}, nil, 200)
+	var own, mgr struct{ ID int64 }
+	anna.must("POST", "/lists/"+id+"/items", date, &own, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1.Add(24 * time.Hour)}, &mgr, 201)
+	v := view(anna)
+	if !v.MayPropose || len(v.Items) != 2 || !v.Items[0].Own || v.Items[1].Own {
+		t.Fatalf("anna view: %+v", v)
+	}
+	if v := view(bert); v.Items[0].Own {
+		t.Fatal("bert sees anna's date as own")
+	}
+	// own proposals may be changed and deleted, others' not
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"starts_at": t1, "title": "Abends"}, nil, 200)
+	bert.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"starts_at": t1}, nil, 403)
+	bert.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 403)
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, mgr.ID), nil, nil, 403)
+	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, own.ID), map[string]int{"dir": 1}, nil, 403)
+	// my data names the proposal; once the date is fixed, proposals are closed
+	var mine struct{ Proposed []map[string]any }
+	anna.must("GET", "/me/export", nil, &mine, 200)
+	if len(mine.Proposed) != 1 || mine.Proposed[0]["item"] != "Abends" {
+		t.Fatalf("my data: %+v", mine.Proposed)
+	}
+	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": mgr.ID}, nil, 200)
+	anna.must("POST", "/lists/"+id+"/items", date, nil, 409)
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 409)
+	if v := view(anna); v.MayPropose || v.Items[0].Own {
+		t.Fatalf("after fixing: %+v", v)
+	}
+	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": 0}, nil, 200)
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 200)
+}

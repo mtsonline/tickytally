@@ -12,7 +12,12 @@
       "label": { "de": "Terminfindung", "en": "Date finding" },
       "description": { "de": "Termine vorschlagen, alle antworten mit Ja, Vielleicht oder Nein, dann den Termin festlegen.", "en": "Propose dates, everyone answers yes, maybe or no, then fix the date." },
       "create_perm": "dates.create",
-      "model": "dates"
+      "model": "dates",
+      "settings": [
+        { "key": "others_propose", "type": "boolean", "default": false,
+          "label": { "de": "Andere dürfen Termine vorschlagen", "en": "Others may propose dates" },
+          "help": { "de": "Wer mitmachen darf, kann eigene Terminvorschläge hinzufügen und diese ändern oder löschen, solange noch kein Termin festgelegt ist.", "en": "Everyone who may take part can add own proposed dates and change or delete them while no date is fixed yet." } }
+      ]
     }
   ]
 }

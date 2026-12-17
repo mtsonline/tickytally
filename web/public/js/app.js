@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=17';
-import { api, get, post, put, del, ApiError } from './api.js?v=17';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=17';
-import * as passkey from './passkey.js?v=17';
-import * as notify from './notify.js?v=17';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=18';
+import { api, get, post, put, del, ApiError } from './api.js?v=18';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=18';
+import * as passkey from './passkey.js?v=18';
+import * as notify from './notify.js?v=18';
 
-export const APP_VERSION = '17';
+export const APP_VERSION = '18';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -825,7 +825,8 @@ function commentsBlock(list, it, name, reload) {
 
 const dateText = (it) => (it.ends_at ? t('dates.range', { from: fmtDate(it.starts_at), to: fmtDate(it.ends_at) }) : fmtDate(it.starts_at)) + (it.title ? ` – ${it.title}` : '');
 
-function dateDialog(list, it, reload) {
+/** Dialog for a proposed date; onSave (new list, not saved yet) takes the date instead of the server. */
+function dateDialog(list, it, reload, onSave) {
   const start = h('input', { type: 'datetime-local', value: toLocalInput(it?.starts_at) });
   const end = h('input', { type: 'datetime-local', value: toLocalInput(it?.ends_at) });
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
@@ -835,8 +836,12 @@ function dateDialog(list, it, reload) {
     field(t('dates.start'), start, { required: true }), field(t('dates.end'), end, { help: t('dates.end_help') }),
     field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('items.description'), desc), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value, description: desc.value, starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value) };
+      const body = { title: title.value.trim(), description: desc.value.trim(), starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value) };
       try {
+        if (onSave) {
+          if (!body.starts_at || (body.ends_at && new Date(body.ends_at) <= new Date(body.starts_at))) throw new ApiError(400, 'bad_request', 'err.date_times');
+          dlg.close(); onSave(body); return;
+        }
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
@@ -855,7 +860,7 @@ function showDates(v, focusId) {
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
-  if (list.can_manage) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => dateDialog(list, null, reload) }, t('dates.add'))));
+  if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => dateDialog(list, null, reload) }, t('dates.add'))));
   const answers = ['yes', 'maybe', 'no', ''];
   const li = v.items.map(it => {
     const label = dateText(it);
@@ -884,7 +889,11 @@ function showDates(v, focusId) {
             t('dates.fix'), h('span', { class: 'sr-only' }, ` ${label}`)),
         h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
-          t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null,
+          t('delete'), h('span', { class: 'sr-only' }, ` ${label}`)))
+        : it.own ? h('div', { class: 'row-actions' }, // own proposal (others may propose)
+          h('button', { class: 'btn small', onclick: () => dateDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
+          h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('dates.delete_title'), t('dates.delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+            t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null,
       commentsBlock(list, it, label, reload));
   });
   parts.push(v.items.length ? h('ul', { class: 'items', 'aria-label': t('dates.list') }, li) : h('p', { class: 'notice' }, t('dates.empty')));
@@ -1216,6 +1225,22 @@ async function editList(id, type) {
       field(t('edit.closed'), closed), inviteBox),
     h('section', {}, h('h2', {}, t('edit.schedule')),
       field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }), remFs));
+  // new date finding: the first proposed dates right away (saved together with the list)
+  const pending = [];
+  let datesBox = null;
+  if (!id && state.site.list_types.find(x => x.id === lt.id)?.model === 'dates') {
+    const ul = h('ul', { class: 'pending-dates' });
+    const none = h('p', { class: 'muted' }, t('dates.empty'));
+    const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => dateDialog(null, null, null, (b) => { pending.push(b); draw(); announce(t('dates.added', { date: dateText(b) })); addBtn.focus(); }) }, t('dates.add_new'));
+    const draw = () => {
+      none.hidden = pending.length > 0;
+      ul.replaceChildren(...pending.map((b, i) => h('li', {}, dateText(b), ' ',
+        h('button', { type: 'button', class: 'btn small danger', onclick: () => {
+          pending.splice(i, 1); draw(); announce(t('dates.removed', { date: dateText(b) })); addBtn.focus();
+        } }, t('delete'), h('span', { class: 'sr-only' }, ` ${dateText(b)}`)))));
+    };
+    datesBox = h('section', {}, h('h2', {}, t('dates.list')), h('p', { class: 'help' }, t('dates.new_help')), none, ul, addBtn);
+  }
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
@@ -1230,10 +1255,17 @@ async function editList(id, type) {
       reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
     try {
       if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
-      else { const r = await post('/lists', body); announce(t('list.created')); location.hash = `#/l/${r.id}`; }
+      else {
+        const r = await post('/lists', body);
+        const failed = [];
+        for (const b of pending) { try { await post(`/lists/${r.id}/items`, b); } catch { failed.push(dateText(b)); } }
+        announce(failed.length ? t('dates.not_saved', { dates: failed.join('; ') }) : t('list.created'));
+        location.hash = `#/l/${r.id}`;
+      }
     } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); }
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
+  datesBox,
   isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),

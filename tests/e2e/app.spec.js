@@ -607,9 +607,24 @@ test('entries: search, sort and card view', async ({ page }) => {
   // date finding: propose, answer, fix
   await menu(page, 'Neue Terminfindung');
   await page.getByLabel('Titel').fill('Probe');
+  // the first dates right away while creating; a wrong one is removed again
+  for (const day of ['2030-05-06T18:00', '2030-05-08T18:00']) {
+    await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Termin vorschlagen' });
+    await d.getByLabel('Beginn').fill(day);
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Termin hinzufügen' })).toBeFocused();
+  }
+  await checkA11y(page, 'new date finding with dates');
+  await page.locator('.pending-dates li').nth(1).getByRole('button', { name: /^Löschen/ }).click();
+  await expect(page.locator('.pending-dates li')).toHaveCount(1);
+  await moreSettings(page);
+  await expect(page.getByLabel('Andere dürfen Termine vorschlagen')).not.toBeChecked();
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Noch keine Terminvorschläge.')).toBeVisible();
-  for (const day of ['2030-05-06T18:00', '2030-05-07T18:00']) {
+  await expect(page.getByRole('heading', { level: 1, name: 'Probe' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) })).toHaveCount(1);
+  for (const day of ['2030-05-07T18:00']) {
     await page.getByRole('button', { name: 'Termin vorschlagen' }).click();
     const d = page.getByRole('dialog', { name: 'Termin vorschlagen' });
     await d.getByLabel('Beginn').fill(day);

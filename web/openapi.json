@@ -4321,6 +4321,10 @@
      "best": {
       "type": "boolean",
       "description": "Highest score (yes 2, maybe 1)"
+     },
+     "own": {
+      "type": "boolean",
+      "description": "date finding: the caller proposed this date and may change or delete it"
      }
     }
    },
