@@ -31,6 +31,7 @@ services:
       TT_BASE_URL: https://${TT_HOST:?TT_HOST fehlt in .env}
       TT_SMTP_URL: ${TT_SMTP_URL:?TT_SMTP_URL fehlt in .env}
       TT_MAIL_FROM: ${TT_MAIL_FROM:?TT_MAIL_FROM fehlt in .env}
+      TT_MAIL_NAME: ${TT_MAIL_NAME:-}
       TT_ADMIN_EMAIL: ${TT_ADMIN_EMAIL:-}
       TT_REGISTRATION: ${TT_REGISTRATION:-closed}
       TT_TRUST_PROXY: "true"

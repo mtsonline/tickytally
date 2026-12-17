@@ -160,6 +160,10 @@ ask "Absender der Mails" "$cur"
 from=$REPLY
 plain TT_MAIL_FROM "$from"
 case $from in *@*) ;; *) die "Der Absender braucht eine Mail-Adresse." ;; esac
+cur=$(get TT_MAIL_NAME)
+ask "Name des Absenders, den Mailprogramme statt der Adresse zeigen (leer oder - = keiner)" "$cur"
+mailname=$REPLY; [ "$mailname" != "-" ] || mailname=""
+plain TT_MAIL_NAME "$mailname"
 
 # Registrierung
 cur=$(get TT_REGISTRATION); [ "$cur" = open ] && def=j || def=n
@@ -173,7 +177,7 @@ case $dbpw in ""|wird-von-setup-server-gesetzt) dbpw=$(od -An -N24 -tx1 /dev/ura
 tmp=$(mktemp .env.neu.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 if [ -f .env ]; then
-  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_REGISTRATION|TT_PORT|TT_SMTP_ON_HOST|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
+  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_MAIL_NAME|TT_REGISTRATION|TT_PORT|TT_SMTP_ON_HOST|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
 else
   say "# Erstellt von scripts/setup-server.sh. Nie ins Repository. Ändern: Skript erneut ausführen." > "$tmp"
 fi
@@ -182,6 +186,7 @@ fi
   say "TT_ADMIN_EMAIL=$admin"
   say "TT_SMTP_URL='$smtp'"
   say "TT_MAIL_FROM='$from'"
+  say "TT_MAIL_NAME='$mailname'"
   say "TT_REGISTRATION=$reg"
   say "TT_PORT=$port"
   say "TT_SMTP_ON_HOST=$onhost"
