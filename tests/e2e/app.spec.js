@@ -17,7 +17,9 @@ test('login view is accessible, also in dark mode and English', async ({ page })
 
 test('a login link works once and only after the click on the page', async ({ page }) => {
   // the browser has not decided yet: the one offer to allow notifications appears
+  // (headless browsers differ in their start value, so it is set here)
   await page.context().clearPermissions();
+  await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }));
   const t0 = Date.now();
   await page.goto('/');
   await page.getByLabel('E-Mail-Adresse').fill('admin@example.com');
