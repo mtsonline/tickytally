@@ -7,12 +7,18 @@ Gemergt seit dem Fortschritt „früh“:
 - PR 22: Erinnerung jetzt senden. PR 23: Lizenz Apache-2.0, CLAUDE.md, Mail-Benachrichtigungen (Migration 0003).
 - PR 24: Mailvorlagen im Admin (Migration 0004, `internal/mailtpl`). PR 25: Aussehen (Migration 0005, `internal/branding`).
 
-In Arbeit: private Gruppen (Martin 2026-12-17 10:29 freigegeben), Branch `private-gruppen`, Migration 0006:
-- Recht `core.groups.own`; Gruppe mit `owner_id`, nur für Ersteller und Admins sichtbar, keine Rollen.
-- Mitglieder per Mail und Name; Unbekannte bekommen ein eingeschränktes Konto (guest) und eine Mail (Vorlage `group_added`).
-- Grenzen: 50 Gruppen pro Person, 200 Mitglieder, 100 neue Mitglieder pro Tag, 20 Speichervorgänge pro Minute.
-- Mitglieder sehen einander nicht und können austreten (`DELETE /memberships/{id}`).
-- Teilen mit einer privaten Gruppe nur durch ihren Ersteller (oder Admins); bestehende Zuordnungen bleiben beim Bearbeiten.
-- Konto löschen entfernt eigene private Gruppen; Datenauskunft enthält sie.
+- PR 26: private Gruppen (Migration 0006, Recht `core.groups.own`, `internal/auth/mygroups.go`).
+- PR 27: Web-App installieren (Menüpunkt, iPhone-Hinweis), Offline-Hinweis, Update-Prüfung beim Zurückkehren.
 
-Danach offen: nächstes Paket mit Martin klären.
+Sicherheitsprüfung 2026-12-17 (fokussiert, ohne Befund mit Handlungsbedarf):
+- Anmelde-Links und Überprüfungs-Links nur als Hash gespeichert, einmalig, mit Ablauf; Einlösen nur per POST.
+- Sitzungs-Cookie HttpOnly, SameSite=Strict, Secure bei https; CSRF-Header bei Schreibzugriffen; strenge CSP, HSTS.
+- Oberfläche baut alles über DOM-APIs (kein innerHTML); CSV-Export neutralisiert Formeln.
+- SQL nur mit Parametern; zusammengesetzte Teile sind feste Konstanten.
+- Logo: nur PNG/JPEG, Größe und Pixel begrenzt, als PNG neu kodiert, eigene CSP mit sandbox.
+- Mailvorlagen nur Text, Betreff einzeilig, Platzhalter geprüft. Farben per Regex und Kontrast geprüft.
+- Private Gruppen: nur Ersteller/Admins, keine Rollen, Grenzen gegen Massenmails, keine Kontoauskunft.
+- Bewusst so: Einladungs-Token liegt im Klartext in `lists.invite_token` (Verwaltung muss Link/QR wieder anzeigen);
+  Abfragen sind begrenzt (300/min pro IP) und der Token ist lang und zufällig.
+
+Offen für später (Martin): Backup, API-Ausbau; Test mit NVDA und VoiceOver durch Martin.
