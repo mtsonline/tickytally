@@ -43,6 +43,9 @@ curl -H "$H" $B/lists/ID/entries               # Einträge (eigene, oder alle mi
 curl -H "$H" "$B/lists/ID/export.csv"          # CSV-Export
 ```
 
+Spaltenarten: `text`, `number`, `duration` (Dauer, Wert in ganzen Sekunden, z. B. `5400` für 1:30), `email`, `date`
+(`JJJJ-MM-TT`), `checkbox` (`true`/`false`), `select` (einer der `options`).
+
 ### Checkliste
 
 ```sh

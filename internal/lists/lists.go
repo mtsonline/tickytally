@@ -165,7 +165,7 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 			return apperr.BadRequest("err.column_label")
 		}
 		switch c.Type {
-		case "text", "number", "email", "date", "checkbox":
+		case "text", "number", "duration", "email", "date", "checkbox":
 			c.Options = nil
 		case "select":
 			if len(c.Options) == 0 || len(c.Options) > maxOptions {
@@ -707,6 +707,9 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 	return out, counts.Err()
 }
 
+// MaxDuration is the longest duration in seconds (99999:59:59).
+const MaxDuration = 99999*3600 + 59*60 + 59
+
 // checkValues validates entry values against the columns.
 func checkValues(cols []Column, in map[string]any) (map[string]any, error) {
 	out := map[string]any{}
@@ -734,6 +737,11 @@ func checkValues(cols []Column, in map[string]any) (map[string]any, error) {
 		case "number":
 			f, isNum := v.(float64)
 			if !isNum || math.IsNaN(f) || math.Abs(f) > 1e12 {
+				return nil, bad
+			}
+		case "duration": // whole seconds, entered as h:mm or h:mm:ss
+			f, isNum := v.(float64)
+			if !isNum || f != math.Trunc(f) || f < 0 || f > MaxDuration {
 				return nil, bad
 			}
 		case "email":

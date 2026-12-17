@@ -1766,3 +1766,32 @@ func TestSessionDays(t *testing.T) {
 	anna2.must("GET", "/me/passkeys", nil, nil, 401)
 	bert.must("GET", "/me/passkeys", nil, nil, 200)
 }
+
+func TestDurationColumn(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	cols := []map[string]any{{"label": "Name", "type": "text"}, {"label": "Stunden", "type": "duration"}}
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"columns": cols, "settings": map[string]any{"per_user_max": 5, "summary": true}}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if l.Settings["summary"] != true || l.Columns[1].Type != "duration" {
+		t.Fatalf("list: %+v", l)
+	}
+	d := l.Columns[1].ID
+	path := "/lists/" + created.ID + "/entries"
+	a.must("POST", path, map[string]any{"values": map[string]any{d: 5400}}, nil, 201)
+	a.must("POST", path, map[string]any{"values": map[string]any{d: float64(lists.MaxDuration)}}, nil, 201)
+	for _, bad := range []any{"1:30", 1.5, -60, lists.MaxDuration + 1, true} {
+		a.must("POST", path, map[string]any{"values": map[string]any{d: bad}}, nil, 400)
+	}
+	res, err := a.hc.Get(e.srv.URL + "/api/v1" + "/lists/" + created.ID + "/export.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(raw), "1:30:00") || !strings.Contains(string(raw), "99999:59:59") {
+		t.Fatalf("csv: %s", raw)
+	}
+}

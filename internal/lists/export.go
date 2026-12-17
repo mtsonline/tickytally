@@ -21,7 +21,10 @@ func csvCell(s string) string {
 	return s
 }
 
-func cellText(v any, lang string) string {
+func cellText(c Column, v any, lang string) string {
+	if f, ok := v.(float64); ok && c.Type == "duration" {
+		return fmtDuration(int64(f))
+	}
 	switch x := v.(type) {
 	case nil:
 		return ""
@@ -94,7 +97,7 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 			row = append(row, csvCell(e.Name), csvCell(e.Email), e.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
 		}
 		for _, c := range use {
-			row = append(row, csvCell(cellText(e.Values[c.ID], lang)))
+			row = append(row, csvCell(cellText(c, e.Values[c.ID], lang)))
 		}
 		if err := cw.Write(row); err != nil {
 			return "", err
@@ -102,6 +105,11 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	}
 	cw.Flush()
 	return l.Title, cw.Error()
+}
+
+// fmtDuration writes seconds as h:mm:ss, which spreadsheets read as a time.
+func fmtDuration(sec int64) string {
+	return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
 }
 
 // bom marks the file as UTF-8 for spreadsheet programs.
@@ -148,7 +156,7 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 			due = it.DueAt.UTC().Format("2006-01-02 15:04 UTC")
 		}
 		row := []string{csvCell(it.Title), csvCell(it.Description), due, csvCell(who(it.Assignees, false)),
-			cellText(it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
+			cellText(Column{}, it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
 		if err := cw.Write(row); err != nil {
 			return err
 		}
