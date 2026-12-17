@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=14';
-import { api, get, post, put, del, ApiError } from './api.js?v=14';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=14';
-import * as passkey from './passkey.js?v=14';
-import * as notify from './notify.js?v=14';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=15';
+import { api, get, post, put, del, ApiError } from './api.js?v=15';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=15';
+import * as passkey from './passkey.js?v=15';
+import * as notify from './notify.js?v=15';
 
-export const APP_VERSION = '14';
+export const APP_VERSION = '15';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -71,6 +71,7 @@ function renderChrome() {
   }
   if (state.me && state.me.kind === 'guest') links.push(['#/groups', t('nav.groups')]);
   links.push(['#/help', t('nav.help')]);
+  links.push(['#/about', t('nav.about')]);
   const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
   if (install.prompt) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: installApp }, t('install.button'))));
   else if (install.ios) ul.append(h('li', {}, h('p', { class: 'help install-hint' }, t('install.ios'))));
@@ -137,11 +138,13 @@ const routes = [
   [/^#\/profile$/, profile],
   [/^#\/groups$/, groupsView],
   [/^#\/help$/, helpView],
+  [/^#\/about$/, aboutView],
   [/^#\/admin$/, adminView],
 ];
 
 async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
+  if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
   const hash = location.hash || '#/';
@@ -162,6 +165,7 @@ function page(title, ...content) {
   state.title = title;
   setTitle();
   const h1 = h('h1', { tabindex: '-1' }, title);
+  update.dirty = false;
   main().replaceChildren(h1, ...content);
   h1.focus();
 }
@@ -1267,6 +1271,20 @@ function helpView() {
     ...t(`help.s${k}.text`).split('\n').map(p => h('p', {}, p)))));
 }
 
+/** Short facts about the app: versions, licence, source. */
+function aboutView() {
+  const server = (state.site.version || '').slice(0, 7) || t('about.unknown');
+  page(t('about.title'), h('p', {}, t('about.text')),
+    h('dl', { class: 'about' },
+      h('dt', {}, t('about.version')), h('dd', {}, APP_VERSION),
+      h('dt', {}, t('about.server')), h('dd', {}, server),
+      h('dt', {}, t('about.mode')), h('dd', {}, t(standalone() ? 'about.mode_app' : 'about.mode_browser')),
+      h('dt', {}, t('about.license')), h('dd', {}, 'Apache-2.0'),
+      h('dt', {}, t('about.source')), h('dd', {}, h('a', { href: 'https://github.com/mtsonline/tickytally' }, 'github.com/mtsonline/tickytally'))),
+    h('p', {}, t('about.a11y')),
+    h('p', {}, t('about.update')));
+}
+
 // ------------------------------------------------------------ private groups
 
 async function groupsView() {
@@ -1326,17 +1344,34 @@ async function groupsView() {
     h('section', {}, h('h2', { id: mCap }, t('groups.memberships')), h('p', { class: 'help' }, t('groups.memberships_help')), mem));
 }
 
+/**
+ * A card that opens and closes with its heading (disclosure pattern: a button in the heading with
+ * aria-expanded). The open state stays for the browser tab, also when the page is drawn again.
+ */
+function fold(key, title, ...content) {
+  const store = `tt-open-${key}`;
+  const open = sessionStorage.getItem(store) === '1';
+  const panel = h('div', { id: uid('fold'), class: 'fold-body', hidden: !open }, ...content);
+  const btn = h('button', { type: 'button', class: 'fold', 'aria-expanded': String(open), 'aria-controls': panel.id, onclick: () => {
+    const now = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(now));
+    panel.hidden = !now;
+    sessionStorage.setItem(store, now ? '1' : '0');
+  } }, title);
+  return h('section', { class: 'card' }, h('h2', {}, btn), panel);
+}
+
 async function profile() {
   if (!state.me) return loginView();
   const name = h('input', { type: 'text', autocomplete: 'name', maxlength: '200', value: state.me.name });
   const sug = h('input', { type: 'checkbox', checked: state.me.suggest !== false });
   const lng = h('select', {}, h('option', { value: 'de', selected: state.me.lang === 'de' }, 'Deutsch'), h('option', { value: 'en', selected: state.me.lang === 'en' }, 'English'));
   const err = errBox();
-  const form = h('form', { class: 'card', onsubmit: async (ev) => {
+  const form = fold('data', t('profile.data'), h('form', { onsubmit: async (ev) => {
     ev.preventDefault();
     try { await put('/me', { name: name.value, lang: lng.value, suggest: sug.checked }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
-  } }, h('h2', {}, t('profile.data')), h('p', {}, t('profile.email', { email: state.me.email })),
-  field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  } }, h('p', {}, t('profile.email', { email: state.me.email })),
+  field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save'))));
 
   // notifications: by mail, on devices, and this device
   const byMail = h('input', { type: 'checkbox', checked: state.me.notify_mail !== false });
@@ -1362,17 +1397,17 @@ async function profile() {
     if (focus) device.querySelector(focus)?.focus();
   };
   await drawDevice();
-  const notif = h('form', { class: 'card', onsubmit: async (ev) => {
+  const notif = fold('notify', t('push.title'), h('form', { onsubmit: async (ev) => {
     ev.preventDefault();
     try { await put('/me', { name: state.me.name, lang: state.me.lang, notify_mail: byMail.checked, notify_push: byPush.checked }); await refreshMe(); announce(t('saved')); } catch (e) { formError(nErr, e); }
-  } }, h('h2', {}, t('push.title')),
+  } },
   h('fieldset', {}, h('legend', {}, t('push.how')), field(t('push.by_mail'), byMail), field(t('push.by_push'), byPush)),
-  h('p', { class: 'help' }, t('push.how_help')), nErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')), device);
+  h('p', { class: 'help' }, t('push.how_help')), nErr, h('button', { class: 'btn primary', type: 'submit' }, t('save'))), device);
 
   const keys = await get('/me/passkeys');
   const pkErr = errBox();
   const pkName = h('input', { type: 'text', maxlength: '100', value: '' });
-  const pk = h('section', { class: 'card' }, h('h2', {}, t('passkey.title')), h('p', {}, t('passkey.text')),
+  const pk = fold('passkey', t('passkey.title'), h('p', {}, t('passkey.text')),
     keys.length ? h('ul', {}, keys.map(k => h('li', {}, `${k.name || t('passkey.unnamed')} – ${t('passkey.created', { date: fmtDate(k.created_at) })} `,
       h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('passkey.delete_title'), t('passkey.delete_text'), t('delete'), async () => { await del(`/me/passkeys/${k.id}`); profile(); }) },
         t('delete'), h('span', { class: 'sr-only' }, ` ${k.name || t('passkey.unnamed')}`))))) : h('p', { class: 'notice' }, t('passkey.none')),
@@ -1384,7 +1419,7 @@ async function profile() {
   const apiKeys = await get('/me/apikeys');
   const akName = h('input', { type: 'text', maxlength: '100' });
   const akErr = errBox();
-  const ak = h('section', { class: 'card' }, h('h2', {}, t('apikey.title')), h('p', {}, t('apikey.text')),
+  const ak = fold('apikey', t('apikey.title'), h('p', {}, t('apikey.text')),
     apiKeys.length ? h('ul', {}, apiKeys.map(k => h('li', {}, `${k.name} – ${t('passkey.created', { date: fmtDate(k.created_at) })} `,
       h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('apikey.delete_title'), t('apikey.delete_text'), t('delete'), async () => { await del(`/me/apikeys/${k.id}`); profile(); }) },
         t('delete'), h('span', { class: 'sr-only' }, ` ${k.name}`))))) : null,
@@ -1399,7 +1434,7 @@ async function profile() {
       } catch (e) { formError(akErr, e); }
     } }, t('apikey.create')));
   const dataErr = errBox();
-  const mydata = h('section', { class: 'card' }, h('h2', {}, t('mydata.title')), h('p', {}, t('mydata.text')), dataErr,
+  const mydata = fold('mydata', t('mydata.title'), h('p', {}, t('mydata.text')), dataErr,
     h('button', { class: 'btn', onclick: async () => {
       try {
         const res = await fetch('/api/v1/me/export', { credentials: 'same-origin' });
@@ -1414,7 +1449,7 @@ async function profile() {
     } }, t('mydata.download')));
   const delEmail = h('input', { type: 'email', autocomplete: 'off', spellcheck: false });
   const delErr = errBox();
-  const delAcc = h('section', { class: 'card' }, h('h2', {}, t('account.delete_title')), h('p', {}, t('account.delete_text')),
+  const delAcc = fold('delete', t('account.delete_title'), h('p', {}, t('account.delete_text')),
     h('button', { class: 'btn danger', onclick: () => {
       delEmail.value = '';
       formError(delErr, null);
@@ -1431,13 +1466,13 @@ async function profile() {
         } }, t('account.delete_button')),
         h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
     } }, t('account.delete_button')));
-  const everywhere = h('section', { class: 'card' }, h('h2', {}, t('session.all_title')), h('p', {}, t('session.all_text')),
+  const everywhere = fold('everywhere', t('session.all_title'), h('p', {}, t('session.all_text')),
     h('button', { class: 'btn', onclick: () => confirmDialog(t('session.all_title'), t('session.all_confirm'), t('session.all_button'), async () => {
       await post('/auth/logout-all');
       await refreshMe(); announce(t('logged_out'));
       if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
     }) }, t('session.all_button')));
-  page(t('profile.title'), form, notif, pk, everywhere, ak, mydata, delAcc);
+  page(t('profile.title'), h('p', { class: 'help' }, t('profile.fold_help')), form, notif, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin
@@ -1689,20 +1724,48 @@ function setupOnline() {
   show();
 }
 
+// Updates: a new service worker takes over at once (skipWaiting + clients.claim). The page then
+// loads again by itself, unless someone is typing or a dialog is open: then a bar offers the
+// update and it happens with the next page change. Nothing typed gets lost.
+const update = { pending: false, dirty: false };
+
+function hasUnsavedInput() {
+  return update.dirty || !!document.querySelector('dialog[open]:not(#menu)');
+}
+
+function applyUpdate() {
+  sessionStorage.setItem('tt-updated', '1');
+  location.reload();
+}
+
+function updateBar(...content) {
+  const bar = document.getElementById('update');
+  bar.replaceChildren(...content);
+  bar.hidden = false;
+}
+
+/** After an update: says which version now runs (until closed or the next page). */
+function showUpdated() {
+  if (sessionStorage.getItem('tt-updated') !== '1') return;
+  sessionStorage.removeItem('tt-updated');
+  const bar = document.getElementById('update');
+  updateBar(h('p', {}, t('update.done', { version: APP_VERSION })),
+    h('button', { class: 'btn', onclick: () => { bar.hidden = true; bar.replaceChildren(); main().focus(); } }, t('update.ok')));
+}
+
 function registerSW() {
   setupOnline();
+  showUpdated();
+  document.addEventListener('input', (ev) => { if (!ev.target.closest?.('#menu')) update.dirty = true; });
   if (!('serviceWorker' in navigator)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || update.pending) return; // the first install is no update
+    update.pending = true;
+    if (!hasUnsavedInput()) return applyUpdate();
+    updateBar(h('p', {}, t('update.ready')), h('button', { class: 'btn primary', onclick: applyUpdate }, t('update.reload')));
+  });
   navigator.serviceWorker.register('sw.js').then(reg => {
-    reg.addEventListener('updatefound', () => {
-      const nw = reg.installing;
-      nw?.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-          const bar = document.getElementById('update');
-          bar.replaceChildren(h('p', {}, t('update.ready')), h('button', { class: 'btn primary', onclick: () => location.reload() }, t('update.reload')));
-          bar.hidden = false;
-        }
-      });
-    });
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => {});
