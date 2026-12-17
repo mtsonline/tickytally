@@ -4513,6 +4513,13 @@
         "type": "string"
        }
       }
+     },
+     "expirationTime": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "sent by browsers, not used"
      }
     }
    }

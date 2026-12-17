@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=13';
-import { api, get, post, put, del, ApiError } from './api.js?v=13';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=13';
-import * as passkey from './passkey.js?v=13';
-import * as notify from './notify.js?v=13';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=14';
+import { api, get, post, put, del, ApiError } from './api.js?v=14';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=14';
+import * as passkey from './passkey.js?v=14';
+import * as notify from './notify.js?v=14';
 
-export const APP_VERSION = '13';
+export const APP_VERSION = '14';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -19,6 +19,8 @@ async function start() {
   applyBrand();
   await refreshMe();
   setupMenu();
+  // the skip link jumps to the content without changing the address (the address is the page)
+  document.querySelector('.skip-link')?.addEventListener('click', (ev) => { ev.preventDefault(); main().focus(); main().scrollIntoView(); });
   window.addEventListener('hashchange', route);
   registerSW();
   await route();
@@ -139,6 +141,7 @@ const routes = [
 ];
 
 async function route() {
+  if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
   const hash = location.hash || '#/';

@@ -131,8 +131,9 @@ func (s *Service) PublicKey(ctx context.Context) (string, error) {
 
 // Subscription is what the browser reports after the permission.
 type Subscription struct {
-	Endpoint string `json:"endpoint"`
-	Keys     struct {
+	Endpoint       string   `json:"endpoint"`
+	ExpirationTime *float64 `json:"expirationTime"` // sent by browsers (mostly null); not used
+	Keys           struct {
 		P256dh string `json:"p256dh"`
 		Auth   string `json:"auth"`
 	} `json:"keys"`

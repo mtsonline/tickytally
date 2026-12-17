@@ -58,6 +58,15 @@ test('a login link works once and only after the click on the page', async ({ pa
 
 test('guide in the menu is accessible', async ({ page }) => {
   await page.goto('/');
+  // skip link: shown on keyboard focus, jumps to the content and stays on the page
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const skip = page.getByRole('link', { name: 'Zum Inhalt springen' });
+  await page.keyboard.press('Shift'); // keyboard use, so the focus is visible
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+  await skip.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'Seite nicht gefunden' })).toHaveCount(0);
   await menu(page, 'Anleitung');
   await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
   await page.getByRole('link', { name: 'Gruppen' }).click();
@@ -76,12 +85,17 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(page.getByLabel('Als Mitteilung auf meinen Geräten')).toBeChecked();
   await expect(page.getByRole('heading', { level: 3, name: 'Dieses Gerät' })).toBeVisible(); // its state depends on the browser
   await checkA11y(page, 'profile');
+  const saveNotify = async () => {
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/me') && r.request().method() === 'PUT');
+    await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+    expect((await saved).ok()).toBe(true);
+  };
   await page.getByLabel('Per Mail').uncheck();
-  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+  await saveNotify();
   await page.reload();
   await expect(page.getByLabel('Per Mail')).not.toBeChecked();
   await page.getByLabel('Per Mail').check();
-  await page.locator('form').filter({ has: page.getByLabel('Per Mail') }).getByRole('button', { name: 'Speichern' }).click();
+  await saveNotify();
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
