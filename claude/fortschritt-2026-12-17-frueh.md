@@ -53,4 +53,6 @@ Branch `v1-aufbewahrung`: Aufbewahrungsfristen (empfohlene Variante, Karte an Ma
 - Checklisten (PR #14, gemergt): nach `claude/plan-checklisten.md`. Listentyp-Eigenschaft `model: items` im Manifest; Tabellen `list_items`, `item_assignees`, `item_marks`, `item_comments`; API unter `/lists/{id}/items`; Oberfläche `showChecklist`.
 - Martin 17.12. 08:42: Umfrage und Terminfindung genau wie vorgeschlagen.
 - Branch `v1-termine`: Terminfindung (Plugin `dates`, `model: dates`). `list_items.starts_at/ends_at/chosen`, `item_marks.answer` (yes/maybe/no), Antworten `PUT …/items/{iid}/answer`, Festlegen `POST …/choose` (Mail mit Kalenderdatei an alle, die geantwortet haben; `mail_outbox.ics`), `GET …/event.ics`.
-- Danach: Umfragen (eine/mehrere Antworten, Ergebnisse sofort/nach Ende, anonym).
+- Terminfindung (PR #15) gemergt.
+- Branch `v1-umfragen`: Umfragen (Plugin `poll`, `model: poll`, Einstellungen `multiple`, `results_after_close`, `anonymous`). Abstimmen über `PUT …/items/{iid}/check`; bei einer Antwort ersetzt die neue Stimme die alte. Solange Ergebnisse verborgen sind, liefert die API für Nicht-Verwaltende nur die eigene Stimme (Zahlen 0). Anonym: Namen nur für Verwaltende; Kommentare bei Umfragen abgelehnt (`err.no_comments`), weil sie Abstimmende verraten würden. Oberfläche `showPoll`.
+- Danach offen: nächstes Paket mit Martin klären.

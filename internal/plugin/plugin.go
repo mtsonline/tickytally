@@ -55,8 +55,10 @@ type ListTypeDef struct {
 	Settings    []Setting `json:"settings,omitempty"`
 }
 
-// Items reports a list type with points (checklists, date finding) instead of entries.
-func (d ListTypeDef) Items() bool { return d.Model == "items" || d.Model == "dates" }
+// Items reports a list type with points (checklists, date finding, polls) instead of entries.
+func (d ListTypeDef) Items() bool {
+	return d.Model == "items" || d.Model == "dates" || d.Model == "poll"
+}
 
 // Dates reports date finding: the points are proposed dates answered with yes, maybe or no.
 func (d ListTypeDef) Dates() bool { return d.Model == "dates" }

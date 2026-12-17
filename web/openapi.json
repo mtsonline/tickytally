@@ -1754,8 +1754,25 @@
            "type": "string",
            "enum": [
             "items",
-            "dates"
+            "dates",
+            "poll"
            ]
+          },
+          "multiple": {
+           "type": "boolean",
+           "description": "Poll: several answers allowed"
+          },
+          "anonymous": {
+           "type": "boolean",
+           "description": "Poll: only managers see names"
+          },
+          "results_hidden": {
+           "type": "boolean",
+           "description": "Poll: results are shown only after the end; counts are 0 and only the own vote is listed"
+          },
+          "voters": {
+           "type": "integer",
+           "description": "Poll: people who voted (0 while results are hidden)"
           }
          }
         }
@@ -1929,7 +1946,7 @@
   "/lists/{id}/items/{iid}/check": {
    "put": {
     "operationId": "checkItem",
-    "summary": "Set or remove the own check. A done point (enough checks) can only be unchecked by those who checked it.",
+    "summary": "Set or remove the own check. A done point (enough checks) can only be unchecked by those who checked it. Polls: vote for an answer; with one answer allowed the new vote replaces the old one.",
     "parameters": [
      {
       "name": "id",

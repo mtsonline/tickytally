@@ -402,5 +402,33 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Kalenderdatei herunterladen' })).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
   await checkA11y(page, 'date finding fixed');
+
+  // poll: one answer, anonymous; the new vote replaces the old one
+  await page.getByRole('link', { name: 'Listen' }).click();
+  await page.getByRole('link', { name: 'Neue Umfrage' }).click();
+  await page.getByLabel('Titel').fill('Ausflugsziel');
+  await page.getByLabel('Anonym (Namen sehen nur die Verwaltenden)').check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Noch keine Antworten.')).toBeVisible();
+  for (const answer of ['Berg', 'See']) {
+    await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
+    await d.getByLabel('Antwort').fill(answer);
+    if (answer === 'See') await checkA11y(page, 'poll dialog');
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  await expect(page.getByText(/Anonyme Umfrage/)).toBeVisible();
+  const vote = page.getByRole('group', { name: 'Deine Stimme' });
+  await vote.getByRole('radio', { name: 'Berg' }).check();
+  await expect(vote.getByRole('radio', { name: 'Berg' })).toBeFocused();
+  await vote.getByRole('radio', { name: 'See' }).check();
+  await expect(vote.getByRole('radio', { name: 'See' })).toBeChecked();
+  await expect(page.getByText('1 Person hat abgestimmt.')).toBeVisible();
+  await expect(page.getByText('1 Stimme (100 %) · meiste Stimmen · deine Stimme')).toBeVisible();
+  await expect(page.getByText(/^0 Stimmen \(0 %\)$/)).toBeVisible();
+  await checkA11y(page, 'poll');
+  await vote.getByRole('radio', { name: 'Keine Stimme' }).check();
+  await expect(page.getByText('0 Personen haben abgestimmt.')).toBeVisible();
 });
 

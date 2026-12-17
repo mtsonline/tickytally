@@ -1246,3 +1246,71 @@ func TestDateFinding(t *testing.T) {
 	ans(anna, d2.ID, "", 200)
 	anna.must("GET", "/lists/"+id+"/event.ics", nil, nil, 404)
 }
+
+func TestPoll(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	mk := func(set map[string]any) string {
+		var c struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated",
+			"entries_public": true, "columns": []any{}, "settings": set}, &c, 201)
+		return c.ID
+	}
+	add := func(id, title string) int64 {
+		var it struct{ ID int64 }
+		a.must("POST", "/lists/"+id+"/items", map[string]any{"title": title}, &it, 201)
+		return it.ID
+	}
+	vote := func(c *client, id string, n int64, on bool, want int) {
+		c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", id, n), map[string]bool{"checked": on}, nil, want)
+	}
+	view := func(c *client, id string) lists.ItemsView {
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+		return v
+	}
+	// one answer, results after the end, anonymous
+	id := mk(map[string]any{"multiple": false, "results_after_close": true, "anonymous": true})
+	o1, o2 := add(id, "Berg"), add(id, "See")
+	anna.must("POST", "/lists/"+id+"/entries", map[string]any{"values": map[string]any{}}, nil, 409)
+	vote(anna, id, o1, true, 200)
+	vote(anna, id, o2, true, 200) // replaces Berg
+	vote(bert, id, o2, true, 200)
+	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/comments", id, o2), map[string]string{"body": "hi"}, nil, 400)
+	v := view(anna, id)
+	if v.Model != "poll" || !v.ResultsHidden || !v.Anonymous || v.Multiple || v.Voters != 0 || v.Items[0].Yes != 0 || v.Items[1].Yes != 0 ||
+		len(v.Items[0].Checkers) != 0 || len(v.Items[1].Checkers) != 1 || v.Items[1].Best {
+		t.Fatalf("hidden view: %+v", v)
+	}
+	v = view(a, id)
+	if v.ResultsHidden || v.Voters != 2 || v.Items[0].Yes != 0 || v.Items[1].Yes != 2 || !v.Items[1].Best || len(v.Items[1].Checkers) != 2 || v.Items[1].Checkers[0].Email == "" {
+		t.Fatalf("manager view: %+v", v)
+	}
+	a.must("PUT", "/lists/"+id, map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "entries_public": true,
+		"columns": []any{}, "closed": true, "settings": map[string]any{"multiple": false, "results_after_close": true, "anonymous": true}}, nil, 200)
+	vote(bert, id, o1, true, 403)
+	v = view(anna, id)
+	if v.ResultsHidden || v.Voters != 2 || v.Items[1].Yes != 2 || !v.Items[1].Best {
+		t.Fatalf("closed view: %+v", v)
+	}
+	if len(v.Items[1].Checkers) != 1 { // anonymous: only the own vote has a name
+		t.Fatalf("anonymous poll shows other names: %+v", v.Items[1].Checkers)
+	}
+	// several answers, results right away, with names
+	id = mk(map[string]any{"multiple": true})
+	o1, o2 = add(id, "Berg"), add(id, "See")
+	vote(anna, id, o1, true, 200)
+	vote(anna, id, o2, true, 200)
+	vote(bert, id, o2, true, 200)
+	v = view(bert, id)
+	if v.ResultsHidden || !v.Multiple || v.Voters != 2 || v.Items[0].Yes != 1 || v.Items[1].Yes != 2 || len(v.Items[1].Checkers) != 2 || !v.Items[1].Best || v.Items[0].Best {
+		t.Fatalf("multiple view: %+v", v)
+	}
+	vote(anna, id, o2, false, 200)
+	if v = view(bert, id); v.Items[1].Yes != 1 || v.Voters != 2 {
+		t.Fatalf("after unvote: %+v", v)
+	}
+}
