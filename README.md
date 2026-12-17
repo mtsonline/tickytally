@@ -1,6 +1,6 @@
 # Tickytally
 
-Barrierefreie Web-App für Anmeldelisten – später auch Checklisten, Umfragen und Terminfindung.
+Barrierefreie Web-App für Anmeldelisten, Checklisten, Terminfindung und Umfragen.
 Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, WCAG 2.2 AA.
 
 ## Funktionen
@@ -14,6 +14,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   von n verschiedenen Personen oder von jeder Person für sich; Kommentare je Punkt; Fortschritt in der Übersicht.
 - **Terminfindung:** Termine vorschlagen (Beginn, optional Ende und Notiz), alle antworten mit Ja, Vielleicht oder Nein,
   der beste Termin ist markiert; beim Festlegen bekommen alle, die geantwortet haben, eine Mail mit Kalenderdatei.
+- **Umfragen:** Die Verwaltenden geben die Antworten vor; eine oder mehrere Antworten erlaubt,
+  Ergebnisse sofort oder erst nach dem Ende, auf Wunsch anonym (dann sehen nur die Verwaltenden die Namen, Kommentare gibt es nicht).
 - **QR-Code** pro Liste zum Teilen, Mailen, Drucken; **Druckansicht** (auch als PDF).
 - **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.
   **Eintragen ohne Konto** pro öffentlicher Liste einschaltbar (Bestätigung per Mail-Link).

@@ -66,12 +66,17 @@ type Item struct {
 
 // ItemsView is a checklist with its points and the progress.
 type ItemsView struct {
-	List   *List  `json:"list"`
-	Items  []Item `json:"items"`
-	Model  string `json:"model"`  // items (checklist) or dates (date finding)
-	Needed int    `json:"needed"` // checks per point; 0 = each person for themselves
-	Done   int    `json:"done"`   // done points (for needed 0: own)
-	Total  int    `json:"total"`  // points that count (for needed 0: those for the caller)
+	List  *List  `json:"list"`
+	Items []Item `json:"items"`
+	Model string `json:"model"` // items (checklist), dates (date finding) or poll
+	// polls
+	Multiple      bool `json:"multiple"`       // several answers allowed
+	Anonymous     bool `json:"anonymous"`      // names only for managers
+	ResultsHidden bool `json:"results_hidden"` // results only after the poll closes
+	Voters        int  `json:"voters"`         // people who voted (0 while hidden)
+	Needed        int  `json:"needed"`         // checks per point; 0 = each person for themselves
+	Done          int  `json:"done"`           // done points (for needed 0: own)
+	Total         int  `json:"total"`          // points that count (for needed 0: those for the caller)
 }
 
 // ItemInput is a new or changed point.
@@ -131,8 +136,17 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if err != nil {
 		return nil, err
 	}
-	dates := def.Dates()
+	dates, poll := def.Dates(), def.Model == "poll"
 	v := &ItemsView{List: l, Items: []Item{}, Model: def.Model, Needed: needed(l)}
+	if poll {
+		v.Multiple, _ = l.Settings["multiple"].(bool)
+		v.Anonymous, _ = l.Settings["anonymous"].(bool)
+		after, _ := l.Settings["results_after_close"].(bool)
+		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
+		if v.Anonymous {
+			names = l.CanManage
+		}
+	}
 	order := "pos, id"
 	if dates {
 		order = "starts_at, id"
@@ -245,6 +259,45 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if poll {
+		best, voters := 0, map[int64]bool{}
+		rows, err := q.Query(ctx, `SELECT DISTINCT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1`, l.ID)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range ids {
+			voters[x] = true
+		}
+		for i := range items {
+			it := &items[i]
+			it.ForMe, it.MayCheck, it.MyAnswer = true, l.CanEnter, ""
+			if v.ResultsHidden { // only the own vote
+				it.Yes, it.Marks = 0, 0
+				mine := []Person{}
+				for _, c := range it.Checkers {
+					if c.id == me {
+						mine = append(mine, c)
+					}
+				}
+				it.Checkers = mine
+			}
+			if it.Yes > best {
+				best = it.Yes
+			}
+		}
+		for i := range items {
+			items[i].Best = !v.ResultsHidden && best > 0 && items[i].Yes == best
+		}
+		if !v.ResultsHidden {
+			v.Voters = len(voters)
+		}
+		v.Items = items
+		return v, nil
 	}
 	if dates {
 		chosen := false
@@ -478,7 +531,8 @@ func (s *Service) itemFor(ctx context.Context, tx pgx.Tx, p *auth.Principal, pid
 	return nil, nil, apperr.NotFound("err.not_found")
 }
 
-// Check sets or removes the caller's check on a point.
+// Check sets or removes the caller's check on a point (checklists) or
+// vote for an answer (polls).
 func (s *Service) Check(ctx context.Context, p *auth.Principal, pid string, id int64, on bool) error {
 	if p == nil {
 		return apperr.Unauthorized("err.login_needed")
@@ -499,6 +553,13 @@ func (s *Service) Check(ctx context.Context, p *auth.Principal, pid string, id i
 				return apperr.Conflict("err.item_done")
 			}
 			return apperr.Forbidden("err.forbidden")
+		}
+		if def, _ := itemDef(l); on && def.Model == "poll" {
+			if multiple, _ := l.Settings["multiple"].(bool); !multiple { // one answer: the new one replaces the old
+				if _, err := tx.Exec(ctx, `DELETE FROM item_marks m USING list_items i WHERE i.id=m.item_id AND i.list_id=$1 AND m.user_id=$2`, l.ID, p.UserID); err != nil {
+					return err
+				}
+			}
 		}
 		if on {
 			_, err = tx.Exec(ctx, `INSERT INTO item_marks (item_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, p.UserID)
@@ -526,6 +587,9 @@ func (s *Service) AddComment(ctx context.Context, p *auth.Principal, pid string,
 		}
 		if !l.CanEnter && !l.CanManage {
 			return apperr.Forbidden("err.forbidden")
+		}
+		if def, _ := itemDef(l); def.Model == "poll" { // comments would reveal voters of anonymous polls
+			return apperr.BadRequest("err.no_comments")
 		}
 		return tx.QueryRow(ctx, `INSERT INTO item_comments (item_id, user_id, body) VALUES ($1,$2,$3) RETURNING id`, id, p.UserID, body).Scan(&cid)
 	})
