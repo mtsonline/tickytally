@@ -162,4 +162,4 @@ Rechte, Sichtbarkeit, Spalten, Export und API kommen von der Listen-Engine.
 
 ## Lizenz
 
-Noch nicht festgelegt (vorgesehen: Open Source).
+Apache License 2.0, siehe [LICENSE](LICENSE). Copyright 2026 mtsonline.
