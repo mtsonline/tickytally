@@ -2467,3 +2467,28 @@ func TestAnonymity(t *testing.T) {
 	a.must("PUT", "/lists/"+sv.ID, map[string]any{"type": "survey", "title": "Zufriedenheit 2", "visibility": "authenticated", "columns": []any{},
 		"settings": map[string]any{"secret": true}}, nil, 200)
 }
+
+func TestPollOthersAdd(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}}, &created, 201)
+	id := created.ID
+	var berg, see struct{ ID int64 }
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": "Berg"}, &berg, 201)
+	anna.must("POST", "/lists/"+id+"/items", map[string]any{"title": "See"}, nil, 403) // not allowed yet
+	a.must("PUT", "/lists/"+id, map[string]any{"type": "poll", "title": "Ausflug", "visibility": "authenticated", "columns": []any{},
+		"settings": map[string]any{"others_add": true}}, nil, 200)
+	anna.must("POST", "/lists/"+id+"/items", map[string]any{"title": "See"}, &see, 201)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, see.ID), map[string]any{"title": "Badesee"}, nil, 200)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, berg.ID), map[string]any{"title": "Alm"}, nil, 403) // not her own
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, berg.ID), nil, nil, 403)
+	var v lists.ItemsView
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if !v.MayPropose || len(v.Items) != 2 || v.Items[0].Own || !v.Items[1].Own || v.Items[1].Title != "Badesee" {
+		t.Fatalf("poll with options from others: %+v", v)
+	}
+	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, see.ID), nil, nil, 200)
+}

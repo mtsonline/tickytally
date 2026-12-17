@@ -800,11 +800,19 @@ test('entries: search, sort and card view', async ({ page }) => {
   await menu(page, 'Listen');
   await menu(page, 'Neue Abstimmung');
   await page.getByLabel('Titel').fill('Ausflugsziel');
+  // the first answer option right away while creating
+  await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
+  const first1 = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
+  await first1.getByLabel('Antwort').fill('Berg');
+  await first1.getByRole('button', { name: 'Speichern' }).click();
+  await expect(first1).toBeHidden();
+  await expect(page.locator('.pending-dates li')).toHaveCount(1);
   await moreSettings(page);
   await page.getByLabel('Anonym (Namen sehen nur die Verwaltenden)').check();
-  await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Noch keine Antworten.')).toBeVisible();
-  for (const answer of ['Berg', 'See']) {
+  await expect(page.getByLabel('Andere dürfen Antworten hinzufügen')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ausflugsziel' })).toBeVisible();
+  for (const answer of ['See']) {
     await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
     const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
     await d.getByLabel('Antwort').fill(answer);

@@ -209,7 +209,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		var by int64
 		var answers []byte
 		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity, &answers)
-		it.Own = !poll && me != 0 && by == me
+		it.Own = me != 0 && by == me
 		if err == nil && def.ItemAnswers {
 			if len(answers) > 0 {
 				err = json.Unmarshal(answers, &it.Answers) // a fresh slice: defaultAnswers stays untouched
@@ -375,7 +375,8 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		for i := range items {
 			it := &items[i]
 			it.ForMe, it.MayCheck, it.MyAnswer = true, l.CanEnter, ""
-			if v.ResultsHidden { // only the own vote
+			it.Own = it.Own && othersPropose(l) && l.CanEnter // own answer options (others may add)
+			if v.ResultsHidden {                              // only the own vote
 				it.Yes, it.Marks = 0, 0
 				mine := []Person{}
 				for _, c := range it.Checkers {
@@ -395,6 +396,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		if !v.ResultsHidden {
 			v.Voters = len(voters)
 		}
+		v.MayPropose = me != 0 && (l.CanManage || (othersPropose(l) && l.CanEnter))
 		v.Items = items
 		return v, nil
 	}
@@ -578,9 +580,8 @@ func (s *Service) proposeItems(ctx context.Context, tx pgx.Tx, p *auth.Principal
 	if l.CanManage {
 		return l, nil
 	}
-	def, _ := itemDef(l)
 	me := uid(p)
-	if def.Model == "poll" || !othersPropose(l) || !l.CanEnter || me == 0 {
+	if !othersPropose(l) || !l.CanEnter || me == 0 {
 		return nil, apperr.Forbidden("err.forbidden")
 	}
 	var chosen, own bool
