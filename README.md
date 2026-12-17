@@ -35,6 +35,9 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   wie `{{title}}` und `{{link}}`; `{{link}}` ist Pflicht) und können jederzeit auf den Standardtext zurücksetzen.
 - **Aussehen:** Admins legen in der Verwaltung den Namen der Seite, die Akzentfarben für hell und dunkel (nur mit
   Kontrast von mindestens 4,5 zu 1) und ein Logo fest (PNG oder JPEG, wird als PNG neu gespeichert, ohne Metadaten).
+- **Private Gruppen:** Personen mit dem Recht „Eigene Gruppen anlegen“ stellen sich Gruppen zusammen (Mail und Name;
+  wer noch kein Konto hat, bekommt ein eingeschränktes Konto und eine Mail). Nur sie und die Verwaltung sehen die Gruppe,
+  Mitglieder können austreten. Mit der Gruppe geteilte Listen gehören allen Mitgliedern (auch Erinnerungen).
 - **Einladungslink** pro Liste (auch im QR-Code): Personen ohne Konto können sich darüber registrieren und sehen dann nur
   die Listen, zu denen sie eingeladen wurden, und öffentliche Listen.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf

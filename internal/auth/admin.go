@@ -29,6 +29,8 @@ type Group struct {
 	Name    string  `json:"name"`
 	Members int     `json:"members"`
 	Roles   []int64 `json:"roles,omitempty"` // global roles of the group (admins only)
+	Private bool    `json:"private"`         // created by a person for themselves
+	Owner   string  `json:"owner,omitempty"` // of a private group (admins only)
 }
 
 func needAdmin(p *Principal) error {
@@ -120,12 +122,20 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM user_groups WHERE user_id=$1; `, id); err != nil {
+		// only shared groups: private groups are kept as their owners set them
+		if _, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE ug.user_id=$1 AND g.id=ug.group_id AND g.owner_id IS NULL`, id); err != nil {
 			return err
 		}
 		for _, g := range in.Groups {
-			if _, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, g); err != nil {
+			tag, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT $1, id FROM groups WHERE id=$2 AND owner_id IS NULL ON CONFLICT DO NOTHING`, id, g)
+			if err != nil {
 				return apperr.BadRequest("err.groups")
+			}
+			if tag.RowsAffected() == 0 {
+				var private bool
+				if e := tx.QueryRow(ctx, `SELECT owner_id IS NOT NULL FROM groups WHERE id=$1`, g).Scan(&private); e != nil || private {
+					return apperr.BadRequest("err.groups") // unknown, or private
+				}
 			}
 		}
 		if err := setGlobalRoles(ctx, tx, "user_id", id, in.Roles); err != nil {
@@ -146,18 +156,21 @@ func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 		return nil, apperr.Forbidden("err.forbidden")
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT g.id, g.name, (SELECT count(*) FROM user_groups u WHERE u.group_id=g.id),
-		coalesce(array(SELECT role_id FROM role_members m WHERE m.group_id=g.id AND m.list_id IS NULL ORDER BY 1), '{}') FROM groups g ORDER BY lower(g.name) LIMIT 5000`)
+		coalesce(array(SELECT role_id FROM role_members m WHERE m.group_id=g.id AND m.list_id IS NULL ORDER BY 1), '{}'),
+		g.owner_id IS NOT NULL, coalesce(nullif(o.name,''), o.email, '')
+		FROM groups g LEFT JOIN users o ON o.id=g.owner_id
+		WHERE g.owner_id IS NULL OR g.owner_id=$1 OR $2 ORDER BY g.owner_id IS NOT NULL, lower(g.name) LIMIT 5000`, p.UserID, p.Admin())
 	if err != nil {
 		return nil, err
 	}
 	gs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles)
+		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles, &g.Private, &g.Owner)
 		return g, err
 	})
 	if !p.Admin() {
 		for i := range gs {
-			gs[i].Roles = nil
+			gs[i].Roles, gs[i].Owner = nil, ""
 		}
 	}
 	return gs, err
@@ -187,6 +200,13 @@ func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name st
 		}
 		if err != nil {
 			return err
+		}
+		var private bool
+		if err := tx.QueryRow(ctx, `SELECT owner_id IS NOT NULL FROM groups WHERE id=$1`, id).Scan(&private); err != nil {
+			return err
+		}
+		if private && len(roles) > 0 {
+			return apperr.BadRequest("err.private_group_roles") // its owner picks the members
 		}
 		if err := setGlobalRoles(ctx, tx, "group_id", id, roles); err != nil {
 			return err

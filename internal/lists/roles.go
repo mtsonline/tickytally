@@ -206,6 +206,13 @@ func (s *Service) AddMember(ctx context.Context, p *auth.Principal, pid string, 
 			}
 			uid = &u
 		case in.Email == "" && in.GroupID != 0:
+			ok, err := auth.GroupUsable(ctx, tx, p, in.GroupID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return apperr.BadRequest("err.groups")
+			}
 			gid = &in.GroupID
 		default:
 			return apperr.BadRequest("err.member")

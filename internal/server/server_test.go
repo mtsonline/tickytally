@@ -1518,7 +1518,7 @@ func TestMailTemplates(t *testing.T) {
 	anna.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "S", "body": "{{link}}"}, nil, 403)
 	var all []lists.MailTemplate
 	a.must("GET", "/mail-templates", nil, &all, 200)
-	if len(all) != 14 || all[0].Key != "login" || all[0].Custom || all[0].Text != all[0].Default {
+	if len(all) != 2*len(mailtpl.Kinds) || all[0].Key != "login" || all[0].Custom || all[0].Text != all[0].Default {
 		t.Fatalf("templates: %+v", all)
 	}
 	a.must("PUT", "/mail-templates/login/de", map[string]string{"subject": "S", "body": "ohne Link"}, nil, 400)
@@ -1635,4 +1635,103 @@ func TestBranding(t *testing.T) {
 	if site.BrandName != "Tickytally" || site.ThemeColor != "#2f2a8f" {
 		t.Fatalf("defaults: %+v", site)
 	}
+}
+
+func TestPrivateGroups(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	uid := map[string]int64{}
+	for _, u := range users {
+		uid[u.Email] = u.ID
+	}
+	var role struct{ ID int64 }
+	a.must("POST", "/roles", map[string]any{"name": "Eigene Gruppen", "scope": "global", "perms": []string{"core.groups.own", "signup.create"}}, &role, 200)
+	a.must("PUT", fmt.Sprintf("/users/%d", uid["anna@example.com"]), map[string]any{"name": "Anna", "lang": "de", "groups": []int64{}, "roles": []int64{role.ID}}, nil, 200)
+	anna.login("anna@example.com") // new permissions
+
+	bert.must("POST", "/my-groups", map[string]any{"name": "Meins", "members": []any{}}, nil, 403)
+	anna.must("POST", "/my-groups", map[string]any{"name": "Chor", "members": []map[string]string{{"email": "kein mail"}}}, nil, 400)
+	var chor struct{ ID int64 }
+	anna.must("POST", "/my-groups", map[string]any{"name": "Chor", "members": []map[string]string{
+		{"email": "Carl@Example.com", "name": "Carl"}, {"email": "bert@example.com"}, {"email": "anna@example.com"}}}, &chor, 201)
+	anna.must("POST", "/my-groups", map[string]any{"name": "chor", "members": []any{}}, nil, 409)
+	mails := func(to string) int {
+		var n int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE to_addr=$1 AND subject='Du bist in der Gruppe „Chor“'`, to).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if mails("carl@example.com") != 1 || mails("bert@example.com") != 1 || mails("anna@example.com") != 0 {
+		t.Fatal("group mails")
+	}
+	var kind string
+	if err := e.pool.QueryRow(ctx, `SELECT kind FROM users WHERE email='carl@example.com'`).Scan(&kind); err != nil || kind != "guest" {
+		t.Fatalf("new member account: %q %v", kind, err)
+	}
+
+	// only the owner (and admins) see and use the private group
+	var gs []auth.Group
+	bert.must("GET", "/groups", nil, &gs, 200)
+	for _, g := range gs {
+		if g.ID == chor.ID {
+			t.Fatal("bert sees anna's private group")
+		}
+	}
+	anna.must("GET", "/groups", nil, &gs, 200)
+	if len(gs) != 1 || !gs[0].Private || gs[0].Owner != "" {
+		t.Fatalf("anna's groups: %+v", gs)
+	}
+	bert.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{chor.ID}}), nil, 400)
+	a.must("PUT", fmt.Sprintf("/groups/%d", chor.ID), map[string]any{"name": "Chor", "roles": []int64{role.ID}}, nil, 400)
+
+	// members belong to the list, also with a restricted account
+	var l struct{ ID string }
+	anna.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{chor.ID}}), &l, 201)
+	carl := e.client()
+	carl.login("carl@example.com")
+	var cl lists.List
+	carl.must("GET", "/lists/"+l.ID, nil, &cl, 200)
+	carl.must("POST", "/lists/"+l.ID+"/entries", map[string]any{"values": map[string]any{cl.Columns[0].ID: "Carl"}}, nil, 201)
+	carl.must("POST", "/my-groups", map[string]any{"name": "X", "members": []any{}}, nil, 403)
+
+	// the admin's user dialog does not touch private memberships
+	a.must("PUT", fmt.Sprintf("/users/%d", uid["bert@example.com"]), map[string]any{"name": "", "lang": "de", "groups": []int64{chor.ID}, "roles": []int64{}}, nil, 400)
+	a.must("PUT", fmt.Sprintf("/users/%d", uid["bert@example.com"]), map[string]any{"name": "", "lang": "de", "groups": []int64{}, "roles": []int64{}}, nil, 200)
+	var mine struct {
+		Groups      []auth.MyGroup    `json:"groups"`
+		Memberships []auth.Membership `json:"memberships"`
+	}
+	bert.login("bert@example.com")
+	bert.must("GET", "/my-groups", nil, &mine, 200)
+	if len(mine.Groups) != 0 || len(mine.Memberships) != 1 || mine.Memberships[0].Name != "Chor" || mine.Memberships[0].Owner != "Anna" {
+		t.Fatalf("bert: %+v", mine)
+	}
+	bert.must("GET", "/lists/"+l.ID, nil, nil, 200)
+	bert.must("DELETE", fmt.Sprintf("/memberships/%d", chor.ID), nil, nil, 200)
+	bert.must("DELETE", fmt.Sprintf("/memberships/%d", chor.ID), nil, nil, 404)
+	bert.login("bert@example.com")
+	bert.must("GET", "/lists/"+l.ID, nil, nil, 404)
+
+	// the owner changes the members: no second mail to those who stay
+	anna.must("PUT", fmt.Sprintf("/my-groups/%d", chor.ID), map[string]any{"name": "Chor Dorf", "members": []map[string]string{{"email": "carl@example.com"}, {"email": "dora@example.com", "name": "Dora"}}}, nil, 200)
+	anna.must("GET", "/my-groups", nil, &mine, 200)
+	if len(mine.Groups) != 1 || mine.Groups[0].Name != "Chor Dorf" || len(mine.Groups[0].Members) != 2 || mine.Groups[0].Members[0].Email != "carl@example.com" {
+		t.Fatalf("anna: %+v", mine)
+	}
+	if mails("carl@example.com") != 1 {
+		t.Fatal("second mail to carl")
+	}
+	bert.must("PUT", fmt.Sprintf("/my-groups/%d", chor.ID), map[string]any{"name": "Weg", "members": []any{}}, nil, 403)
+	a.must("PUT", fmt.Sprintf("/my-groups/%d", chor.ID), map[string]any{"name": "Weg", "members": []any{}}, nil, 404) // only the owner
+	bert.must("DELETE", fmt.Sprintf("/my-groups/%d", chor.ID), nil, nil, 404)
+	anna.must("DELETE", fmt.Sprintf("/my-groups/%d", chor.ID), nil, nil, 200)
+	carl.login("carl@example.com")
+	carl.must("GET", "/lists/"+l.ID, nil, nil, 404)
 }

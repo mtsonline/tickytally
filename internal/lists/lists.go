@@ -255,7 +255,7 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		if err := resetReminders(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
+		if err := setGroups(ctx, tx, p, id, in.GroupIDs); err != nil {
 			return err
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.create", "list", id, nil, in)
@@ -263,7 +263,29 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 	return pid, err
 }
 
-func setGroups(ctx context.Context, tx pgx.Tx, id int64, groups []int64) error {
+// setGroups shares the list with groups. A private group can only be added
+// by its owner (or an admin); one that is already there may stay.
+func setGroups(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, groups []int64) error {
+	rows, err := tx.Query(ctx, `SELECT group_id FROM list_groups WHERE list_id=$1`, id)
+	if err != nil {
+		return err
+	}
+	before, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if slices.Contains(before, g) {
+			continue
+		}
+		ok, err := auth.GroupUsable(ctx, tx, p, g)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.BadRequest("err.groups")
+		}
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM list_groups WHERE list_id=$1`, id); err != nil {
 		return err
 	}
@@ -372,7 +394,7 @@ func (l *List) canView(p *auth.Principal) bool {
 	if !l.Published {
 		return false
 	}
-	if l.Visibility == "public" || l.Invited {
+	if l.Visibility == "public" || l.Invited || l.inGroup(p) {
 		return true
 	}
 	if p == nil || p.Guest() {
@@ -381,18 +403,25 @@ func (l *List) canView(p *auth.Principal) bool {
 	if l.Visibility == "authenticated" {
 		return true
 	}
-	for _, g := range p.Groups {
-		for _, lg := range l.GroupIDs {
-			if g == lg {
-				return true
-			}
-		}
-	}
 	return false
 }
 
 func (l *List) canEnter(p *auth.Principal) bool {
-	return p != nil && !l.Closed && !l.Expired && l.canView(p) && (!p.Guest() || l.AllowGuests || l.Invited)
+	return p != nil && !l.Closed && !l.Expired && l.canView(p) && (!p.Guest() || l.AllowGuests || l.Invited || l.inGroup(p))
+}
+
+// inGroup: the list is shared with a group of the person (also restricted
+// accounts that someone put into a private group).
+func (l *List) inGroup(p *auth.Principal) bool {
+	if p == nil || l.Visibility != "groups" {
+		return false
+	}
+	for _, g := range p.Groups {
+		if slices.Contains(l.GroupIDs, g) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid string, lock bool) (*List, error) {
@@ -513,7 +542,7 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := resetReminders(ctx, tx, l.ID); err != nil {
 			return err
 		}
-		if err := setGroups(ctx, tx, l.ID, in.GroupIDs); err != nil {
+		if err := setGroups(ctx, tx, p, l.ID, in.GroupIDs); err != nil {
 			return err
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
