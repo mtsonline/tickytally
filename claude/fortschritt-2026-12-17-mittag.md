@@ -22,4 +22,8 @@ Sicherheitsprüfung 2026-12-17 (fokussiert, ohne Befund mit Handlungsbedarf):
 - Bewusst so: Einladungs-Token liegt im Klartext in `lists.invite_token` (Verwaltung muss Link/QR wieder anzeigen);
   Abfragen sind begrenzt (300/min pro IP) und der Token ist lang und zufällig.
 
-Offen für später (Martin): Backup, API-Ausbau; Test mit NVDA und VoiceOver durch Martin.
+- PR 28: API-Anleitung `docs/api.md` (Schlüssel, Fehler, Beispiele für alle Listentypen). Die API deckt alle
+  Listentypen schon ab (Test `TestOpenAPICoversRoutes`); offen für ein Wiki-Plugin wäre höchstens Einbetten per iframe
+  (CSP frame-ancestors 'none', nur nach Absprache ändern).
+
+Offen für später (Martin): Backup; Test mit NVDA und VoiceOver durch Martin.
