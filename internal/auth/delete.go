@@ -46,6 +46,7 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 			`DELETE FROM reviews WHERE user_id=$1`,
 			`DELETE FROM item_comments WHERE user_id=$1`,
 			`DELETE FROM item_assignees WHERE user_id=$1`,
+			`UPDATE list_items SET created_by=NULL WHERE created_by=$1`, // proposed dates stay, without author
 			`DELETE FROM list_invitees WHERE user_id=$1`,
 			`DELETE FROM login_links WHERE email=(SELECT email FROM users WHERE id=$1)`,
 			`DELETE FROM mail_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1) AND sent_at IS NULL`,

@@ -64,6 +64,7 @@ type Item struct {
 	Done        bool       `json:"done"`
 	ForMe       bool       `json:"for_me"` // the point applies to the caller (not assigned to others)
 	MayCheck    bool       `json:"may_check"`
+	Own         bool       `json:"own"` // date finding: the caller proposed it (may change and delete it)
 	Comments    []Comment  `json:"comments"`
 }
 
@@ -80,6 +81,13 @@ type ItemsView struct {
 	Needed        int  `json:"needed"`         // checks per point; 0 = each person for themselves
 	Done          int  `json:"done"`           // done points (for needed 0: own)
 	Total         int  `json:"total"`          // points that count (for needed 0: those for the caller)
+	MayPropose    bool `json:"may_propose"`    // date finding: the caller may add own proposed dates
+}
+
+// othersPropose: in a date finding everyone who may take part may propose dates.
+func othersPropose(l *List) bool {
+	v, _ := l.Settings["others_propose"].(bool)
+	return v
 }
 
 // ItemInput is a new or changed point.
@@ -154,13 +162,15 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if dates {
 		order = "starts_at, id"
 	}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0) FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen)
+		var by int64
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by)
+		it.Own = me != 0 && by == me
 		return it, err
 	})
 	if err != nil {
@@ -317,7 +327,9 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 			it.ForMe = true
 			it.MayCheck = l.CanEnter && !chosen // answers are closed once the date is fixed
 			it.Done = it.Chosen
+			it.Own = it.Own && !chosen && othersPropose(l) && l.CanEnter
 		}
+		v.MayPropose = me != 0 && !chosen && (l.CanManage || (othersPropose(l) && l.CanEnter))
 		v.Items = items
 		return v, nil
 	}
@@ -440,9 +452,39 @@ func assignMail(ctx context.Context, q db.Querier, to, lang, by, list, item stri
 }
 
 // SaveItem creates (id 0) or changes a point (managers).
+// proposeItems loads a list where the caller may add (id 0) or change point id:
+// managers always; in a date finding with "others propose" also people who may
+// take part, for new and own proposals while no date is fixed.
+func (s *Service) proposeItems(ctx context.Context, tx pgx.Tx, p *auth.Principal, pid string, id int64) (*List, error) {
+	l, err := s.itemList(ctx, tx, p, pid, true)
+	if err != nil {
+		return nil, err
+	}
+	if l.CanManage {
+		return l, nil
+	}
+	def, _ := itemDef(l)
+	me := uid(p)
+	if !def.Dates() || !othersPropose(l) || !l.CanEnter || me == 0 {
+		return nil, apperr.Forbidden("err.forbidden")
+	}
+	var chosen, own bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM list_items WHERE list_id=$1 AND chosen),
+		EXISTS (SELECT 1 FROM list_items WHERE list_id=$1 AND id=$2 AND created_by=$3)`, l.ID, id, me).Scan(&chosen, &own); err != nil {
+		return nil, err
+	}
+	if chosen {
+		return nil, apperr.Conflict("err.proposals_closed")
+	}
+	if id != 0 && !own {
+		return nil, apperr.Forbidden("err.forbidden")
+	}
+	return l, nil
+}
+
 func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, id int64, in ItemInput) (int64, error) {
 	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		l, err := s.manageItems(ctx, tx, p, pid)
+		l, err := s.proposeItems(ctx, tx, p, pid, id)
 		if err != nil {
 			return err
 		}
@@ -460,9 +502,9 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.too_many_items")
 			}
 			action = "item.create"
-			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at)
-				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6) RETURNING id`,
-				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by)
+				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0)) RETURNING id`,
+				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p)).Scan(&id)
 		} else {
 			var tag interface{ RowsAffected() int64 }
 			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, updated_at=now() WHERE id=$1 AND list_id=$2`,
@@ -499,10 +541,14 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 	return id, err
 }
 
-// DeleteItem removes a point with its checks and comments (managers).
+// DeleteItem removes a point with its checks and comments (managers; own
+// proposed dates, see proposeItems).
 func (s *Service) DeleteItem(ctx context.Context, p *auth.Principal, pid string, id int64) error {
+	if id == 0 {
+		return apperr.NotFound("err.not_found")
+	}
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		l, err := s.manageItems(ctx, tx, p, pid)
+		l, err := s.proposeItems(ctx, tx, p, pid, id)
 		if err != nil {
 			return err
 		}
