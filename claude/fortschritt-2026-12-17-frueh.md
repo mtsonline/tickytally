@@ -50,4 +50,7 @@ Branch `v1-aufbewahrung`: Aufbewahrungsfristen (empfohlene Variante, Karte an Ma
 
 ## 17.12. Vormittag
 - Server-Betrieb (PR #13, gemergt): `scripts/setup-server.sh`, `.env` mit `TT_HOST`, `TT_ADMIN_EMAIL`, SMTP; Caddy für HTTPS (Profil `https`).
-- Branch `v1-checklisten`: Checklisten nach `claude/plan-checklisten.md`. Listentyp-Eigenschaft `model: items` im Manifest; Tabellen `list_items`, `item_assignees`, `item_marks`, `item_comments`; API unter `/lists/{id}/items`; Oberfläche `showChecklist`.
+- Checklisten (PR #14, gemergt): nach `claude/plan-checklisten.md`. Listentyp-Eigenschaft `model: items` im Manifest; Tabellen `list_items`, `item_assignees`, `item_marks`, `item_comments`; API unter `/lists/{id}/items`; Oberfläche `showChecklist`.
+- Martin 17.12. 08:42: Umfrage und Terminfindung genau wie vorgeschlagen.
+- Branch `v1-termine`: Terminfindung (Plugin `dates`, `model: dates`). `list_items.starts_at/ends_at/chosen`, `item_marks.answer` (yes/maybe/no), Antworten `PUT …/items/{iid}/answer`, Festlegen `POST …/choose` (Mail mit Kalenderdatei an alle, die geantwortet haben; `mail_outbox.ics`), `GET …/event.ics`.
+- Danach: Umfragen (eine/mehrere Antworten, Ergebnisse sofort/nach Ende, anonym).

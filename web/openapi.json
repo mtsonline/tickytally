@@ -1749,6 +1749,13 @@
           },
           "total": {
            "type": "integer"
+          },
+          "model": {
+           "type": "string",
+           "enum": [
+            "items",
+            "dates"
+           ]
           }
          }
         }
@@ -2045,6 +2052,136 @@
     "responses": {
      "200": {
       "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/items/{iid}/answer": {
+   "put": {
+    "operationId": "answerDate",
+    "summary": "Answer a proposed date (yes, maybe, no; empty removes). Closed once the date is fixed.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "answer"
+        ],
+        "properties": {
+         "answer": {
+          "type": "string",
+          "enum": [
+           "",
+           "yes",
+           "maybe",
+           "no"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/choose": {
+   "post": {
+    "operationId": "chooseDate",
+    "summary": "Fix the date (core.list.edit); 0 takes the choice back. Everybody who answered gets a mail with a calendar file.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "item"
+        ],
+        "properties": {
+         "item": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/event.ics": {
+   "get": {
+    "operationId": "eventICS",
+    "summary": "Calendar file (iCalendar) of the fixed date",
+    "security": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "iCalendar",
+      "content": {
+       "text/calendar": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
      },
      "default": {
       "$ref": "#/components/responses/Error"
@@ -3172,6 +3309,15 @@
      "deleted": {
       "type": "boolean",
       "description": "The account was deleted"
+     },
+     "answer": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "maybe",
+       "no"
+      ],
+      "description": "Date finding"
      }
     }
    },
@@ -3249,14 +3395,53 @@
         }
        }
       }
+     },
+     "starts_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "Date finding: proposed date"
+     },
+     "ends_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "chosen": {
+      "type": "boolean",
+      "description": "The fixed date"
+     },
+     "yes": {
+      "type": "integer"
+     },
+     "maybe": {
+      "type": "integer"
+     },
+     "no": {
+      "type": "integer"
+     },
+     "my_answer": {
+      "type": "string",
+      "enum": [
+       "",
+       "yes",
+       "maybe",
+       "no"
+      ]
+     },
+     "best": {
+      "type": "boolean",
+      "description": "Highest score (yes 2, maybe 1)"
      }
     }
    },
    "ItemInput": {
     "type": "object",
-    "required": [
-     "title"
-    ],
+    "required": [],
     "properties": {
      "title": {
       "type": "string",
@@ -3281,8 +3466,24 @@
        "format": "email"
       },
       "description": "E-mail addresses of existing accounts (lookups are rate limited)"
+     },
+     "starts_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "Date finding: required"
+     },
+     "ends_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
      }
-    }
+    },
+    "description": "Checklists need a title; date findings need starts_at (title optional)."
    }
   },
   "responses": {

@@ -37,7 +37,7 @@
           "label": { "$ref": "#/$defs/text" },
           "description": { "$ref": "#/$defs/text" },
           "create_perm": { "$ref": "#/$defs/key" },
-          "model": { "enum": ["entries", "items"] },
+          "model": { "enum": ["entries", "items", "dates"] },
           "settings": {
             "type": "array",
             "items": {

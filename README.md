@@ -12,6 +12,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
 - **Checklisten:** Punkte mit Beschreibung, Fälligkeit und zugewiesenen Personen; abhaken einmal für alle,
   von n verschiedenen Personen oder von jeder Person für sich; Kommentare je Punkt; Fortschritt in der Übersicht.
+- **Terminfindung:** Termine vorschlagen (Beginn, optional Ende und Notiz), alle antworten mit Ja, Vielleicht oder Nein,
+  der beste Termin ist markiert; beim Festlegen bekommen alle, die geantwortet haben, eine Mail mit Kalenderdatei.
 - **QR-Code** pro Liste zum Teilen, Mailen, Drucken; **Druckansicht** (auch als PDF).
 - **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.
   **Eintragen ohne Konto** pro öffentlicher Liste einschaltbar (Bestätigung per Mail-Link).

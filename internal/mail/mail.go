@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -32,11 +33,16 @@ const maxAttempts = 12
 // Enqueue stores a mail in the outbox. Call it inside the transaction of
 // the change, so the mail exists exactly when the change does.
 func Enqueue(ctx context.Context, q db.Querier, to, subject, body string) error {
+	return EnqueueICS(ctx, q, to, subject, body, "")
+}
+
+// EnqueueICS is Enqueue with a calendar file (text/calendar) as attachment.
+func EnqueueICS(ctx context.Context, q db.Querier, to, subject, body, ics string) error {
 	a, err := mail.ParseAddress(to)
 	if err != nil || a.Address != to {
 		return fmt.Errorf("invalid recipient")
 	}
-	_, err = q.Exec(ctx, `INSERT INTO mail_outbox (to_addr, subject, body) VALUES ($1,$2,$3)`, to, subject, body)
+	_, err = q.Exec(ctx, `INSERT INTO mail_outbox (to_addr, subject, body, ics) VALUES ($1,$2,$3,$4)`, to, subject, body, ics)
 	return err
 }
 
@@ -96,7 +102,7 @@ func (s *Sender) Run(ctx context.Context) {
 func (s *Sender) SendDue(ctx context.Context) (int, error) {
 	n := 0
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, to_addr, subject, body, attempts FROM mail_outbox
+		rows, err := tx.Query(ctx, `SELECT id, to_addr, subject, body, ics, attempts FROM mail_outbox
 			WHERE sent_at IS NULL AND attempts < $1 AND next_try <= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED`, maxAttempts)
 		if err != nil {
 			return err
@@ -104,12 +110,13 @@ func (s *Sender) SendDue(ctx context.Context) (int, error) {
 		type item struct {
 			id             int64
 			to, subj, body string
+			ics            string
 			attempts       int
 		}
 		var items []item
 		for rows.Next() {
 			var it item
-			if err := rows.Scan(&it.id, &it.to, &it.subj, &it.body, &it.attempts); err != nil {
+			if err := rows.Scan(&it.id, &it.to, &it.subj, &it.body, &it.ics, &it.attempts); err != nil {
 				return err
 			}
 			items = append(items, it)
@@ -119,12 +126,13 @@ func (s *Sender) SendDue(ctx context.Context) (int, error) {
 		}
 		for _, it := range items {
 			n++
-			if err := s.send(it.to, it.subj, it.body); err != nil {
+			if err := s.send(it.to, it.subj, it.body, it.ics); err != nil {
 				slog.Warn("mail not sent", "id", it.id, "attempt", it.attempts+1, "err", err)
 				wait := time.Duration(1<<min(it.attempts, 10)) * time.Minute
 				// Give up after maxAttempts; the body (it may hold a login link) is then removed.
 				_, err = tx.Exec(ctx, `UPDATE mail_outbox SET attempts = attempts + 1, last_error = $2,
-					next_try = now() + $3::interval, body = CASE WHEN attempts + 1 >= $4 THEN '' ELSE body END WHERE id = $1`,
+					next_try = now() + $3::interval, body = CASE WHEN attempts + 1 >= $4 THEN '' ELSE body END,
+					ics = CASE WHEN attempts + 1 >= $4 THEN '' ELSE ics END WHERE id = $1`,
 					it.id, truncate(err.Error(), 500), fmt.Sprintf("%d seconds", int(wait.Seconds())), maxAttempts)
 				if err != nil {
 					return err
@@ -132,7 +140,7 @@ func (s *Sender) SendDue(ctx context.Context) (int, error) {
 				continue
 			}
 			// Sent: keep the record, drop the body (login links must not stay in the database).
-			if _, err := tx.Exec(ctx, `UPDATE mail_outbox SET sent_at = now(), attempts = attempts + 1, body = '', last_error = '' WHERE id = $1`, it.id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE mail_outbox SET sent_at = now(), attempts = attempts + 1, body = '', ics = '', last_error = '' WHERE id = $1`, it.id); err != nil {
 				return err
 			}
 		}
@@ -150,6 +158,12 @@ func truncate(s string, n int) string {
 
 // Message builds an RFC 5322 text mail.
 func (s *Sender) Message(to, subject, body string) ([]byte, error) {
+	return s.message(to, subject, body, "")
+}
+
+// message builds the mail; with ics it is multipart/mixed with the text and
+// a calendar file (termin.ics).
+func (s *Sender) message(to, subject, body, ics string) ([]byte, error) {
 	t, err := mail.ParseAddress(to)
 	if err != nil {
 		return nil, err
@@ -163,7 +177,13 @@ func (s *Sender) Message(to, subject, body string) ([]byte, error) {
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n",
 		s.from.String(), t.String(), mime.QEncoding.Encode("utf-8", subject),
 		time.Now().UTC().Format(time.RFC1123Z), hex.EncodeToString(id), s.host)
-	b.WriteString("Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+	b.WriteString("Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\n")
+	boundary := ""
+	if ics != "" {
+		boundary = "tt-" + hex.EncodeToString(id)
+		fmt.Fprintf(&b, "Content-Type: multipart/mixed; boundary=\"%s\"\r\n\r\n--%s\r\n", boundary, boundary)
+	}
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&b)
 	if _, err := w.Write([]byte(strings.ReplaceAll(body, "\n", "\r\n"))); err != nil {
 		return nil, err
@@ -171,11 +191,21 @@ func (s *Sender) Message(to, subject, body string) ([]byte, error) {
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
+	if ics != "" {
+		fmt.Fprintf(&b, "\r\n--%s\r\nContent-Type: text/calendar; charset=utf-8; method=PUBLISH; name=\"termin.ics\"\r\n"+
+			"Content-Disposition: attachment; filename=\"termin.ics\"\r\nContent-Transfer-Encoding: base64\r\n\r\n", boundary)
+		enc := base64.StdEncoding.EncodeToString([]byte(ics))
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		fmt.Fprintf(&b, "%s\r\n--%s--\r\n", enc, boundary)
+	}
 	return b.Bytes(), nil
 }
 
-func (s *Sender) send(to, subject, body string) error {
-	msg, err := s.Message(to, subject, body)
+func (s *Sender) send(to, subject, body, ics string) error {
+	msg, err := s.message(to, subject, body, ics)
 	if err != nil {
 		return err
 	}

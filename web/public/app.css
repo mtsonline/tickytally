@@ -124,3 +124,5 @@ dialog h2 { margin-top: 0; }
 .items .comments ul { padding-left: 1rem; }
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .progress { font-weight: 600; }
+.h3 { font-size: 1.15rem; margin: 0 0 .25rem; }
+.answers { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }

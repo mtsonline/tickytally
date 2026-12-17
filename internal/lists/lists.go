@@ -628,7 +628,7 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 		visible = append(visible, l)
 	}
 	for i, l := range visible {
-		if def, _, ok := plugin.Type(l.Type); ok && def.Items() {
+		if def, _, ok := plugin.Type(l.Type); ok && def.Model == "items" {
 			l.setRights(p)
 			v, err := s.itemsView(ctx, s.Pool, p, l)
 			if err != nil {

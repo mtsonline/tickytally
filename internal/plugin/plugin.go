@@ -51,12 +51,15 @@ type ListTypeDef struct {
 	Label       Text      `json:"label"`
 	Description *Text     `json:"description,omitempty"`
 	CreatePerm  string    `json:"create_perm"`
-	Model       string    `json:"model,omitempty"` // entries (default): people add entries; items: the list has points to check
+	Model       string    `json:"model,omitempty"` // entries (default): people add entries; items: points to check; dates: proposed dates to answer
 	Settings    []Setting `json:"settings,omitempty"`
 }
 
-// Items reports a list type with points (checklists) instead of entries.
-func (d ListTypeDef) Items() bool { return d.Model == "items" }
+// Items reports a list type with points (checklists, date finding) instead of entries.
+func (d ListTypeDef) Items() bool { return d.Model == "items" || d.Model == "dates" }
+
+// Dates reports date finding: the points are proposed dates answered with yes, maybe or no.
+func (d ListTypeDef) Dates() bool { return d.Model == "dates" }
 
 type Manifest struct {
 	ID          string        `json:"id"`

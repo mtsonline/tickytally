@@ -1193,3 +1193,56 @@ func TestChecklist(t *testing.T) {
 	a.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", own, p1.ID), nil, nil, 200)
 	a.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", own, p1.ID), nil, nil, 404)
 }
+
+func TestDateFinding(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Probe, Frühling", "description": "Bitte\nantworten",
+		"visibility": "authenticated", "columns": []any{}}, &created, 201)
+	id := created.ID
+	t1 := time.Date(2030, 5, 6, 17, 0, 0, 0, time.UTC)
+	var d1, d2 struct{ ID int64 }
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"title": ""}, nil, 400)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1, "ends_at": t1.Add(-time.Hour)}, nil, 400)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1.Add(24 * time.Hour), "title": "Saal 2"}, &d2, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"starts_at": t1, "ends_at": t1.Add(2 * time.Hour)}, &d1, 201)
+	ans := func(c *client, n int64, v string, want int) {
+		c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", id, n), map[string]string{"answer": v}, nil, want)
+	}
+	ans(anna, d1.ID, "yes", 200)
+	ans(anna, d2.ID, "maybe", 200)
+	ans(bert, d1.ID, "yes", 200)
+	ans(bert, d2.ID, "no", 200)
+	ans(bert, d2.ID, "later", 400)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", id, d1.ID), map[string]bool{"checked": true}, nil, 400)
+	var v lists.ItemsView
+	anna.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if v.Model != "dates" || len(v.Items) != 2 || v.Items[0].ID != d1.ID || !v.Items[0].Best || v.Items[1].Best ||
+		v.Items[0].Yes != 2 || v.Items[1].Maybe != 1 || v.Items[1].No != 1 || v.Items[1].MyAnswer != "maybe" || len(v.Items[0].Checkers) != 1 {
+		t.Fatalf("view: %+v", v)
+	}
+	anna.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": d1.ID}, nil, 403)
+	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": d1.ID}, nil, 200)
+	ans(anna, d2.ID, "yes", 409)
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE subject LIKE 'Termin festgelegt%' AND ics LIKE '%DTSTART:20300506T170000Z%' AND ics LIKE '%DTEND:20300506T190000Z%'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("mails with calendar file: %d %v", n, err)
+	}
+	res, err := anna.hc.Get(e.srv.URL + "/api/v1/lists/" + id + "/event.ics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(raw), `SUMMARY:Probe\, Frühling`) || !strings.Contains(string(raw), `DESCRIPTION:Bitte\nantworten`) || strings.Contains(string(raw), "\r\n\r\n") {
+		t.Fatalf("ics: %d %s", res.StatusCode, raw)
+	}
+	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": 0}, nil, 200)
+	ans(anna, d2.ID, "", 200)
+	anna.must("GET", "/lists/"+id+"/event.ics", nil, nil, 404)
+}

@@ -80,7 +80,8 @@ CREATE TABLE mail_outbox (
   next_try   timestamptz NOT NULL DEFAULT now(),
   attempts   int NOT NULL DEFAULT 0,
   sent_at    timestamptz,
-  last_error text NOT NULL DEFAULT ''
+  last_error text NOT NULL DEFAULT '',
+  ics        text NOT NULL DEFAULT '' -- Kalenderdatei als Anhang (wird mit dem Text gelöscht)
 );
 CREATE INDEX mail_outbox_due ON mail_outbox (next_try) WHERE sent_at IS NULL;
 
@@ -181,21 +182,26 @@ CREATE TABLE list_items (
   id          bigserial PRIMARY KEY,
   list_id     bigint NOT NULL REFERENCES lists ON DELETE CASCADE,
   pos         int NOT NULL DEFAULT 0,
-  title       text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+  title       text NOT NULL CHECK (length(title) <= 200), -- Pflicht bei Checklisten, bei Terminen optional
   description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
   due_at      timestamptz,
+  starts_at   timestamptz, -- Terminvorschlag
+  ends_at     timestamptz CHECK (ends_at > starts_at),
+  chosen      boolean NOT NULL DEFAULT false, -- festgelegter Termin
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX list_items_list ON list_items (list_id, pos);
+CREATE UNIQUE INDEX list_items_chosen ON list_items (list_id) WHERE chosen;
 CREATE TABLE item_assignees (
   item_id bigint NOT NULL REFERENCES list_items ON DELETE CASCADE,
   user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
   PRIMARY KEY (item_id, user_id)
 );
-CREATE TABLE item_marks ( -- Häkchen: je Person höchstens eins pro Punkt
+CREATE TABLE item_marks ( -- Häkchen oder Antwort: je Person höchstens eins pro Punkt
   item_id bigint NOT NULL REFERENCES list_items ON DELETE CASCADE,
   user_id bigint NOT NULL REFERENCES users,
+  answer  text NOT NULL DEFAULT 'yes' CHECK (answer IN ('yes', 'maybe', 'no')),
   at      timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (item_id, user_id)
 );
