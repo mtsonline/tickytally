@@ -22,6 +22,7 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
+- **Datenauskunft (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON).
 - **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`).
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.

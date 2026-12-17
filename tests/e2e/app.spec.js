@@ -40,6 +40,10 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await page.getByRole('link', { name: 'Profil' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
   await checkA11y(page, 'profile');
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
+  const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
+  expect(data.account.email).toBe('admin@example.com');
   await page.getByLabel('Name für den Passkey').fill('Testgerät');
   await page.getByRole('button', { name: 'Passkey anlegen' }).click();
   await expect(page.getByText(/^Testgerät – angelegt am/)).toBeVisible();

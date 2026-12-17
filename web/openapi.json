@@ -1521,6 +1521,27 @@
      }
     }
    }
+  },
+  "/me/export": {
+   "get": {
+    "operationId": "exportMine",
+    "summary": "Download all own data as JSON (GDPR)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyData"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2495,6 +2516,73 @@
        "type": "string"
       },
       "description": "permissions the caller may hand out here"
+     }
+    }
+   },
+   "MyData": {
+    "type": "object",
+    "description": "Everything stored about the caller (GDPR Art. 15/20); secrets are left out.",
+    "properties": {
+     "exported_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "account": {
+      "type": "object"
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "roles": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "passkeys": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "api_keys": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "sessions": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "own_lists": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "reviews": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "activity": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
      }
     }
    }

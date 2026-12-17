@@ -1,0 +1,128 @@
+package lists
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/mtsonline/tickytally/internal/apperr"
+	"github.com/mtsonline/tickytally/internal/audit"
+	"github.com/mtsonline/tickytally/internal/auth"
+)
+
+// MyData is everything the app stores about one person (GDPR Art. 15 and
+// 20), in a machine-readable form. Secrets (token hashes, passkey keys) are
+// left out: they are no personal data in themselves and would only help an
+// attacker.
+type MyData struct {
+	ExportedAt time.Time        `json:"exported_at"`
+	Account    map[string]any   `json:"account"`
+	Groups     []string         `json:"groups"`
+	Roles      []map[string]any `json:"roles"`
+	Passkeys   []map[string]any `json:"passkeys"`
+	APIKeys    []map[string]any `json:"api_keys"`
+	Sessions   []map[string]any `json:"sessions"`
+	OwnLists   []map[string]any `json:"own_lists"`
+	Entries    []map[string]any `json:"entries"`
+	Reviews    []map[string]any `json:"reviews"`
+	Activity   []map[string]any `json:"activity"` // own changes from the audit log (newest 10000)
+}
+
+func rowsToMaps(rows pgx.Rows, err error) ([]map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToMap)
+	if out == nil {
+		out = []map[string]any{}
+	}
+	return out, err
+}
+
+// ExportMine collects the data of the caller.
+func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, error) {
+	if p == nil {
+		return nil, apperr.Unauthorized("err.login_needed")
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	d := &MyData{ExportedAt: time.Now().UTC()}
+	acc, err := rowsToMaps(tx.Query(ctx, `SELECT email, name, kind, lang, created_at FROM users WHERE id=$1`, p.UserID))
+	if err != nil || len(acc) != 1 {
+		return nil, err
+	}
+	d.Account = acc[0]
+	rows, err := tx.Query(ctx, `SELECT g.name FROM user_groups u JOIN groups g ON g.id=u.group_id WHERE u.user_id=$1 ORDER BY lower(g.name)`, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if d.Groups, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return nil, err
+	}
+	if d.Groups == nil {
+		d.Groups = []string{}
+	}
+	queries := []struct {
+		dst *[]map[string]any
+		sql string
+	}{
+		{&d.Roles, `SELECT coalesce(r.builtin, r.name) AS role, r.scope, l.public_id AS list_id, l.title AS list_title, g.name AS via_group, r.perms
+			FROM role_members m JOIN roles r ON r.id=m.role_id LEFT JOIN lists l ON l.id=m.list_id LEFT JOIN groups g ON g.id=m.group_id
+			WHERE m.user_id=$1 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$1) ORDER BY m.id`},
+		{&d.Passkeys, `SELECT name, created_at, last_used FROM passkeys WHERE user_id=$1 ORDER BY created_at`},
+		{&d.APIKeys, `SELECT name, created_at, last_used FROM api_keys WHERE user_id=$1 ORDER BY created_at`},
+		{&d.Sessions, `SELECT created_at, expires_at FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY created_at`},
+		{&d.OwnLists, `SELECT public_id AS id, title, type, created_at, updated_at, deleted_at FROM lists WHERE owner_id=$1 ORDER BY created_at`},
+		{&d.Reviews, `SELECT l.public_id AS list_id, l.title AS list_title, r.requested_at, r.confirmed_at FROM reviews r JOIN lists l ON l.id=r.list_id
+			WHERE r.user_id=$1 ORDER BY r.requested_at`},
+		{&d.Activity, `SELECT at, action, entity FROM audit_log WHERE actor_id=$1 ORDER BY at DESC, id DESC LIMIT 10000`},
+	}
+	for _, q := range queries {
+		if *q.dst, err = rowsToMaps(tx.Query(ctx, q.sql, p.UserID)); err != nil {
+			return nil, err
+		}
+	}
+	// entries with column labels (also of removed columns; unknown ids stay as they are)
+	rows, err = tx.Query(ctx, `SELECT l.public_id, l.title, l.columns, l.removed_columns, e."values", e.created_at, e.updated_at
+		FROM entries e JOIN lists l ON l.id=e.list_id WHERE e.user_id=$1 ORDER BY e.created_at, e.id`, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	d.Entries = []map[string]any{}
+	for rows.Next() {
+		var id, title string
+		var cols, removed []Column
+		var vals map[string]any
+		var created, updated time.Time
+		if err := rows.Scan(&id, &title, &cols, &removed, &vals, &created, &updated); err != nil {
+			return nil, err
+		}
+		label := map[string]string{}
+		for _, c := range append(removed, cols...) {
+			label[c.ID] = c.Label
+		}
+		named := map[string]any{}
+		for k, v := range vals {
+			if l, ok := label[k]; ok && l != "" {
+				if _, dup := named[l]; !dup {
+					named[l] = v
+					continue
+				}
+			}
+			named[k] = v
+		}
+		d.Entries = append(d.Entries, map[string]any{"list_id": id, "list_title": title, "values": named, "created_at": created, "updated_at": updated})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := audit.Log(ctx, s.Pool, p.UserID, "user.export", "user", p.UserID, nil, nil); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
