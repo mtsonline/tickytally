@@ -29,6 +29,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Zeitplan:** Veröffentlichen ab, Ablaufdatum und bis zu 3 Erinnerungsmails vor dem Ablauf.
 - **Erinnerung jetzt senden:** an alle, die zur Liste gehören (Gruppen, Rollen ohne Verwaltung, Eingeladene), aber noch
   nicht reagiert haben (Anmeldeliste: zu wenige Einträge, Terminfindung: keine Antwort, Umfrage: keine Stimme); höchstens einmal pro Stunde.
+- **Benachrichtigungen per Mail:** bei einer Zuweisung in einer Checkliste, wenn eine Umfrage endet (an alle, die
+  abgestimmt haben), Erinnerungen vor dem Listenende passend zum Listentyp (keine Antwort, keine Stimme, zu wenige Einträge).
 - **Einladungslink** pro Liste (auch im QR-Code): Personen ohne Konto können sich darüber registrieren und sehen dann nur
   die Listen, zu denen sie eingeladen wurden, und öffentliche Listen.
 - **Überprüfung per Mail-Link:** Teilnehmende prüfen ihre Einträge ohne Anmeldung, ändern sie bei Bedarf

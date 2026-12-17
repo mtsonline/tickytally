@@ -3,6 +3,8 @@ package lists
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
+	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -390,28 +393,56 @@ func cleanItem(in *ItemInput, dates bool) error {
 	return nil
 }
 
-func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, emails []string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM item_assignees WHERE item_id=$1`, item); err != nil {
-		return err
+// setAssignees replaces the people assigned to a point and returns the newly
+// assigned ones (address and language, for the notification).
+func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, emails []string) ([][2]string, error) {
+	rows, err := tx.Query(ctx, `DELETE FROM item_assignees WHERE item_id=$1 RETURNING user_id`, item)
+	if err != nil {
+		return nil, err
 	}
+	before, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	var added [][2]string
 	for _, e := range emails {
 		email, err := auth.NormEmail(e)
 		if err != nil {
-			return apperr.BadRequest("err.email")
+			return nil, apperr.BadRequest("err.email")
 		}
 		var u int64
-		err = tx.QueryRow(ctx, `SELECT id FROM users WHERE email=$1 AND kind='user' AND disabled_at IS NULL`, email).Scan(&u)
+		var lang string
+		err = tx.QueryRow(ctx, `SELECT id, lang FROM users WHERE email=$1 AND kind='user' AND disabled_at IS NULL`, email).Scan(&u, &lang)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.BadRequest("err.user_unknown")
+			return nil, apperr.BadRequest("err.user_unknown")
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO item_assignees (item_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, item, u); err != nil {
-			return err
+		tag, err := tx.Exec(ctx, `INSERT INTO item_assignees (item_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, item, u)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() > 0 && !slices.Contains(before, u) {
+			added = append(added, [2]string{email, lang})
 		}
 	}
-	return nil
+	return added, nil
+}
+
+func assignMail(lang, by, list, item string, due *time.Time, link string) (string, string) {
+	if lang == "en" {
+		body := fmt.Sprintf("Hello,\n\n%s assigned you a point in the list \"%s\":\n\n%s\n", by, list, item)
+		if due != nil {
+			body += fmt.Sprintf("Due: %s\n", fmtTime(*due, "en"))
+		}
+		return "Assigned to you: " + item, body + "\n" + link + "\n"
+	}
+	body := fmt.Sprintf("Hallo,\n\n%s hat dir in der Liste „%s“ einen Punkt zugewiesen:\n\n%s\n", by, list, item)
+	if due != nil {
+		body += fmt.Sprintf("Fällig: %s\n", fmtTime(*due, "de"))
+	}
+	return "Dir zugewiesen: " + item, body + "\n" + link + "\n"
 }
 
 // SaveItem creates (id 0) or changes a point (managers).
@@ -449,8 +480,22 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 		if err != nil {
 			return err
 		}
-		if err := s.setAssignees(ctx, tx, id, in.Assignees); err != nil {
+		added, err := s.setAssignees(ctx, tx, id, in.Assignees)
+		if err != nil {
 			return err
+		}
+		by := p.Name
+		if by == "" {
+			by = p.Email
+		}
+		for _, a := range added {
+			if a[0] == p.Email {
+				continue // assigned oneself
+			}
+			subj, body := assignMail(a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
+			if err := imail.Enqueue(ctx, tx, a[0], subj, body); err != nil {
+				return err
+			}
 		}
 		return audit.Log(ctx, tx, p.UserID, action, "item", id, nil, map[string]any{"list": l.ID, "title": in.Title, "starts_at": in.StartsAt})
 	})
