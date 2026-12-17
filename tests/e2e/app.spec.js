@@ -740,7 +740,42 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(multi.getByRole('checkbox', { name: /^Vielleicht / })).toBeChecked();
   await checkA11y(page, 'several answers');
 
-  // poll: one answer, anonymous; the new vote replaces the old one
+  // simple survey: points with the same answers; the first point while creating
+  await menu(page, 'Neue Umfrage (einfach)');
+  await page.getByLabel('Titel').fill('Sommerfest');
+  await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+  const pd = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
+  await pd.getByRole('textbox', { name: 'Punkt', exact: true }).fill('Grillen');
+  await checkA11y(page, 'survey point dialog');
+  await pd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(pd).toBeHidden();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sommerfest' })).toBeVisible();
+  const grill = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'Grillen' }) });
+  await grill.getByRole('radio', { name: 'Ja' }).check();
+  await expect(grill.getByText('Ja 1 · Vielleicht 0 · Nein 0 · beste Wahl')).toBeVisible();
+  await checkA11y(page, 'simple survey');
+
+  // complex survey: each point with its own answers
+  await menu(page, 'Neue Umfrage (komplex)');
+  await page.getByLabel('Titel').fill('Ausflug');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ausflug' })).toBeVisible();
+  await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+  const cd = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
+  await cd.getByRole('textbox', { name: 'Punkt', exact: true }).fill('Ziel');
+  await cd.getByRole('group', { name: 'Antwort 3' }).getByRole('button', { name: 'Antwort entfernen' }).click();
+  await cd.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort').fill('Berg');
+  await cd.getByRole('group', { name: 'Antwort 2' }).getByLabel('Name der Antwort').fill('See');
+  await cd.getByRole('group', { name: 'Antwort 2' }).getByLabel('Zählt als Zusage').check();
+  await checkA11y(page, 'complex survey point dialog');
+  await cd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(cd).toBeHidden();
+  const goal = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'Ziel' }) });
+  await goal.getByRole('radio', { name: 'See' }).check();
+  await expect(goal.getByText('Berg 0 · See 1')).toBeVisible();
+  await checkA11y(page, 'complex survey');
+
   await menu(page, 'Listen');
   await menu(page, 'Neue Abstimmung');
   await page.getByLabel('Titel').fill('Ausflugsziel');

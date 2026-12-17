@@ -7,4 +7,5 @@ import (
 	_ "github.com/mtsonline/tickytally/plugins/dates"
 	_ "github.com/mtsonline/tickytally/plugins/poll"
 	_ "github.com/mtsonline/tickytally/plugins/signup"
+	_ "github.com/mtsonline/tickytally/plugins/survey"
 )

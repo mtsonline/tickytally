@@ -402,10 +402,10 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 // missingText says what a person has not done yet, per model.
 var missingText = map[string]map[string]string{
 	"de": {"entries": "Du hast dich noch nicht (oder noch nicht oft genug) eingetragen.",
-		"dates": "Du hast auf die Terminvorschläge noch nicht geantwortet.", "poll": "Du hast noch nicht abgestimmt.",
+		"dates": "Du hast auf die Terminvorschläge noch nicht geantwortet.", "poll": "Du hast noch nicht abgestimmt.", "survey": "Du hast auf die Umfrage noch nicht geantwortet.",
 		"items": "Du hast noch keinen Punkt abgehakt."},
 	"en": {"entries": "You have not signed up yet (or not with enough entries).",
-		"dates": "You have not answered the proposed dates yet.", "poll": "You have not voted yet.",
+		"dates": "You have not answered the proposed dates yet.", "poll": "You have not voted yet.", "survey": "You have not answered the survey yet.",
 		"items": "You have not checked any point yet."},
 }
 

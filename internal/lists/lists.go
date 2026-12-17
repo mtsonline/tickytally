@@ -243,7 +243,7 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		return "", err
 	}
 	var answers []DateAnswer
-	if def.Dates() && in.Answers != nil {
+	if def.Answers() && !def.ItemAnswers && in.Answers != nil {
 		a, err := cleanAnswers(in.Answers, nil, nil)
 		if err != nil {
 			return "", err
@@ -541,7 +541,7 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 			return err
 		}
 		answers := l.Answers // not sent: unchanged
-		if def.Dates() && in.Answers != nil {
+		if def.Answers() && !def.ItemAnswers && in.Answers != nil {
 			used, err := usedAnswers(ctx, tx, l.ID)
 			if err != nil {
 				return err
@@ -822,7 +822,7 @@ func (s *Service) todos(ctx context.Context, p *auth.Principal, ids []int64, vis
 			if out[i].MyEntries < need {
 				out[i].Todo = &Todo{Kind: "signup"}
 			}
-		case "dates", "poll":
+		case "dates", "survey", "poll":
 			if !is(marked, l.ID) {
 				kind := "answer"
 				if def.Model == "poll" {

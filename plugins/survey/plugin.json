@@ -1,0 +1,204 @@
+{
+  "id": "survey",
+  "name": {
+    "de": "Umfrage",
+    "en": "Survey"
+  },
+  "version": "0.1.0",
+  "kinds": [
+    "list_type"
+  ],
+  "permissions": [
+    {
+      "key": "survey.create",
+      "label": {
+        "de": "Umfragen anlegen",
+        "en": "Create surveys"
+      },
+      "default": true
+    }
+  ],
+  "list_types": [
+    {
+      "id": "survey",
+      "label": {
+        "de": "Umfrage (einfach)",
+        "en": "Survey (simple)"
+      },
+      "description": {
+        "de": "Punkte, die alle mit denselben Antworten beantworten, zum Beispiel Ja, Vielleicht und Nein.",
+        "en": "Points everyone answers with the same options, for example yes, maybe and no."
+      },
+      "create_perm": "survey.create",
+      "model": "survey",
+      "settings": [
+        {
+          "key": "others_add",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Andere dürfen Punkte hinzufügen",
+            "en": "Others may add points"
+          },
+          "help": {
+            "de": "Wer mitmachen darf, kann eigene Punkte hinzufügen und diese ändern oder löschen.",
+            "en": "Everyone who may take part can add own points and change or delete them."
+          }
+        },
+        {
+          "key": "results_after_close",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Antworten der anderen erst nach dem Ende zeigen",
+            "en": "Show the answers of others only after the end"
+          },
+          "help": {
+            "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.",
+            "en": "Until the list is closed, everyone sees only their own answers; managers see everything."
+          }
+        },
+        {
+          "key": "multiple_answers",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Mehrfachauswahl",
+            "en": "Several answers"
+          },
+          "help": {
+            "de": "Pro Punkt können mehrere Antworten gewählt werden (Kontrollkästchen statt Auswahl).",
+            "en": "Several answers can be picked per point (checkboxes instead of a choice)."
+          }
+        },
+        {
+          "key": "default_view",
+          "type": "choice",
+          "default": "list",
+          "label": {
+            "de": "Standardansicht",
+            "en": "Default view"
+          },
+          "help": {
+            "de": "So wird die Liste zuerst angezeigt. Jede Person kann selbst umschalten; ihre Wahl bleibt im Browser gespeichert.",
+            "en": "How the list is shown first. Everyone can switch; their choice stays in their browser."
+          },
+          "options": [
+            {
+              "value": "list",
+              "label": {
+                "de": "Liste",
+                "en": "List"
+              }
+            },
+            {
+              "value": "grid",
+              "label": {
+                "de": "Raster",
+                "en": "Grid"
+              }
+            },
+            {
+              "value": "table",
+              "label": {
+                "de": "Tabelle",
+                "en": "Table"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "survey_complex",
+      "label": {
+        "de": "Umfrage (komplex)",
+        "en": "Survey (complex)"
+      },
+      "description": {
+        "de": "Punkte mit jeweils eigenen Antworten.",
+        "en": "Points, each with its own answer options."
+      },
+      "create_perm": "survey.create",
+      "model": "survey",
+      "item_answers": true,
+      "settings": [
+        {
+          "key": "others_add",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Andere dürfen Punkte hinzufügen",
+            "en": "Others may add points"
+          },
+          "help": {
+            "de": "Wer mitmachen darf, kann eigene Punkte hinzufügen und diese ändern oder löschen.",
+            "en": "Everyone who may take part can add own points and change or delete them."
+          }
+        },
+        {
+          "key": "results_after_close",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Antworten der anderen erst nach dem Ende zeigen",
+            "en": "Show the answers of others only after the end"
+          },
+          "help": {
+            "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.",
+            "en": "Until the list is closed, everyone sees only their own answers; managers see everything."
+          }
+        },
+        {
+          "key": "multiple_answers",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Mehrfachauswahl",
+            "en": "Several answers"
+          },
+          "help": {
+            "de": "Pro Punkt können mehrere Antworten gewählt werden (Kontrollkästchen statt Auswahl).",
+            "en": "Several answers can be picked per point (checkboxes instead of a choice)."
+          }
+        },
+        {
+          "key": "default_view",
+          "type": "choice",
+          "default": "list",
+          "label": {
+            "de": "Standardansicht",
+            "en": "Default view"
+          },
+          "help": {
+            "de": "So wird die Liste zuerst angezeigt. Jede Person kann selbst umschalten; ihre Wahl bleibt im Browser gespeichert.",
+            "en": "How the list is shown first. Everyone can switch; their choice stays in their browser."
+          },
+          "options": [
+            {
+              "value": "list",
+              "label": {
+                "de": "Liste",
+                "en": "List"
+              }
+            },
+            {
+              "value": "grid",
+              "label": {
+                "de": "Raster",
+                "en": "Grid"
+              }
+            },
+            {
+              "value": "table",
+              "label": {
+                "de": "Tabelle",
+                "en": "Table"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2327,3 +2327,65 @@ func TestMultipleAnswers(t *testing.T) {
 		t.Fatalf("after removing: %+v", v.Items[0])
 	}
 }
+
+func TestSurvey(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	// simple survey: points with the same answers, in the order of the list
+	var simple struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "survey", "title": "Sommerfest", "visibility": "authenticated", "columns": []any{},
+		"answers": []map[string]any{{"label": "Gerne", "counts": true}, {"label": "Lieber nicht"}}}, &simple, 201)
+	sid := simple.ID
+	a.must("POST", "/lists/"+sid+"/items", map[string]any{"title": ""}, nil, 400) // a point needs a title
+	var p1, p2 struct{ ID int64 }
+	a.must("POST", "/lists/"+sid+"/items", map[string]any{"title": "Grillen", "starts_at": time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}, &p1, 201)
+	a.must("POST", "/lists/"+sid+"/items", map[string]any{"title": "Tanzen"}, &p2, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+sid, nil, &l, 200)
+	gerne := l.Answers[0].ID
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", sid, p2.ID), map[string]any{"answer": gerne}, nil, 200)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", sid, p1.ID), map[string]any{"answer": "yes"}, nil, 400) // not an option here
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", sid, p1.ID), map[string]any{"checked": true}, nil, 400)
+	anna.must("POST", "/lists/"+sid+"/choose", map[string]any{"item": p1.ID}, nil, 403)
+	var v lists.ItemsView
+	anna.must("GET", "/lists/"+sid+"/items", nil, &v, 200)
+	if v.Model != "survey" || len(v.Items) != 2 || v.Items[0].Title != "Grillen" || v.Items[0].StartsAt != nil || !v.Items[1].Best || v.Items[1].MyAnswer != gerne || len(v.Answers) != 2 {
+		t.Fatalf("simple survey: %+v", v)
+	}
+	var sum []lists.Summary
+	anna.must("GET", "/lists", nil, &sum, 200)
+	for _, s := range sum {
+		if s.ID == sid && s.Todo != nil {
+			t.Fatalf("answered survey still open: %+v", s.Todo)
+		}
+	}
+
+	// complex survey: each point with its own answers; answers given must stay
+	var complexL struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "survey_complex", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}}, &complexL, 201)
+	cid := complexL.ID
+	var q1, q2 struct{ ID int64 }
+	a.must("POST", "/lists/"+cid+"/items", map[string]any{"title": "Ziel", "answers": []map[string]any{{"label": "Berg", "counts": true}, {"label": "See", "counts": true}}}, &q1, 201)
+	a.must("POST", "/lists/"+cid+"/items", map[string]any{"title": "Bus"}, &q2, 201) // default answers
+	a.must("POST", "/lists/"+cid+"/items", map[string]any{"title": "Leer", "answers": []map[string]any{}}, nil, 400)
+	v = lists.ItemsView{}
+	a.must("GET", "/lists/"+cid+"/items", nil, &v, 200)
+	if len(v.Items[0].Answers) != 2 || len(v.Items[1].Answers) != 3 || v.Items[1].Answers[0].ID != "yes" {
+		t.Fatalf("complex survey answers: %+v", v.Items)
+	}
+	berg, see := v.Items[0].Answers[0].ID, v.Items[0].Answers[1].ID
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", cid, q1.ID), map[string]any{"answer": berg}, nil, 200)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", cid, q1.ID), map[string]any{"answer": "yes"}, nil, 400)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", cid, q2.ID), map[string]any{"answer": "yes"}, nil, 200)
+	// "Berg" was answered: removing it is refused, renaming keeps it
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", cid, q1.ID), map[string]any{"title": "Ziel", "answers": []map[string]any{{"id": see, "label": "See", "counts": true}}}, nil, 409)
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", cid, q1.ID), map[string]any{"title": "Ziel", "answers": []map[string]any{{"id": berg, "label": "Alm", "counts": true}, {"id": see, "label": "See", "counts": true}}}, nil, 200)
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", cid, q2.ID), map[string]any{"title": "Bus fahren"}, nil, 200) // answers stay
+	v = lists.ItemsView{}
+	anna.must("GET", "/lists/"+cid+"/items", nil, &v, 200)
+	if v.Items[0].Answers[0].Label != "Alm" || v.Items[0].MyAnswer != berg || v.Items[0].Counts[berg] != 1 || len(v.Items[1].Answers) != 3 || v.Items[1].MyAnswer != "yes" || v.Items[0].Best || v.Items[1].Best {
+		t.Fatalf("complex survey after edit: %+v", v.Items)
+	}
+}

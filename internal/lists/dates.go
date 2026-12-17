@@ -28,10 +28,10 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 		if err != nil {
 			return err
 		}
-		if def, _ := itemDef(l); !def.Dates() {
+		if def, _ := itemDef(l); !def.Answers() {
 			return apperr.BadRequest("err.answer")
 		}
-		opt, ok := findAnswer(l.dateAnswers(), answer)
+		opt, ok := findAnswer(itemAnswers(l, it), answer)
 		if answer != "" && !ok {
 			return apperr.BadRequest("err.answer")
 		}
@@ -51,7 +51,7 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 		}
 		if opt.Counts && it.Capacity > 0 && !promisedBy(l, it) {
 			promises := []string{}
-			for _, a := range l.dateAnswers() {
+			for _, a := range itemAnswers(l, it) {
 				if a.Counts {
 					promises = append(promises, a.ID)
 				}
@@ -207,7 +207,7 @@ func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end
 // promisedBy: the caller already holds a place on the date (a counting answer).
 func promisedBy(l *List, it *Item) bool {
 	for _, a := range it.MyAnswers {
-		if o, ok := findAnswer(l.dateAnswers(), a); ok && o.Counts {
+		if o, ok := findAnswer(itemAnswers(l, it), a); ok && o.Counts {
 			return true
 		}
 	}

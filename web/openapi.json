@@ -2164,7 +2164,8 @@
            "enum": [
             "items",
             "dates",
-            "poll"
+            "poll",
+            "survey"
            ]
           },
           "multiple": {
@@ -2189,7 +2190,7 @@
           },
           "answers": {
            "type": "array",
-           "description": "Date finding: answer options",
+           "description": "Date finding, simple survey: answer options",
            "items": {
             "type": "object",
             "properties": {
@@ -2209,7 +2210,7 @@
           },
           "default_view": {
            "type": "string",
-           "description": "Date finding: view shown first (list, grid or table)"
+           "description": "Date finding, survey: view shown first (list, grid or table)"
           }
          }
         }
@@ -4399,6 +4400,27 @@
        "type": "string"
       },
       "description": "Date finding: all own answers"
+     },
+     "answers": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "empty for a new option"
+        },
+        "label": {
+         "type": "string",
+         "description": "empty: built-in option, translated by its id"
+        },
+        "counts": {
+         "type": "boolean",
+         "description": "counts as acceptance (places, best point)"
+        }
+       }
+      },
+      "description": "Complex survey: answer options of the point"
      }
     }
    },
@@ -4448,6 +4470,30 @@
      "capacity": {
       "type": "integer",
       "description": "date finding: places (0 = unlimited)"
+     },
+     "answers": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "empty for a new option"
+        },
+        "label": {
+         "type": "string",
+         "description": "empty: built-in option, translated by its id"
+        },
+        "counts": {
+         "type": "boolean",
+         "description": "counts as acceptance (places, best point)"
+        }
+       }
+      },
+      "description": "Complex survey: answer options of the point (null keeps them; default yes, maybe, no)"
      }
     },
     "description": "Checklists need a title; date findings need starts_at (title optional)."
