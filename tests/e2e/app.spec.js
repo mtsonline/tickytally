@@ -143,6 +143,24 @@ test('admin creates a group and a user', async ({ page }) => {
   await dlg.getByRole('button', { name: 'Auf Standard zurücksetzen' }).click();
   await expect(reminderRow).toContainText('Standard');
   await expect(reminderRow).not.toContainText('Angepasst');
+  // private groups: create with a new person, check, delete
+  await menu(page, 'Gruppen');
+  await expect(page.getByRole('heading', { level: 1, name: 'Gruppen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Gruppe anlegen' }).click();
+  await dlg.getByLabel('Name der Gruppe').fill('Bläser');
+  await dlg.getByRole('button', { name: 'Person hinzufügen' }).click();
+  const p1 = dlg.getByRole('group', { name: 'Person 1' });
+  await expect(p1.getByLabel('E-Mail-Adresse')).toBeFocused();
+  await p1.getByLabel('E-Mail-Adresse').fill('hanna@example.com');
+  await p1.getByLabel('Name').fill('Hanna');
+  await checkA11y(page, 'private group dialog');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  const row = page.getByRole('row', { name: /Bläser/ });
+  await expect(row).toContainText('1');
+  await checkA11y(page, 'groups');
+  await row.getByRole('button', { name: 'Löschen' }).click();
+  await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByText('Du hast noch keine eigenen Gruppen.')).toBeVisible();
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

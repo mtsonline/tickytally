@@ -138,6 +138,11 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/roles", s.user(s.saveRole))
 	h("PUT /api/v1/roles/{rid}", s.user(s.saveRole))
 	h("DELETE /api/v1/roles/{rid}", s.user(s.deleteRole))
+	h("GET /api/v1/my-groups", s.user(s.myGroups))
+	h("POST /api/v1/my-groups", s.user(s.saveMyGroup))
+	h("PUT /api/v1/my-groups/{gid}", s.user(s.saveMyGroup))
+	h("DELETE /api/v1/my-groups/{gid}", s.user(s.deleteMyGroup))
+	h("DELETE /api/v1/memberships/{gid}", s.user(s.leaveGroup))
 	h("GET /api/v1/groups", s.user(s.groups))
 	h("POST /api/v1/groups", s.user(s.saveGroup))
 	h("PUT /api/v1/groups/{gid}", s.user(s.saveGroup))
@@ -713,6 +718,74 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) myGroups(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	mem, err := s.Auth.Memberships(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	own := []auth.MyGroup{}
+	if !p.Guest() {
+		if own, err = s.Auth.MyGroups(r.Context(), p); err != nil {
+			return err
+		}
+	}
+	return writeJSON(w, 200, map[string]any{"groups": own, "memberships": mem})
+}
+
+func (s *Server) saveMyGroup(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Name    string             `json:"name"`
+		Members []auth.GroupMember `json:"members"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	var id int64
+	if g := r.PathValue("gid"); g != "" {
+		var err error
+		if id, err = strconv.ParseInt(g, 10, 64); err != nil || id <= 0 {
+			return apperr.NotFound("err.not_found")
+		}
+	}
+	// adding addresses is limited per account, so nobody can mass-mail or probe
+	if !s.lookups.allow(strconv.FormatInt(p.UserID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		return apperr.RateLimited("err.rate_limited")
+	}
+	id, err := s.Auth.SaveMyGroup(r.Context(), p, id, in.Name, in.Members)
+	if err != nil {
+		return err
+	}
+	s.Wake()
+	code := 200
+	if r.Method == http.MethodPost {
+		code = 201
+	}
+	return writeJSON(w, code, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteMyGroup(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := strconv.ParseInt(r.PathValue("gid"), 10, 64)
+	if err != nil {
+		return apperr.NotFound("err.not_found")
+	}
+	if err := s.Auth.DeleteMyGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) leaveGroup(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := strconv.ParseInt(r.PathValue("gid"), 10, 64)
+	if err != nil {
+		return apperr.NotFound("err.not_found")
+	}
+	if err := s.Auth.LeaveGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) groups(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {

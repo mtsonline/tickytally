@@ -25,11 +25,12 @@ type MyData struct {
 	OwnLists   []map[string]any `json:"own_lists"`
 	Entries    []map[string]any `json:"entries"`
 	Reviews    []map[string]any `json:"reviews"`
-	Checks     []map[string]any `json:"checks"`   // own checks in checklists
-	Comments   []map[string]any `json:"comments"` // own comments in checklists
-	Assigned   []map[string]any `json:"assigned"` // points assigned to the caller
-	Invited    []map[string]any `json:"invited"`  // lists joined through an invitation link
-	Activity   []map[string]any `json:"activity"` // own changes from the audit log (newest 10000)
+	Checks     []map[string]any `json:"checks"`     // own checks in checklists
+	Comments   []map[string]any `json:"comments"`   // own comments in checklists
+	Assigned   []map[string]any `json:"assigned"`   // points assigned to the caller
+	Invited    []map[string]any `json:"invited"`    // lists joined through an invitation link
+	OwnGroups  []map[string]any `json:"own_groups"` // own private groups with their members
+	Activity   []map[string]any `json:"activity"`   // own changes from the audit log (newest 10000)
 }
 
 func rowsToMaps(rows pgx.Rows, err error) ([]map[string]any, error) {
@@ -73,6 +74,8 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 		dst *[]map[string]any
 		sql string
 	}{
+		{&d.OwnGroups, `SELECT g.name, g.created_at, coalesce(array(SELECT u.email FROM user_groups ug JOIN users u ON u.id=ug.user_id
+			WHERE ug.group_id=g.id AND u.kind <> 'deleted' ORDER BY u.email), '{}') AS members FROM groups g WHERE g.owner_id=$1 ORDER BY lower(g.name)`},
 		{&d.Roles, `SELECT coalesce(r.builtin, r.name) AS role, r.scope, l.public_id AS list_id, l.title AS list_title, g.name AS via_group, r.perms
 			FROM role_members m JOIN roles r ON r.id=m.role_id LEFT JOIN lists l ON l.id=m.list_id LEFT JOIN groups g ON g.id=m.group_id
 			WHERE m.user_id=$1 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$1) ORDER BY m.id`},

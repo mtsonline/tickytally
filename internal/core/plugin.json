@@ -5,6 +5,7 @@
   "kinds": ["core"],
   "permissions": [
     { "key": "core.admin", "label": { "de": "Administration: Benutzer, Gruppen, Rollen und alle Listen", "en": "Administration: users, groups, roles and all lists" } },
+    { "key": "core.groups.own", "label": { "de": "Eigene Gruppen anlegen (nur für sich sichtbar)", "en": "Create own groups (visible only to oneself)" } },
     { "key": "core.list.edit", "scope": "list", "label": { "de": "Liste bearbeiten (Spalten, Regeln, Zugriff, Zeitplan)", "en": "Edit the list (columns, rules, access, schedule)" } },
     { "key": "core.list.delete", "scope": "list", "label": { "de": "Liste löschen", "en": "Delete the list" } },
     { "key": "core.list.roles", "scope": "list", "label": { "de": "Rollen in der Liste vergeben und anlegen", "en": "Assign and create roles in the list" } },

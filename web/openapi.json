@@ -890,6 +890,167 @@
     }
    }
   },
+  "/my-groups": {
+   "get": {
+    "operationId": "myGroups",
+    "summary": "Own private groups with members, and private groups of others the caller is in",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "groups": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/MyGroup"
+           }
+          },
+          "memberships": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Membership"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createMyGroup",
+    "summary": "Create a private group (core.groups.own). Unknown addresses get a restricted account; new members get a mail. Limited per account.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MyGroupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/my-groups/{gid}": {
+   "put": {
+    "operationId": "saveMyGroup",
+    "summary": "Rename a private group and set its members (core.groups.own, owner only)",
+    "parameters": [
+     {
+      "name": "gid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MyGroupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteMyGroup",
+    "summary": "Delete an own private group",
+    "parameters": [
+     {
+      "name": "gid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/memberships/{gid}": {
+   "delete": {
+    "operationId": "leaveGroup",
+    "summary": "Leave a private group of someone else",
+    "parameters": [
+     {
+      "name": "gid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/groups": {
    "get": {
     "operationId": "groups",
@@ -3321,6 +3482,13 @@
        "type": "integer"
       },
       "description": "global roles (admins only)"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "owner": {
+      "type": "string",
+      "description": "owner of a private group (admins only)"
      }
     }
    },
@@ -3983,6 +4151,73 @@
       "type": "integer",
       "readOnly": true,
       "description": "logo version for /logo.png?v=, 0 = no logo"
+     }
+    }
+   },
+   "GroupMember": {
+    "type": "object",
+    "required": [
+     "email"
+    ],
+    "properties": {
+     "email": {
+      "type": "string",
+      "format": "email"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     }
+    }
+   },
+   "MyGroupInput": {
+    "type": "object",
+    "required": [
+     "name",
+     "members"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "members": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+       "$ref": "#/components/schemas/GroupMember"
+      }
+     }
+    }
+   },
+   "MyGroup": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "members": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/GroupMember"
+      }
+     }
+    }
+   },
+   "Membership": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
      }
     }
    }

@@ -64,6 +64,10 @@ var Kinds = []Kind{
 		"de": {"Termin festgelegt: {{title}}", "Hallo,\n\nder Termin für „{{title}}“ steht fest: {{when}}.\nDie Kalenderdatei ist angehängt.\n\n{{link}}\n"},
 		"en": {"Date fixed: {{title}}", "Hello,\n\nthe date for \"{{title}}\" has been fixed: {{when}}.\nThe calendar file is attached.\n\n{{link}}\n"},
 	}},
+	{Key: "group_added", Vars: []string{"owner", "group", "email", "link"}, Default: map[string]Text{
+		"de": {"Du bist in der Gruppe „{{group}}“", "Hallo,\n\n{{owner}} hat dich in die Gruppe „{{group}}“ aufgenommen. Listen, die mit dieser Gruppe geteilt werden, siehst du nach der Anmeldung mit deiner Adresse {{email}}:\n\n{{link}}\n\nWenn du nicht in der Gruppe sein willst, kannst du in deinem Profil austreten.\n"},
+		"en": {"You are in the group \"{{group}}\"", "Hello,\n\n{{owner}} added you to the group \"{{group}}\". You see lists shared with this group after logging in with your address {{email}}:\n\n{{link}}\n\nIf you do not want to be in the group, you can leave it in your profile.\n"},
+	}},
 	{Key: "poll_ended", Vars: []string{"title", "link"}, Default: map[string]Text{
 		"de": {"Umfrage beendet: {{title}}", "Hallo,\n\ndie Umfrage „{{title}}“ ist beendet. Das Ergebnis siehst du hier:\n\n{{link}}\n"},
 		"en": {"Poll ended: {{title}}", "Hello,\n\nthe poll \"{{title}}\" has ended. See the result here:\n\n{{link}}\n"},

@@ -1,10 +1,10 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=4';
-import { api, get, post, put, del, ApiError } from './api.js?v=4';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=4';
-import * as passkey from './passkey.js?v=4';
+import { h, field, setFieldError, announce, dialog, uid } from './dom.js?v=5';
+import { api, get, post, put, del, ApiError } from './api.js?v=5';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=5';
+import * as passkey from './passkey.js?v=5';
 
-export const APP_VERSION = '4';
+export const APP_VERSION = '5';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -61,8 +61,10 @@ function renderChrome() {
   if (state.me && state.me.kind !== 'guest') {
     for (const lt of state.site.list_types) if (state.perms.includes(lt.create_perm)) links.push([`#/new/${lt.id}`, t('nav.new', { type: tx(lt.label) })]);
     links.push(['#/profile', t('nav.profile')]);
+    links.push(['#/groups', t('nav.groups')]);
     if (state.admin) links.push(['#/admin', t('nav.admin')]);
   }
+  if (state.me && state.me.kind === 'guest') links.push(['#/groups', t('nav.groups')]);
   const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
   if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
   nav.setAttribute('aria-label', t('nav.label'));
@@ -125,6 +127,7 @@ const routes = [
   [/^#\/review\/([\w-]+)$/, reviewView],
   [/^#\/join\/([\w-]+)\/([\w-]+)$/, joinView],
   [/^#\/profile$/, profile],
+  [/^#\/groups$/, groupsView],
   [/^#\/admin$/, adminView],
 ];
 
@@ -140,6 +143,8 @@ async function route() {
   }
   page(t('notfound.title'), h('p', {}, t('notfound.text')));
 }
+
+const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
 function page(title, ...content) {
@@ -873,7 +878,7 @@ async function listRoles(id) {
   const whoPerson = h('input', { type: 'radio', name: whoName, value: 'person', checked: true });
   const whoGroup = h('input', { type: 'radio', name: whoName, value: 'group' });
   const email = h('input', { type: 'email', autocomplete: 'off' });
-  const groupSel = h('select', {}, groups.map(g => h('option', { value: String(g.id) }, g.name)));
+  const groupSel = h('select', {}, groups.map(g => h('option', { value: String(g.id) }, groupLabel(g))));
   const emailField = field(t('login.email'), email, { help: t('roles.email_help') });
   const groupField = field(t('roles.group_choose'), groupSel);
   const sync = () => { emailField.hidden = !whoPerson.checked; groupField.hidden = whoPerson.checked; };
@@ -985,7 +990,7 @@ async function editList(id, type) {
   const groupFilter = h('input', { type: 'search', autocomplete: 'off' });
   const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: list?.group_ids?.includes(g.id) }));
   const groupFs = h('fieldset', { class: 'card' }, h('legend', {}, t('vis.groups_choose')),
-    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(g.name, groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
+    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
   groupFilter.addEventListener('input', () => {
     const q = groupFilter.value.trim().toLowerCase();
     groups.forEach((g, i) => { groupBoxes[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
@@ -1046,7 +1051,8 @@ async function editList(id, type) {
     const settings = {};
     for (const el of form.querySelectorAll('[data-key]')) settings[el.dataset.key] = el.dataset.type === 'boolean' ? el.checked : Number(el.value);
     const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined })),
-      settings, visibility: vis.find(r => r.checked).value, group_ids: groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
+      settings, visibility: vis.find(r => r.checked).value, group_ids: [...groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
+        ...(list?.group_ids || []).filter(id => !groups.some(g => g.id === id))], // private groups of others stay
       allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
       publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
       reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))) };
@@ -1090,6 +1096,65 @@ async function joinView(id, token) {
 }
 
 // ------------------------------------------------------------ profile
+
+// ------------------------------------------------------------ private groups
+
+async function groupsView() {
+  if (!state.me) return loginView();
+  const { groups, memberships } = await get('/my-groups');
+  const may = state.perms.includes('core.groups.own') || state.admin;
+  const groupDialog = (g) => {
+    const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '' });
+    const rows = h('div', { class: 'stack' });
+    const rowsStatus = h('p', { role: 'status', class: 'sr-only' });
+    const renumber = () => [...rows.children].forEach((fs, i) => { fs.querySelector('legend').textContent = t('groups.person_n', { n: i + 1 }); });
+    const addRow = (m, focus) => {
+      const email = h('input', { type: 'email', autocomplete: 'off', value: m?.email || '', spellcheck: false });
+      const pname = h('input', { type: 'text', autocomplete: 'off', maxlength: '200', value: m?.name || '' });
+      const fs = h('fieldset', { class: 'card member' }, h('legend', {}), field(t('login.email'), email, { required: true }), field(t('profile.name'), pname),
+        h('button', { type: 'button', class: 'btn small danger', onclick: () => {
+          const next = fs.nextElementSibling || fs.previousElementSibling;
+          fs.remove(); renumber(); rowsStatus.textContent = t('groups.person_removed');
+          (next ? next.querySelector('input') : addBtn).focus();
+        } }, t('groups.person_remove')));
+      fs.dataset.member = '1';
+      rows.append(fs); renumber();
+      if (focus) email.focus();
+    };
+    const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => addRow(null, true) }, t('groups.person_add'));
+    (g?.members || []).forEach(m => addRow(m));
+    const err = errBox();
+    const dlg = dialog(g ? t('groups.edit_title', { name: g.name }) : t('groups.new'), [
+      h('p', { class: 'help' }, t('groups.dialog_help')),
+      field(t('groups.name'), name, { required: true }),
+      h('h3', {}, t('groups.members')), rows, rowsStatus, addBtn, err], [
+      h('button', { class: 'btn primary', onclick: async () => {
+        const members = [...rows.children].map(fs => { const [e, n] = fs.querySelectorAll('input'); return { email: e.value.trim(), name: n.value.trim() }; }).filter(m => m.email);
+        try {
+          if (g) await put(`/my-groups/${g.id}`, { name: name.value, members }); else await post('/my-groups', { name: name.value, members });
+          dlg.close(); announce(t('saved')); groupsView();
+        } catch (e) { formError(err, e); }
+      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  };
+  const cap = uid('cap');
+  const own = groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': cap }, h('table', { 'aria-labelledby': cap },
+    h('thead', {}, h('tr', {}, [t('groups.name'), t('admin.members'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', {}, String(g.members.length)),
+      h('td', {}, h('div', { class: 'row-actions' },
+        may ? h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)) : null,
+        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('groups.delete_title'), t('groups.delete_text', { name: g.name }), t('delete'),
+          async () => { await del(`/my-groups/${g.id}`); announce(t('groups.deleted')); groupsView(); }) }, t('delete'), h('span', { class: 'sr-only' }, ` ${g.name}`))))))))) :
+    h('p', { class: 'muted' }, t('groups.none'));
+  const mCap = uid('cap');
+  const mem = memberships.length ? h('ul', { 'aria-labelledby': mCap }, memberships.map(m => h('li', {}, t('groups.member_of', { name: m.name, owner: m.owner || t('entries.deleted_person') }), ' ',
+    h('button', { class: 'btn small', onclick: () => confirmDialog(t('groups.leave_title'), t('groups.leave_text', { name: m.name }), t('groups.leave'),
+      async () => { await del(`/memberships/${m.id}`); announce(t('groups.left', { name: m.name })); groupsView(); }) }, t('groups.leave'), h('span', { class: 'sr-only' }, ` ${m.name}`))))) :
+    h('p', { class: 'muted' }, t('groups.no_memberships'));
+  page(t('groups.title'),
+    state.me.kind !== 'guest' ? h('section', {}, h('h2', { id: cap }, t('groups.own')), h('p', { class: 'help' }, may ? t('groups.help') : t('groups.no_perm')),
+      may ? h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('groups.new')) : null, own) : null,
+    h('section', {}, h('h2', { id: mCap }, t('groups.memberships')), h('p', { class: 'help' }, t('groups.memberships_help')), mem));
+}
 
 async function profile() {
   if (!state.me) return loginView();
@@ -1208,13 +1273,14 @@ async function adminView() {
     const name = h('input', { type: 'text', value: u?.name || '' });
     const lng = h('select', {}, ['de', 'en'].map(l => h('option', { value: l, selected: (u?.lang || 'de') === l }, l === 'de' ? 'Deutsch' : 'English')));
     const dis = h('input', { type: 'checkbox', checked: !!u?.disabled });
-    const gb = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id) }));
+    const shared = groups.filter(g => !g.private);
+    const gb = shared.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id) }));
     const pb = roleBoxes(u?.roles);
     const err = errBox();
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
       field(t('login.email'), email, { required: true }), field(t('profile.name'), name), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
-      groups.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), groups.map((g, i) => field(g.name, gb[i]))) : null,
+      shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.map((g, i) => field(g.name, gb[i]))) : null,
       roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
@@ -1228,7 +1294,7 @@ async function adminView() {
     const pb = roleBoxes(g?.roles);
     const err = errBox();
     const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
-      field(t('admin.group_name'), name, { required: true }), roleFs(pb), err], [
+      field(t('admin.group_name'), name, { required: true }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
@@ -1252,7 +1318,8 @@ async function adminView() {
   const gCap = uid('cap');
   const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
     h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.roles'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', {}, String(g.members)), h('td', {}, (g.roles || []).map(id => roleById(id)).filter(Boolean).map(roleName).join(', ')),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.name), h('td', {}, String(g.members)),
+      h('td', {}, (g.roles || []).map(id => roleById(id)).filter(Boolean).map(roleName).join(', ')),
       h('td', {}, h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
