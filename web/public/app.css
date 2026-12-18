@@ -49,6 +49,12 @@ dialog.drawer:not([open]) { display: none; }
   color: var(--text); font: inherit; font-weight: 600; text-decoration: none; text-align: left; }
 #nav a:hover, #nav .linklike:hover { background: var(--surface-2); }
 #nav a[aria-current="page"] { font-weight: 800; text-decoration: underline; text-decoration-thickness: 3px; }
+/* "New list": opens the list types; the arrow shows open or closed (not part of the name) */
+#nav .disclosure { justify-content: space-between; }
+#nav .disclosure::after { content: "▸" / ""; font-size: .9em; }
+#nav .disclosure[aria-expanded="true"]::after { content: "▾" / ""; }
+#nav .subnav { margin: .1rem 0 .3rem 1rem; padding-left: .5rem; border-left: 2px solid var(--border); }
+#nav .subnav a { font-weight: 550; min-height: 44px; }
 .linklike { background: none; border: 0; text-decoration: underline; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
   dialog.drawer[open] { animation: drawer-in .2s ease-out; }

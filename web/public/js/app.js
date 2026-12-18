@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=34';
-import { api, get, post, put, del, ApiError } from './api.js?v=34';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=34';
-import * as passkey from './passkey.js?v=34';
-import * as notify from './notify.js?v=34';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=35';
+import { api, get, post, put, del, ApiError } from './api.js?v=35';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=35';
+import * as passkey from './passkey.js?v=35';
+import * as notify from './notify.js?v=35';
 
-export const APP_VERSION = '34';
+export const APP_VERSION = '35';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -65,9 +65,21 @@ async function refreshMe() {
 function renderChrome() {
   document.querySelector('.skip-link').textContent = t('skip');
   const nav = document.getElementById('nav');
-  const links = [['#/', t('nav.lists')]];
+  const links = state.me ? [['#/', t('nav.overview')], ['#/lists', t('nav.lists')]] : [['#/', t('nav.lists')]];
+  let newBox = null;
   if (state.me && state.me.kind !== 'guest') {
-    for (const lt of state.site.list_types) if (state.perms.includes(lt.create_perm)) links.push([`#/new/${lt.id}`, t('nav.new', { type: tx(lt.label) })]);
+    // "New list" opens the types this person may create, in alphabetical order
+    const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de');
+    const types = state.site.list_types.filter(lt => state.perms.includes(lt.create_perm)).sort((a, b) => coll.compare(tx(a.label), tx(b.label)));
+    if (types.length) {
+      const sub = h('ul', { class: 'subnav', id: 'nav-new' }, types.map(lt => h('li', {}, h('a', { href: `#/new/${lt.id}`, 'aria-label': t('nav.new', { type: tx(lt.label) }) }, tx(lt.label)))));
+      const btn = h('button', { type: 'button', class: 'linklike disclosure', 'aria-expanded': 'false', 'aria-controls': 'nav-new', onclick: () => {
+        const open = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', String(open)); sub.hidden = !open;
+      } }, t('nav.new_list'));
+      sub.hidden = true;
+      newBox = h('li', {}, btn, sub);
+    }
     links.push(['#/profile', t('nav.profile')]);
     links.push(['#/groups', t('nav.groups')]);
     if (state.admin) links.push(['#/admin', t('nav.admin')]);
@@ -76,6 +88,7 @@ function renderChrome() {
   links.push(['#/help', t('nav.help')]);
   links.push(['#/about', t('nav.about')]);
   const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
+  if (newBox) ul.children[1].after(newBox); // after "Lists"
   if (install.prompt) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: installApp }, t('install.button'))));
   else if (install.ios) ul.append(h('li', {}, h('p', { class: 'help install-hint' }, t('install.ios'))));
   if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
@@ -101,7 +114,7 @@ function setupMenu() {
   document.getElementById('menu-close').addEventListener('click', close);
   dlg.addEventListener('click', (ev) => { if (ev.target === dlg) close(); }); // click on the backdrop
   dlg.addEventListener('click', (ev) => {
-    const el = ev.target.closest('#nav a, #nav button');
+    const el = ev.target.closest('#nav a, #nav button:not([aria-controls])'); // "New list" only opens its types
     if (!el) return;
     // a new page gets the focus itself; for the current page the focus goes back to the menu button
     if (!(el.tagName === 'A' && el.getAttribute('href') === (location.hash || '#/'))) dlg.dataset.nav = '1';
@@ -117,6 +130,9 @@ function markCurrent() {
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
+  // the current page is a new list: its type stays visible in the open "New list"
+  const sub = document.getElementById('nav-new');
+  if (sub?.querySelector('[aria-current]')) { sub.hidden = false; document.querySelector('[aria-controls="nav-new"]')?.setAttribute('aria-expanded', 'true'); }
 }
 
 async function logout() {
@@ -129,7 +145,8 @@ async function logout() {
 // ------------------------------------------------------------ router
 
 const routes = [
-  [/^#?\/?$/, home],
+  [/^#?\/?$/, overview],
+  [/^#\/lists$/, home],
   [/^#\/login\/([\w-]+)$/, loginLink],
   [/^#\/new\/([a-z0-9_]+)$/, (type) => editList(null, type)],
   [/^#\/l\/([\w-]+)$/, showList],
@@ -299,6 +316,22 @@ const confirmedBadge = () => h('span', { class: 'badge ok' }, t('review.all_conf
 
 // ------------------------------------------------------------ home
 
+const todoText = (d) => d.kind === 'items' ? t(d.n === 1 ? 'todo.items_1' : 'todo.items_n', { n: d.n }) : t(`todo.${d.kind}`);
+
+/** Start page: what is open for me (lists without my reaction, points assigned to me). */
+async function overview() {
+  if (!state.me) return loginView();
+  const lists = await get('/lists');
+  const todo = lists.filter(l => l.todo);
+  page(t('overview.title'), h('section', { class: 'todo' },
+    h('h2', {}, t('todo.title'), ' ', h('span', { class: 'muted' }, `(${todo.length})`)),
+    todo.length ? h('ul', { class: 'cards' }, todo.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title),
+      h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : ''))))
+      : h('p', { class: 'muted' }, t('todo.empty'))),
+    h('p', {}, h('a', { href: '#/lists' }, t('overview.all_lists'))));
+}
+
+/** All lists I can see, with search and filter. */
 async function home() {
   if (!state.me) return loginView();
   const lists = await get('/lists');
@@ -316,19 +349,12 @@ async function home() {
     return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
       items.length ? ul : h('p', { class: 'muted' }, empty));
   };
-  // what is still open for me: lists addressed to me without my reaction, points assigned to me
-  const todo = lists.filter(l => l.todo);
-  const todoText = (d) => d.kind === 'items' ? t(d.n === 1 ? 'todo.items_1' : 'todo.items_n', { n: d.n }) : t(`todo.${d.kind}`);
-  const todoSection = h('section', { class: 'todo' },
-    h('h2', {}, t('todo.title'), ' ', h('span', { class: 'muted' }, `(${todo.length})`)),
-    todo.length ? h('ul', { class: 'cards' }, todo.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title),
-      h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : '')))) : h('p', { class: 'muted' }, t('todo.empty')));
   const status = h('p', { role: 'status', class: 'sr-only' });
   const stateSel = h('select', {}, ['', 'open', 'closed', 'scheduled', 'confirmed'].map(v => h('option', { value: v }, t('filter.state_' + (v || 'all')))));
   const apply = () => {
     const q = filter.value.trim().toLowerCase(), want = stateSel.value;
     let n = 0;
-    for (const li of main().querySelectorAll('section:not(.todo) > .cards > li')) {
+    for (const li of main().querySelectorAll('section > .cards > li')) {
       const show = li.dataset.title.includes(q) && (!want || (want === 'confirmed' ? li.dataset.confirmed === '1' : li.dataset.state === want));
       li.hidden = !show; n += show;
     }
@@ -336,7 +362,7 @@ async function home() {
   };
   filter.addEventListener('input', apply);
   stateSel.addEventListener('change', apply);
-  page(t('home.title'), todoSection, h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
+  page(t('home.title'), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
     state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
     section(t('home.other'), other, t('home.other_empty')));
 }
@@ -606,7 +632,7 @@ function deleteList(list) {
   confirmDialog(t('list.delete_title'), t('list.delete_text', { title: list.title }), t('delete'), async () => {
     await del(`/lists/${list.id}`);
     announce(t('list.deleted'));
-    location.hash = '#/';
+    location.hash = '#/lists';
   });
 }
 
@@ -1681,7 +1707,7 @@ async function editList(id, type) {
     groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') })),
   more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
-    h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/' }, t('cancel'))));
+    h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
 }
 

@@ -40,7 +40,7 @@ export async function loginByMail(page, email) {
   const token = await loginLink(email, t0);
   await page.goto('/#/login/' + token);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
 }
 
 /** axe with the WCAG 2.2 A/AA rules; fails on any violation. */
@@ -62,7 +62,10 @@ export async function checkA11y(page, what) {
 export async function menu(page, name, role = 'link') {
   await page.getByRole('button', { name: /^(Menü|Menu)$/ }).click();
   const dlg = page.getByRole('dialog', { name: 'Tickytally' });
-  await dlg.getByRole(role, { name }).click();
+  const target = dlg.getByRole(role, { name, exact: true });
+  // the list types are inside "Neue Liste"
+  if (!(await target.isVisible()) && /^Neue /.test(name)) await dlg.getByRole('button', { name: 'Neue Liste' }).click();
+  await target.click();
   await expect(dlg).toBeHidden();
 }
 
