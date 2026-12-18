@@ -330,13 +330,13 @@ html.fancy .bar { border-radius: 12px; }
 /* Fragebogen: Abschnitte, Seitenumbrüche, freie Antworten */
 .items > li.q-section { list-style: none; margin-block: 1.5rem .5rem; }
 .items > li.q-section h2 { margin: 0 0 .25rem; }
-.items > li.q-page { list-style: none; margin-block: 1.25rem; }
-.q-break { display: flex; align-items: center; gap: .75rem; margin: 0; color: var(--muted); font-weight: 650; }
-.q-break::before, .q-break::after { content: ""; flex: 1; border-top: 2px dashed var(--border); }
+/* slider question: full width, the value shown big below */
+.slider input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); }
+.slider .slider-value { display: block; font-size: 1.25rem; font-weight: 650; margin-block: .25rem; }
 .q-values { margin: .25rem 0 .5rem; padding-left: 1.25rem; }
 .q-values li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .req { color: var(--danger); }
-.items.grid > li.q-section, .items.grid > li.q-page { grid-column: 1 / -1; }
+.items.grid > li.q-section { grid-column: 1 / -1; }
 .fill-step { font-weight: 700; margin-bottom: .25rem; }
 progress { inline-size: 100%; block-size: .6rem; accent-color: var(--accent); }
 .q-fill { margin-block: 1rem; }

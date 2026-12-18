@@ -2789,8 +2789,12 @@ func TestQuestionnaire(t *testing.T) {
 	anna.login("anna@example.com")
 	bert.login("bert@example.com")
 	var created struct{ ID string }
-	a.must("POST", "/lists", map[string]any{"type": "survey_complex", "title": "Feedback", "visibility": "authenticated", "columns": []any{}}, &created, 201)
+	a.must("POST", "/lists", map[string]any{"type": "questionnaire", "title": "Feedback", "visibility": "authenticated", "columns": []any{}}, &created, 201)
 	path := "/lists/" + created.ID + "/items"
+	// page breaks only in a questionnaire, not in a complex survey
+	var cs struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "survey_complex", "title": "Ohne Seiten", "visibility": "authenticated", "columns": []any{}}, &cs, 201)
+	a.must("POST", "/lists/"+cs.ID+"/items", map[string]any{"kind": "page"}, nil, 400)
 	add := func(body map[string]any, want int) int64 {
 		t.Helper()
 		var x struct{ ID int64 }
@@ -2800,7 +2804,7 @@ func TestQuestionnaire(t *testing.T) {
 	section := add(map[string]any{"kind": "section", "title": "Allgemein", "description": "Ein paar Fragen"}, 201)
 	choices := add(map[string]any{"kind": "choices", "title": "Was hat gefallen?", "required": true, "answers": []map[string]any{{"label": "Essen", "counts": true}, {"label": "Musik"}}}, 201)
 	yesno := add(map[string]any{"kind": "yesno", "title": "Wieder dabei?", "answers": []map[string]any{{"label": "ignoriert"}}}, 201)
-	add(map[string]any{"kind": "page"}, 201) // a page break needs no title
+	brk := add(map[string]any{"kind": "page", "title": "Teil 2", "description": "x"}, 201) // a page break: no title, no text
 	scale := add(map[string]any{"kind": "scale", "title": "Note", "config": map[string]any{"min": 1, "max": 5, "low": "schlecht", "high": "super"}}, 201)
 	number := add(map[string]any{"kind": "number", "title": "Wie viele Personen?", "config": map[string]any{"min": 0, "max": 20}}, 201)
 	date := add(map[string]any{"kind": "date", "title": "Wunschtermin"}, 201)
@@ -2808,6 +2812,10 @@ func TestQuestionnaire(t *testing.T) {
 	long := add(map[string]any{"kind": "textarea", "title": "Sonst noch etwas?"}, 201)
 	add(map[string]any{"kind": "quiz", "title": "x"}, 400)
 	add(map[string]any{"kind": "scale", "title": "x", "config": map[string]any{"min": 3, "max": 5}}, 400)
+	slider := add(map[string]any{"kind": "slider", "title": "Zufriedenheit", "config": map[string]any{"min": 0, "max": 10, "step": 0.5, "low": "gar nicht", "high": "sehr"}}, 201)
+	for _, bad := range []map[string]any{{"min": 5, "max": 5}, {"min": 0, "max": 10, "step": 3}, {"min": 0, "max": 100000, "step": 1}, {"min": 0, "max": 10, "step": -1}, {"low": "a\nb"}} {
+		add(map[string]any{"kind": "slider", "title": "x", "config": bad}, 400)
+	}
 	add(map[string]any{"kind": "number", "title": "x", "config": map[string]any{"min": 5, "max": 1}}, 400)
 	add(map[string]any{"kind": "section", "title": ""}, 400)
 
@@ -2825,7 +2833,7 @@ func TestQuestionnaire(t *testing.T) {
 	for _, it := range v.Items {
 		byID[it.ID] = it
 	}
-	if byID[section].MayCheck || byID[yesno].Kind != "yesno" || len(byID[yesno].Answers) != 2 || !byID[choices].Required || byID[scale].Config == nil || *byID[scale].Config.Max != 5 {
+	if byID[brk].Title != "" || byID[brk].Description != "" || byID[brk].MayCheck || byID[section].MayCheck || byID[yesno].Kind != "yesno" || len(byID[yesno].Answers) != 2 || !byID[choices].Required || byID[scale].Config == nil || *byID[scale].Config.Max != 5 {
 		t.Fatalf("questions: %+v", v.Items)
 	}
 	essen, musik := byID[choices].Answers[0].ID, byID[choices].Answers[1].ID
@@ -2838,6 +2846,10 @@ func TestQuestionnaire(t *testing.T) {
 	resp(anna, scale, "4", 200)
 	resp(anna, scale, "6", 400)
 	resp(anna, scale, "2.5", 400)
+	resp(anna, slider, "7.5", 200)
+	resp(anna, slider, "7,5", 200)
+	resp(anna, slider, "7.3", 400)  // not on a step
+	resp(anna, slider, "10.5", 400) // above the maximum
 	resp(anna, number, "3,5", 200)
 	resp(anna, number, "21", 400)
 	resp(anna, date, "2031-02-29", 400)
@@ -2854,7 +2866,8 @@ func TestQuestionnaire(t *testing.T) {
 	for _, it := range v.Items {
 		byID[it.ID] = it
 	}
-	if byID[scale].MyValue != "4" || byID[number].MyValue != "3.5" || byID[text].MyValue != "Bohemian Rhapsody" || byID[date].MyValue != "2031-03-01" ||
+	if byID[slider].MyValue != "7.5" || *byID[slider].Config.Step != 0.5 || byID[slider].Config.High != "sehr" ||
+		byID[scale].MyValue != "4" || byID[number].MyValue != "3.5" || byID[text].MyValue != "Bohemian Rhapsody" || byID[date].MyValue != "2031-03-01" ||
 		len(byID[scale].Values) != 1 || len(byID[choices].MyAnswers) != 2 {
 		t.Fatalf("answers: %+v", byID)
 	}

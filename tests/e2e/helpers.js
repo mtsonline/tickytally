@@ -64,7 +64,7 @@ export async function menu(page, name, role = 'link') {
   const dlg = page.getByRole('dialog', { name: 'Tickytally' });
   const target = dlg.getByRole(role, { name, exact: true });
   // the list types are inside "Neue Liste"
-  if (!(await target.isVisible()) && /^Neue /.test(name)) await dlg.getByRole('button', { name: 'Neue Liste' }).click();
+  if (!(await target.isVisible()) && /^(Neue|Neuer|Neues) /.test(name)) await dlg.getByRole('button', { name: 'Neue Liste' }).click();
   await target.click();
   await expect(dlg).toBeHidden();
 }

@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=47';
-import { api, get, post, put, del, ApiError } from './api.js?v=47';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=47';
-import * as passkey from './passkey.js?v=47';
-import * as notify from './notify.js?v=47';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=48';
+import { api, get, post, put, del, ApiError } from './api.js?v=48';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=48';
+import * as passkey from './passkey.js?v=48';
+import * as notify from './notify.js?v=48';
 
-export const APP_VERSION = '47';
+export const APP_VERSION = '48';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -72,7 +72,7 @@ function renderChrome() {
     // "New list" opens the types this person may create, in alphabetical order
     const types = creatableTypes();
     if (types.length) {
-      const sub = h('ul', { class: 'subnav', id: 'nav-new' }, types.map(lt => h('li', {}, h('a', { href: `#/new/${lt.id}`, 'aria-label': t('nav.new', { type: tx(lt.label) }) }, tx(lt.label)))));
+      const sub = h('ul', { class: 'subnav', id: 'nav-new' }, types.map(lt => h('li', {}, h('a', { href: `#/new/${lt.id}`, 'aria-label': newLabel(lt) }, tx(lt.label)))));
       const btn = h('button', { type: 'button', class: 'linklike disclosure', 'aria-expanded': 'false', 'aria-controls': 'nav-new', onclick: () => {
         const open = btn.getAttribute('aria-expanded') !== 'true';
         btn.setAttribute('aria-expanded', String(open)); sub.hidden = !open;
@@ -380,7 +380,7 @@ function creatableTypes() {
 function newListBox() {
   const types = creatableTypes();
   if (!types.length) return null;
-  const sub = h('ul', { class: 'type-choice', id: uid('types') }, types.map(lt => h('li', {}, h('a', { class: 'btn', href: `#/new/${lt.id}`, 'aria-label': t('nav.new', { type: tx(lt.label) }) }, tx(lt.label)))));
+  const sub = h('ul', { class: 'type-choice', id: uid('types') }, types.map(lt => h('li', {}, h('a', { class: 'btn', href: `#/new/${lt.id}`, 'aria-label': newLabel(lt) }, tx(lt.label)))));
   sub.hidden = true;
   const btn = h('button', { type: 'button', class: 'btn primary disclosure', 'aria-expanded': 'false', 'aria-controls': sub.id, onclick: () => {
     const open = btn.getAttribute('aria-expanded') !== 'true';
@@ -534,6 +534,9 @@ const canCreate = (type) => creatableTypes().some(lt => lt.id === type);
 
 /** What a new list takes over from an existing one: settings, columns and points,
  *  never entries, answers, people or the invitation link. Times only for a copy and only in the future. */
+/** "New questionnaire": from the type when it has its own wording (grammatical gender), else "New {type}". */
+const newLabel = (lt) => (lt.new_label ? tx(lt.new_label) : t('nav.new', { type: tx(lt.label) }));
+
 async function listSnapshot(id, withTimes) {
   const l = await get(`/lists/${id}`);
   const lt = state.site.list_types.find(x => x.id === l.type);
@@ -1134,62 +1137,82 @@ function answersEditor(initial, level, help) {
 }
 
 /** Add or change a point of a survey; complex surveys also set the point's answer options. */
-const QUESTION_KINDS = ['choice', 'choices', 'yesno', 'scale', 'number', 'date', 'text', 'textarea', 'section', 'page'];
+const QUESTION_KINDS = ['choice', 'choices', 'yesno', 'scale', 'slider', 'number', 'date', 'text', 'textarea', 'section', 'page'];
 const isChoiceKind = (k) => !k || k === 'choice' || k === 'choices' || k === 'yesno';
-const isValueKind = (k) => ['scale', 'number', 'date', 'text', 'textarea'].includes(k);
+const isValueKind = (k) => ['scale', 'slider', 'number', 'date', 'text', 'textarea'].includes(k);
 
-function pointDialog(list, it, reload, onSave, complex) {
+function pointDialog(list, it, reload, onSave, complex, pages) {
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
   const cap = h('input', { type: 'number', min: '0', max: '10000', step: '1', inputmode: 'numeric', value: it?.capacity || '' });
   const ed = complex ? answersEditor(it && isChoiceKind(it.kind) && it.kind !== 'yesno' ? it.answers : null, 'h3', t('survey.answers_help')) : null;
-  // questionnaire: kind of question, required, limits of scale and number
-  const kind = h('select', {}, QUESTION_KINDS.map(k => h('option', { value: k, selected: (it?.kind || 'choice') === k }, t('q.kind.' + k))));
+  // questionnaire: kind of question, required, limits of scale, slider and number; page breaks only with pages
+  const kinds = QUESTION_KINDS.filter(k => k !== 'page' || pages || it?.kind === 'page');
+  const kind = h('select', {}, kinds.map(k => h('option', { value: k, selected: (it?.kind || 'choice') === k }, t('q.kind.' + k))));
   const required = h('input', { type: 'checkbox', checked: !!it?.required });
   const cfg = it?.config || {};
   const sMin = h('select', {}, ['0', '1'].map(x => h('option', { value: x, selected: String(cfg.min ?? 1) === x }, x)));
   const sMax = h('input', { type: 'number', min: '2', max: '10', step: '1', inputmode: 'numeric', value: String(it?.kind === 'scale' ? cfg.max ?? 5 : 5) });
   const sLow = h('input', { type: 'text', maxlength: '50', value: it?.kind === 'scale' ? cfg.low || '' : '' });
   const sHigh = h('input', { type: 'text', maxlength: '50', value: it?.kind === 'scale' ? cfg.high || '' : '' });
+  const isSlider = it?.kind === 'slider';
+  const rMin = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: String(isSlider ? cfg.min ?? 0 : 0) });
+  const rMax = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: String(isSlider ? cfg.max ?? 100 : 100) });
+  const rStep = h('input', { type: 'number', step: 'any', min: '0', inputmode: 'decimal', value: String(isSlider ? cfg.step ?? 1 : 1) });
+  const rLow = h('input', { type: 'text', maxlength: '50', value: isSlider ? cfg.low || '' : '' });
+  const rHigh = h('input', { type: 'text', maxlength: '50', value: isSlider ? cfg.high || '' : '' });
   const nMin = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: it?.kind === 'number' ? cfg.min ?? '' : '' });
   const nMax = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: it?.kind === 'number' ? cfg.max ?? '' : '' });
   const titleField = field(t('survey.point'), title, { required: true });
+  const descField = field(t('items.description'), desc);
   const capField = field(t('dates.capacity'), cap, { help: t('survey.capacity_help') });
   const reqField = field(t('q.required'), required, { help: t('q.required_help') });
+  const pageNote = h('p', { class: 'help' }, t('q.page_help'));
   const scaleBox = h('fieldset', {}, h('legend', {}, t('q.scale_legend')), h('div', { class: 'inline-fields' }, field(t('q.scale_min'), sMin), field(t('q.scale_max'), sMax)),
     field(t('q.scale_low'), sLow, { help: t('q.scale_low_help') }), field(t('q.scale_high'), sHigh));
+  const sliderBox = h('fieldset', {}, h('legend', {}, t('q.slider_legend')),
+    h('div', { class: 'inline-fields' }, field(t('q.slider_min'), rMin), field(t('q.slider_max'), rMax), field(t('q.slider_step'), rStep)),
+    field(t('q.slider_low'), rLow, { help: t('q.scale_low_help') }), field(t('q.slider_high'), rHigh));
   const numberBox = h('fieldset', {}, h('legend', {}, t('q.number_legend')), h('div', { class: 'inline-fields' }, field(t('q.number_min'), nMin), field(t('q.number_max'), nMax)));
   const sync = () => {
     const k = kind.value;
-    const lab = titleField.querySelector('label');
-    lab.firstChild.textContent = t(k === 'section' ? 'q.heading' : k === 'page' ? 'q.page_title' : complex ? 'q.question' : 'survey.point');
-    title.required = k !== 'page';
-    lab.querySelector('[aria-hidden]')?.toggleAttribute('hidden', k === 'page');
+    const brk = k === 'page'; // a page break has nothing to fill in: the next question brings title and text
+    titleField.querySelector('label').firstChild.textContent = t(k === 'section' ? 'q.heading' : complex ? 'q.question' : 'survey.point');
+    titleField.hidden = descField.hidden = brk;
+    title.required = !brk;
+    pageNote.hidden = !brk;
     if (ed) ed.box.hidden = !(isChoiceKind(k) && k !== 'yesno');
     capField.hidden = !isChoiceKind(k);
-    reqField.hidden = k === 'section' || k === 'page';
+    reqField.hidden = k === 'section' || brk;
     scaleBox.hidden = k !== 'scale';
+    sliderBox.hidden = k !== 'slider';
     numberBox.hidden = k !== 'number';
   };
   kind.addEventListener('change', sync);
   const err = errBox();
-  const dlg = dialog(it ? t('survey.edit_title', { title: it.title || t('q.kind.page') }) : complex ? t('q.add') : t('survey.add'), [
-    complex ? field(t('q.kind'), kind, { help: t('q.kind_help') }) : null,
-    titleField, field(t('items.description'), desc),
-    complex ? reqField : null, capField, ed?.box, complex ? scaleBox : null, complex ? numberBox : null, err], [
+  const dlg = dialog(it ? (it.kind === 'page' ? t('q.page_edit') : t('survey.edit_title', { title: it.title })) : complex ? t('q.add') : t('survey.add'), [
+    complex ? field(t('q.kind'), kind, { help: t(pages ? 'q.kind_help' : 'q.kind_help_nopages') }) : null, pageNote,
+    titleField, descField,
+    complex ? reqField : null, capField, ed?.box, complex ? scaleBox : null, complex ? sliderBox : null, complex ? numberBox : null, err], [
     h('button', { class: 'btn primary', onclick: async () => {
       const k = complex ? kind.value : 'choice';
-      const body = { title: title.value.trim(), description: desc.value.trim(), capacity: isChoiceKind(k) && cap.value !== '' ? Number(cap.value) : 0 };
+      const brk = k === 'page';
+      const body = { title: brk ? '' : title.value.trim(), description: brk ? '' : desc.value.trim(), capacity: isChoiceKind(k) && cap.value !== '' ? Number(cap.value) : 0 };
       if (complex) {
         body.kind = k;
         body.required = required.checked && !['section', 'page'].includes(k);
         if (k === 'scale') body.config = { min: Number(sMin.value), max: Number(sMax.value), low: sLow.value.trim(), high: sHigh.value.trim() };
+        if (k === 'slider') body.config = { min: Number(rMin.value), max: Number(rMax.value), step: Number(rStep.value), low: rLow.value.trim(), high: rHigh.value.trim() };
         if (k === 'number') body.config = { min: nMin.value === '' ? undefined : Number(nMin.value), max: nMax.value === '' ? undefined : Number(nMax.value) };
       }
       if (ed && isChoiceKind(k) && k !== 'yesno') body.answers = ed.collect();
       try {
-        if (!body.title && k !== 'page') throw new ApiError(400, 'bad_request', 'err.item_title');
+        if (!body.title && !brk) throw new ApiError(400, 'bad_request', 'err.item_title');
         if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
+        if (k === 'slider') {
+          const { min, max, step } = body.config, n = (max - min) / step;
+          if ([min, max, step].some(x => !Number.isFinite(x)) || max <= min || step <= 0 || n > 10000 || Math.abs(n - Math.round(n)) > 1e-9) throw new ApiError(400, 'bad_request', 'err.question_slider');
+        }
         if (onSave) { dlg.close(); onSave(body); return; }
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
@@ -1287,10 +1310,12 @@ async function showDates(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
   const survey = v.model === 'survey';
-  const complex = survey && !!state.site.list_types.find(x => x.id === list.type)?.item_answers;
+  const ltDef = state.site.list_types.find(x => x.id === list.type);
+  const complex = survey && !!ltDef?.item_answers;
+  const pagesType = complex && !!ltDef?.pages; // questionnaire: filled in page by page
   const D = (k, vars) => t((survey && SURVEY_KEYS.includes(k) ? 'survey.' : 'dates.') + k, vars);
   const nameOf = (it) => (survey ? it.title : dateText(it));
-  const editDialog = (it) => (survey ? pointDialog(list, it, reload, null, complex) : dateDialog(list, it, reload));
+  const editDialog = (it) => (survey ? pointDialog(list, it, reload, null, complex, pagesType) : dateDialog(list, it, reload));
   const chosen = v.items.find(it => it.chosen);
   const parts = [h('p', { class: 'muted no-print' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
   if (chosen) parts.push(h('p', { class: 'notice chosen', role: 'status' }, t('dates.fixed', { date: dateText(chosen) }), ' ',
@@ -1298,15 +1323,16 @@ async function showDates(v, focusId) {
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
-  if (complex && v.items.some(it => isChoiceKind(it.kind) || isValueKind(it.kind)) && v.items.some(it => it.may_check)) {
+  if (pagesType && v.items.some(it => isChoiceKind(it.kind) || isValueKind(it.kind)) && v.items.some(it => it.may_check)) {
     const answered = v.items.some(it => myAnswers(it).length || it.my_value);
     parts.push(h('p', { class: 'no-print' }, h('a', { class: 'btn primary', href: `#/l/${id}/fill` }, answered ? t('fill.change') : t('fill.start'))));
   }
   if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: complex ? 'btn' : 'btn primary', onclick: () => editDialog(null) }, complex ? t('q.add') : D('add'))));
   if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('dates.results_hidden')));
   // full dates are hidden for those without a place (managers see them)
-  const items = v.items.filter(it => !it.full || myPromise(v, it) || list.can_manage || it.chosen);
-  const hiddenFull = v.items.length - items.length;
+  // page breaks only matter while filling in (and in the edit form), not in the overview
+  const items = v.items.filter(it => it.kind !== 'page' && (!it.full || myPromise(v, it) || list.can_manage || it.chosen));
+  const hiddenFull = v.items.filter(it => it.kind !== 'page').length - items.length;
   if (hiddenFull) parts.push(h('p', { class: 'notice' }, D(hiddenFull === 1 ? 'full_hidden_1' : 'full_hidden_n', { n: hiddenFull })));
   // view: list, grid or table; the default comes from the list, everyone may switch
   const viewKey = survey ? 'tt-survey-view' : 'tt-dates-view';
@@ -1367,11 +1393,9 @@ async function showDates(v, focusId) {
       h('button', { class: 'btn small danger', onclick: () => confirmDialog(D('delete_title'), D('delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
         t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null;
     const li = items.map(it => {
-      if (complex && (it.kind === 'section' || it.kind === 'page')) { // structure of the questionnaire
+      if (complex && (it.kind === 'section')) { // structure of the questionnaire
         const label = it.title || t('q.kind.page');
-        return h('li', { class: it.kind === 'page' ? 'q-page' : 'q-section' },
-          it.kind === 'page' ? h('p', { class: 'q-break' }, h('span', {}, t('q.page_break')), it.title ? ` ${it.title}` : null)
-            : h('h2', {}, it.title),
+        return h('li', { class: 'q-section' }, h('h2', {}, it.title),
           it.description ? h('p', { class: 'description' }, it.description) : null, manage(it, label));
       }
       if (complex && isValueKind(it.kind)) return valueQuestion(v, it, { reload, manage, commentsBlock: (lbl) => commentsBlock(list, it, lbl, reload) });
@@ -1445,7 +1469,7 @@ const answeredQ = (it) => (isValueKind(it.kind) ? !!it.my_value : myAnswers(it).
 async function fillView(id, n) {
   const v = await get(`/lists/${id}/items`);
   const list = v.list;
-  if (v.model !== 'survey' || !state.site.list_types.find(x => x.id === list.type)?.item_answers) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
+  if (v.model !== 'survey' || !state.site.list_types.find(x => x.id === list.type)?.pages) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
   const pages = questionPages(v);
   if (!pages.length || !v.items.some(it => it.may_check)) return page(list.title, h('p', { class: 'notice' }, t('fill.nothing')), h('p', {}, h('a', { href: `#/l/${id}` }, t('fill.back_to_list'))));
   n = Math.min(Math.max(1, n), pages.length);
@@ -1507,6 +1531,7 @@ async function fillView(id, n) {
     const legend = h('legend', {}, it.title, it.required ? requiredMark() : null);
     const cfg = it.config || {};
     if (!it.may_check) return h('div', { class: 'card q-fill' }, h('h2', { class: 'h3' }, it.title), h('p', {}, answeredQ(it) ? t('fill.closed_answered') : t('fill.closed')));
+    if (it.kind === 'slider') return h('div', { class: 'card q-fill' }, sliderControl(it, idp, it.title, { save: (x, input) => saveValue(it, x, input, null), help: it.description, required: it.required }));
     if (isChoiceKind(it.kind) || it.kind === 'scale') {
       const multi = it.kind === 'choices';
       let opts;
@@ -1590,8 +1615,43 @@ const requiredMark = () => h('span', { class: 'req' }, h('span', { 'aria-hidden'
 /** A free answer for display: dates in the local format, numbers with the local decimal sign. */
 function freeText(it, value) {
   if (it.kind === 'date') return new Date(value + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'long' });
-  if (it.kind === 'number' || it.kind === 'scale') return Number(value).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
+  if (it.kind === 'number' || it.kind === 'scale' || it.kind === 'slider') return Number(value).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
   return value;
+}
+
+/** Slider question: a value from min to max in steps. It is saved a moment after the last move;
+ *  "Take this value" saves the starting value, "Remove answer" clears it. save(value, input) stores. */
+function sliderControl(it, idp, label, { save, help, required }) {
+  const cfg = it.config || {};
+  const lo = cfg.min ?? 0, hi = cfg.max ?? 100, st = cfg.step ?? 1;
+  const has = () => it.my_value !== '' && it.my_value != null;
+  const start = lo + Math.round((hi - lo) / st / 2) * st;
+  const input = h('input', { type: 'range', id: `${idp}-in`, min: String(lo), max: String(hi), step: String(st), value: String(has() ? Number(it.my_value) : start) });
+  const say = (x) => {
+    const n = Number(x);
+    return freeText(it, n) + (n === lo && cfg.low ? ` (${cfg.low})` : n === hi && cfg.high ? ` (${cfg.high})` : '');
+  };
+  const out = h('output', { for: input.id, class: 'slider-value', 'aria-hidden': 'true' });
+  const status = h('p', { class: 'muted' });
+  let timer = 0;
+  const commit = async () => { clearTimeout(timer); await save(input.value, input); show(); };
+  const take = h('button', { type: 'button', class: 'btn small', onclick: commit }, t('q.slider_take'), h('span', { class: 'sr-only' }, ` (${label})`));
+  const remove = h('button', { type: 'button', class: 'btn small', onclick: async () => {
+    clearTimeout(timer); await save('', input);
+    if (!has()) { input.value = String(start); take.focus(); }
+    show();
+  } }, t('q.slider_remove'), h('span', { class: 'sr-only' }, ` (${label})`));
+  const show = () => {
+    input.setAttribute('aria-valuetext', say(input.value));
+    out.textContent = say(input.value);
+    status.textContent = has() ? t('q.slider_saved', { value: say(it.my_value) }) : t('q.slider_unset');
+    take.hidden = has(); remove.hidden = !has();
+  };
+  input.addEventListener('input', () => { show(); clearTimeout(timer); timer = setTimeout(commit, 800); });
+  show();
+  const ends = t('q.scale_ends', { min: freeText(it, lo), low: cfg.low || '–', max: freeText(it, hi), high: cfg.high || '–' });
+  return h('div', { class: 'slider' }, field(label, input, { help: [help, ends, t('q.slider_help')].filter(Boolean).join(' '), required }),
+    out, status, h('div', { class: 'actions' }, take, remove));
 }
 
 /** Average of numbers in the local format, with min to max decimals. */
@@ -1613,7 +1673,9 @@ function valueQuestion(v, it, { reload, manage, commentsBlock }) {
   };
   let control = null;
   const cfg = it.config || {};
-  if (it.may_check && it.kind === 'scale') {
+  if (it.may_check && it.kind === 'slider') {
+    control = sliderControl(it, idp, t('dates.your_answer'), { save: (x, input) => store(x, input.id, input) });
+  } else if (it.may_check && it.kind === 'scale') {
     const vals = [''];
     for (let x = cfg.min ?? 1; x <= (cfg.max ?? 5); x++) vals.push(String(x));
     control = h('fieldset', { class: 'inline answers scale', 'aria-describedby': `${idp}-err` }, h('legend', {}, t('dates.your_answer')),
@@ -1647,7 +1709,7 @@ function valueQuestion(v, it, { reload, manage, commentsBlock }) {
       const counts = [];
       for (let x = cfg.min ?? 1; x <= (cfg.max ?? 5); x++) counts.push(`${x}: ${nums.filter(n => n === x).length}`);
       summary = t('q.scale_summary', { count, avg: avgText(nums, 1, 1), counts: counts.join(' · ') });
-    } else if (it.kind === 'number') {
+    } else if (it.kind === 'number' || it.kind === 'slider') {
       summary = t('q.number_summary', { count, avg: avgText(nums, 0, 2),
         min: freeText(it, Math.min(...nums)), max: freeText(it, Math.max(...nums)) });
     } else summary = count;
@@ -2251,7 +2313,7 @@ async function editList(id, type, from) {
     const openDialog = (e, done) => {
       const it = e ? asItem(e) : null;
       if (isDates) dateDialog(null, it, null, done);
-      else if (isSurvey) pointDialog(null, it, null, done, complexQ);
+      else if (isSurvey) pointDialog(null, it, null, done, complexQ, !!ltModel?.pages);
       else if (isPoll) pollDialog(null, it, null, done);
       else itemDialog(null, it, null, done);
     };
@@ -2347,7 +2409,7 @@ async function editList(id, type, from) {
   more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
-  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), srcNote, formBar(form, id ? `#/l/${id}` : '#/lists'), form);
+  page(id ? t('edit.title_edit', { title: list.title }) : newLabel(lt), srcNote, formBar(form, id ? `#/l/${id}` : '#/lists'), form);
 }
 
 // ------------------------------------------------------------ invitation link

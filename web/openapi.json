@@ -3232,7 +3232,7 @@
   "/lists/{id}/items/{iid}/response": {
    "put": {
     "operationId": "respondItem",
-    "summary": "Questionnaire: set the own answer to a scale, number, date or text question (empty removes it). Scale: whole number within min and max; number within the limits; date YYYY-MM-DD; short text up to 500 characters in one line, long text up to 5000.",
+    "summary": "Questionnaire: set the own answer to a scale, slider, number, date or text question (empty removes it). Scale: whole number within min and max; slider: a step from min to max; number within the limits; date YYYY-MM-DD; short text up to 500 characters in one line, long text up to 5000.",
     "parameters": [
      {
       "name": "id",
@@ -4889,6 +4889,7 @@
        "choices",
        "yesno",
        "scale",
+       "slider",
        "number",
        "date",
        "text",
@@ -4906,7 +4907,7 @@
      },
      "my_value": {
       "type": "string",
-      "description": "Own free answer (scale, number, date, text)"
+      "description": "Own free answer (scale, slider, number, date, text)"
      },
      "values": {
       "type": "array",
@@ -5006,6 +5007,7 @@
        "choices",
        "yesno",
        "scale",
+       "slider",
        "number",
        "date",
        "text",
@@ -5225,13 +5227,17 @@
    },
    "QuestionConfig": {
     "type": "object",
-    "description": "Scale: min 0 or 1, max 2 to 10, labels low and high; number: optional min and max",
+    "description": "Scale: min 0 or 1, max 2 to 10, labels low and high; slider: min and max (default 0 and 100, within \u00b11000000), step (default 1, at most 10000 steps), labels low and high; number: optional min and max",
     "properties": {
      "min": {
       "type": "number"
      },
      "max": {
       "type": "number"
+     },
+     "step": {
+      "type": "number",
+      "description": "Slider: distance between two values (default 1)"
      },
      "low": {
       "type": "string",
