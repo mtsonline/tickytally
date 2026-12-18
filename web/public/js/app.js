@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=32';
-import { api, get, post, put, del, ApiError } from './api.js?v=32';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=32';
-import * as passkey from './passkey.js?v=32';
-import * as notify from './notify.js?v=32';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=33';
+import { api, get, post, put, del, ApiError } from './api.js?v=33';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=33';
+import * as passkey from './passkey.js?v=33';
+import * as notify from './notify.js?v=33';
 
-export const APP_VERSION = '32';
+export const APP_VERSION = '33';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -164,10 +164,7 @@ async function route() {
 const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-
 function page(title, ...content) {
-  const changed = state.title !== title;
   state.title = title;
   setTitle();
   // the modern look (glass, gradient) for signed-in people; the login page stays as it is
@@ -176,7 +173,8 @@ function page(title, ...content) {
   update.dirty = false;
   main().replaceChildren(h1, ...content);
   h1.focus();
-  if (changed && state.me && !calm.matches && main().animate) main().animate([{ transform: 'translateY(8px)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' }); // no fading: text keeps its full contrast
+  // no slide-in of the page: in Chromium, animating <main> right after a modal dialog closed could leave
+  // the whole content inert (nothing clickable or focusable) until the next dialog
 }
 
 function showError(e) {

@@ -3,7 +3,7 @@ import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings } from 
 
 test.describe.configure({ mode: 'serial' });
 
-// a click that hangs with "<body> intercepts pointer events" (seen only in CI): show what blocks the page
+// if a test fails: show what may block the page (open dialogs, inert content, animations, hit tests)
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus || page.isClosed()) return;
   const state = await page.evaluate(() => ({
@@ -17,6 +17,14 @@ test.afterEach(async ({ page }, info) => {
     main: (() => { const m = document.querySelector('main'), r = m.getBoundingClientRect(), cs = getComputedStyle(m); return [r.x, r.y, r.width, r.height, cs.transform, cs.visibility, cs.display, cs.contentVisibility]; })(),
     buttons: [...document.querySelectorAll('main button')].slice(-3).map(b => { const r = b.getBoundingClientRect(); return [b.textContent, r.x, r.y, r.width, r.height, document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).slice(0, 3).map(e => e.tagName + '.' + e.className)]; }),
     active: document.activeElement?.tagName + '.' + document.activeElement?.className,
+    modal: [...document.querySelectorAll(':modal')].map(e => e.tagName + '#' + e.id),
+    menu: (() => { const d = document.getElementById('menu'); return [d.open, d.matches(':modal'), getComputedStyle(d).display, d.getAnimations().length]; })(),
+    interactivity: [getComputedStyle(document.querySelector('main')).interactivity, getComputedStyle(document.body).interactivity],
+    topHit: document.elementsFromPoint(60, 30).slice(0, 3).map(e => e.tagName + '.' + e.className),
+    mainParent: document.querySelector('main').parentElement?.tagName, mains: document.querySelectorAll('main').length,
+    focusable: (() => { const b = document.querySelector('main button'); b?.focus(); return document.activeElement === b; })(),
+    afterReset: (() => { const d = document.createElement('dialog'); document.body.append(d); d.showModal(); d.close(); d.remove();
+      return document.elementsFromPoint(innerWidth / 2, innerHeight / 2).slice(0, 3).map(e => e.tagName + '.' + e.className); })(),
   })).catch(e => String(e));
   console.log('PAGE STATE AFTER FAILURE', JSON.stringify(state));
   if (!process.env.CI) await page.screenshot({ path: 'test-results/page-after-failure.png' });
