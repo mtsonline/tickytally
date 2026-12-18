@@ -3057,3 +3057,59 @@ func TestWaitlist(t *testing.T) {
 	a.must("POST", "/lists/"+full.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "x"}}, nil, 201)
 	clients[0].must("POST", "/lists/"+full.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "y"}}, nil, 409)
 }
+
+func TestTemplates(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	ctx := context.Background()
+	anna := e.client()
+	anna.login("anna@example.com")
+	data := map[string]any{"type": "signup", "title": "Sommerfest", "settings": map[string]any{"capacity": 3},
+		"items": []any{}, "columns": []map[string]any{{"label": "Name", "type": "text"}}}
+	var tpl struct{ ID int64 }
+	a.must("POST", "/templates", map[string]any{"name": " Fest ", "type": "signup", "data": data}, &tpl, 201)
+	for _, bad := range []map[string]any{
+		{"name": "", "type": "signup", "data": data},
+		{"name": "Zwei\nZeilen", "type": "signup", "data": data},
+		{"name": "x", "type": "checklist", "data": data}, // data of another type
+		{"name": "x", "type": "nope", "data": map[string]any{"type": "nope"}},
+		{"name": "x", "type": "signup", "data": []int{1}},
+		{"name": "x", "type": "signup", "data": map[string]any{"type": "signup", "big": strings.Repeat("x", 300<<10)}},
+	} {
+		code := a.do("POST", "/templates", bad, nil)
+		if code != 400 {
+			t.Errorf("accepted %v: %d", bad["name"], code)
+		}
+	}
+	var list []lists.Template
+	a.must("GET", "/templates", nil, &list, 200)
+	if len(list) != 1 || list[0].Name != "Fest" || list[0].Type != "signup" || list[0].Data != nil {
+		t.Fatalf("templates %+v", list)
+	}
+	var got lists.Template
+	a.must("GET", fmt.Sprintf("/templates/%d", tpl.ID), nil, &got, 200)
+	if !strings.Contains(string(got.Data), `"Sommerfest"`) {
+		t.Fatalf("data %s", got.Data)
+	}
+	// only the owner sees and deletes it
+	anna.must("GET", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 404)
+	anna.must("DELETE", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 404)
+	anna.must("GET", "/templates", nil, &list, 200)
+	if len(list) != 0 {
+		t.Fatalf("templates of others: %+v", list)
+	}
+	// in the data export, and gone with the account
+	anna.must("POST", "/templates", map[string]any{"name": "Meins", "type": "signup", "data": data}, nil, 201)
+	var d struct{ Templates []map[string]any }
+	anna.must("GET", "/me/export", nil, &d, 200)
+	if len(d.Templates) != 1 || d.Templates[0]["name"] != "Meins" {
+		t.Fatalf("export %+v", d.Templates)
+	}
+	anna.must("DELETE", "/me", map[string]string{"confirm": "anna@example.com"}, nil, 200)
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM list_templates WHERE name='Meins'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("template kept after account deletion: %d %v", n, err)
+	}
+	a.must("DELETE", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 200)
+	a.must("DELETE", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 404)
+}

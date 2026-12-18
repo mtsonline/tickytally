@@ -167,6 +167,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/groups", s.user(s.saveGroup))
 	h("PUT /api/v1/groups/{gid}", s.user(s.saveGroup))
 	h("DELETE /api/v1/groups/{gid}", s.user(s.deleteGroup))
+	h("GET /api/v1/templates", s.user(s.templates))
+	h("POST /api/v1/templates", s.user(s.saveTemplate))
+	h("GET /api/v1/templates/{tid}", s.user(s.template))
+	h("DELETE /api/v1/templates/{tid}", s.user(s.deleteTemplate))
 	m.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(s.OpenAPI)
@@ -980,6 +984,53 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, p *auth.Pri
 		return err
 	}
 	if err := s.Auth.DeleteGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) templates(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	out, err := s.Lists.Templates(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, out)
+}
+
+func (s *Server) template(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "tid")
+	if err != nil {
+		return err
+	}
+	t, err := s.Lists.GetTemplate(r.Context(), p, id)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, t)
+}
+
+func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Name string          `json:"name"`
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	id, err := s.Lists.SaveTemplate(r.Context(), p, in.Name, in.Type, in.Data)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 201, map[string]int64{"id": id})
+}
+
+func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "tid")
+	if err != nil {
+		return err
+	}
+	if err := s.Lists.DeleteTemplate(r.Context(), p, id); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

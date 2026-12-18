@@ -24,6 +24,7 @@ type MyData struct {
 	Devices    []map[string]any `json:"devices"` // devices that get notifications (push service, not the full address)
 	Sessions   []map[string]any `json:"sessions"`
 	OwnLists   []map[string]any `json:"own_lists"`
+	Templates  []map[string]any `json:"templates"` // own list templates with their content
 	Entries    []map[string]any `json:"entries"`
 	Reviews    []map[string]any `json:"reviews"`
 	Checks     []map[string]any `json:"checks"`     // own checks in checklists
@@ -87,6 +88,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 		{&d.Devices, `SELECT substring(endpoint from '^https://[^/]+') AS push_service, created_at, last_ok FROM push_subscriptions WHERE user_id=$1 ORDER BY created_at`},
 		{&d.Sessions, `SELECT created_at, expires_at FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY created_at`},
 		{&d.OwnLists, `SELECT public_id AS id, title, type, created_at, updated_at, deleted_at FROM lists WHERE owner_id=$1 ORDER BY created_at`},
+		{&d.Templates, `SELECT name, type, created_at, data FROM list_templates WHERE owner_id=$1 ORDER BY created_at`},
 		{&d.Reviews, `SELECT l.public_id AS list_id, l.title AS list_title, r.requested_at, r.confirmed_at FROM reviews r JOIN lists l ON l.id=r.list_id
 			WHERE r.user_id=$1 ORDER BY r.requested_at`},
 		{&d.Checks, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS item, m.at FROM item_marks m

@@ -24,9 +24,15 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   `moveUp` (internal/lists/waitlist.go) vergibt freie Plätze der Reihe nach nach Löschen eines
   Eintrags und nach Speichern der Liste; Mail „waitlist_up“. Weniger Plätze nehmen niemandem den Platz.
   `entry_count` zählt nur Einträge mit Platz, `waiting_count` die Warteliste.
+- Branch `vorlagen`: „Liste kopieren“ (`#/new/<typ>/copy/<id>`) füllt das Formular einer neuen
+  Liste vor (Spalten, Einstellungen, Freigaben, Punkte; Zeiten nur in der Zukunft; keine Einträge,
+  Antworten, Zuweisungen); gespeichert wird erst mit „Speichern“. „Vorlage daraus machen“ speichert
+  denselben Stand als eigene Vorlage (Migration 0019 `list_templates`, nur für die Person selbst,
+  höchstens 100, ohne Zeiten); Seite „Listen“ → „Meine Vorlagen“. Knopftext absichtlich ohne
+  „speichern“ (sonst trifft `getByRole('button', { name: 'Speichern' })` in Tests doppelt).
 
 ## Hinweise
-- Nächste Migration: 0019.
+- Nächste Migration: 0020.
 - Fehler in Formularen nicht beim `change` ausblenden: das Layout springt, der Klick auf
   „Weiter“ geht sonst verloren (Fehler erst bei der nächsten Prüfung neu setzen).
 - Wird die Schlusszeit entfernt, gibt es keine Nachricht; das Abo zeigt den Termin dann nicht mehr.
@@ -34,5 +40,5 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   standardmäßig nicht).
 
 ## Offen (freigegeben, in dieser Reihenfolge)
-6. Extras: Liste kopieren/Vorlage, Zusatzfragen bei Terminfindung, Rangfolge- und
+6. Extras: Zusatzfragen bei Terminfindung, Rangfolge- und
    Punkte-Abstimmung.

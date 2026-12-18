@@ -3209,6 +3209,117 @@
      }
     }
    }
+  },
+  "/templates": {
+   "get": {
+    "operationId": "templates",
+    "summary": "Own list templates (without data), by name",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Template"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createTemplate",
+    "summary": "Keep a snapshot of a list as an own template (at most 100 per account)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/templates/{tid}": {
+   "get": {
+    "operationId": "template",
+    "summary": "An own template with its data",
+    "parameters": [
+     {
+      "name": "tid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Template"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteTemplate",
+    "summary": "Delete an own template",
+    "parameters": [
+     {
+      "name": "tid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -5005,6 +5116,51 @@
      "high": {
       "type": "string",
       "maxLength": 50
+     }
+    }
+   },
+   "Template": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "description": "list type"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "data": {
+      "type": "object",
+      "description": "snapshot to fill the form of a new list (only with GET /templates/{tid}); checked like any list when that list is saved"
+     }
+    }
+   },
+   "TemplateInput": {
+    "type": "object",
+    "required": [
+     "name",
+     "type",
+     "data"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "type": {
+      "type": "string",
+      "description": "list type; the caller needs its create permission"
+     },
+     "data": {
+      "type": "object",
+      "description": "snapshot of a list: ListInput fields and items (ItemInput); data.type must equal type; at most 256 KiB"
      }
     }
    }
