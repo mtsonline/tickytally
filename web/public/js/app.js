@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=45';
-import { api, get, post, put, del, ApiError } from './api.js?v=45';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=45';
-import * as passkey from './passkey.js?v=45';
-import * as notify from './notify.js?v=45';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=46';
+import { api, get, post, put, del, ApiError } from './api.js?v=46';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=46';
+import * as passkey from './passkey.js?v=46';
+import * as notify from './notify.js?v=46';
 
-export const APP_VERSION = '45';
+export const APP_VERSION = '46';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1325,12 +1325,6 @@ async function showDates(v, focusId) {
     if (top.length) f.push(t('survey.top', { answer: top.map(a => ansLabel(a)).join(', ') }));
     return f.filter(Boolean).join(' · ');
   };
-  const moveButtons = (it) => {
-    const i = v.items.indexOf(it), label = it.title;
-    const move = async (dir, btn) => { await post(`/lists/${id}/items/${it.id}/move`, { dir }); announce(t('items.moved')); reload(btn); };
-    return [i > 0 ? h('button', { class: 'btn small', id: `move-up-${it.id}`, onclick: () => move(-1, `move-up-${it.id}`) }, t('items.up'), h('span', { class: 'sr-only' }, ` ${label}`)) : null,
-      i < v.items.length - 1 ? h('button', { class: 'btn small', id: `move-down-${it.id}`, onclick: () => move(1, `move-down-${it.id}`) }, t('items.down'), h('span', { class: 'sr-only' }, ` ${label}`)) : null];
-  };
   // questionnaire: table and chart show the choice questions; free answers are in the list view
   const choiceItems = complex ? items.filter(it => isChoiceKind(it.kind)) : items;
   if ((view === 'chart' || view === 'table') && choiceItems.length < items.length) parts.push(h('p', { class: 'notice' }, t('q.free_in_list')));
@@ -1338,7 +1332,7 @@ async function showDates(v, focusId) {
   else if (view === 'chart') parts.push(answersChart(v, choiceItems, nameOf, complex));
   else if (view === 'table') parts.push(datesTable(v, choiceItems, { options, answersText, answerControls, save, facts, nameOf, D }));
   else {
-    const manage = (it, label) => list.can_manage ? h('div', { class: 'row-actions' }, moveButtons(it),
+    const manage = (it, label) => list.can_manage ? h('div', { class: 'row-actions' },
       h('button', { class: 'btn small', onclick: () => editDialog(it) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
       h('button', { class: 'btn small danger', onclick: () => confirmDialog(D('delete_title'), D('delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
         t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null;
@@ -1369,7 +1363,7 @@ async function showDates(v, focusId) {
         group,
         it.checkers.length && !v.results_hidden ? h('p', { class: 'muted' }, t('dates.who', { names: it.checkers.map(c => `${personName(c)}: ${answersText(theirAnswers(c), it)}`).join('; ') })) : null,
         list.can_manage ? h('div', { class: 'row-actions' },
-          survey ? moveButtons(it) : it.chosen ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/choose`, { item: 0 }); announce(t('dates.unfixed')); reload(); } }, t('dates.unfix'))
+          survey ? null : it.chosen ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/choose`, { item: 0 }); announce(t('dates.unfixed')); reload(); } }, t('dates.unfix'))
             : h('button', { class: 'btn small', onclick: () => confirmDialog(t('dates.fix_title'), t('dates.fix_text', { date: label }), t('dates.fix'), async () => { await post(`/lists/${id}/choose`, { item: it.id }); announce(t('dates.fixed', { date: label })); reload(); }) },
               t('dates.fix'), h('span', { class: 'sr-only' }, ` ${label}`)),
           h('button', { class: 'btn small', onclick: () => editDialog(it) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
@@ -1864,8 +1858,6 @@ function showPoll(v, focusId) {
       !v.results_hidden && ballot && it.values?.length ? h('p', { class: 'muted' }, t('poll.who', { names: it.values.map(r => `${personName(r.who)}: ${r.value}`).join(', ') })) : null,
       list.can_manage ? h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => pollDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${it.title}`)),
-        i > 0 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: -1 }); announce(t('items.moved')); reload(); } }, t('items.up'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
-        i < v.items.length - 1 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: 1 }); announce(t('items.moved')); reload(); } }, t('items.down'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('poll.delete_title'), t('poll.delete_text', { title: it.title }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`)))
         : it.own ? h('div', { class: 'row-actions' }, // own answer option (others may add)
@@ -1926,7 +1918,6 @@ async function showChecklist(id, focusId) {
     sel.addEventListener('change', () => { localStorage.setItem(sortKey, sel.value); announce(t('items.sorted', { by: t('items.sort_' + sel.value) })); reload(sel.id); });
     parts.push(h('div', { class: 'no-print' }, field(t('items.sort'), sel)));
   }
-  const manual = !sorters[sortBy];
   const view = savedView('tt-items-view', ['list', 'grid'], list.settings?.default_view === 'grid' ? 'grid' : 'list');
   if (items.length > 1) parts.push(viewSwitch('tt-items-view', ['list', 'grid'], view, reload));
   const li = items.map((it, i) => {
@@ -1952,8 +1943,6 @@ async function showChecklist(id, focusId) {
       it.checkers.length ? h('p', { class: 'muted' }, t('items.checked_by', { names: it.checkers.map(c => `${personName(c)} (${fmtDate(c.at)})`).join(', ') })) : null,
       list.can_manage ? h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => itemDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${it.title}`)),
-        manual && i > 0 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: -1 }); announce(t('items.moved')); reload(`item-${it.id}`); } }, t('items.up'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
-        manual && i < items.length - 1 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: 1 }); announce(t('items.moved')); reload(`item-${it.id}`); } }, t('items.down'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
         h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('items.delete_title'), t('items.delete_text', { title: it.title }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${it.title}`)))
         : it.own ? h('div', { class: 'row-actions' }, // own point (others may add)
@@ -2205,30 +2194,89 @@ async function editList(id, type, from) {
       field(t('edit.closed'), closed), inviteBox),
     h('section', {}, h('h2', {}, t('edit.schedule')),
       field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }), remFs));
-  // new date finding: the first proposed dates right away (saved together with the list)
-  const pending = (src?.items || []).map(b => structuredClone(b)); // from a copy or template
-  let datesBox = null;
+  // the points of the list (dates, questions, answers): the same editor when creating and when
+  // editing; nothing goes to the server before "Save", "Cancel" drops every change
+  let datesBox = null, itemsEd = null;
   const model = state.site.list_types.find(x => x.id === lt.id)?.model;
-  if (!id && ['dates', 'items', 'survey', 'poll'].includes(model)) {
+  if (['dates', 'items', 'survey', 'poll'].includes(model)) {
     const isDates = model === 'dates', isSurvey = model === 'survey', isPoll = model === 'poll';
+    const complexQ = isSurvey && !!ltModel?.item_answers;
     const pre = isDates ? 'dates' : isSurvey ? 'survey' : isPoll ? 'poll' : 'items';
-    const textOf = (b) => isDates ? dateText(b) + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '')
-      : b.title + (b.due_at ? ` (${t('items.due_on', { date: fmtDate(b.due_at) })})` : '') + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '');
+    // entries: { id (saved point), it (as saved), body (changed or new, else null) }
+    const current = id ? (await get(`/lists/${id}/items`)).items : [];
+    const entries = id ? current.map(it => ({ id: it.id, it, body: null }))
+      : (src?.items || []).map(b => ({ id: 0, it: null, body: structuredClone(b) })); // from a copy or template
+    const gone = []; // saved points to delete with "Save"
+    const asItem = (e) => {
+      const o = { ...(e.it || {}), ...(e.body || {}) };
+      if (Array.isArray(o.assignees)) o.assignees = o.assignees.map(a => (typeof a === 'string' ? { email: a } : a));
+      return o;
+    };
+    const textOf = (e) => {
+      const b = asItem(e);
+      if (isDates) return dateText(b) + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '');
+      const name = b.title || (b.kind ? t('q.kind.' + b.kind) : '');
+      return name + (b.due_at ? ` (${t('items.due_on', { date: fmtDate(b.due_at) })})` : '') + (b.capacity ? ` (${t('dates.places_n', { n: b.capacity })})` : '');
+    };
+    const openDialog = (e, done) => {
+      const it = e ? asItem(e) : null;
+      if (isDates) dateDialog(null, it, null, done);
+      else if (isSurvey) pointDialog(null, it, null, done, complexQ);
+      else if (isPoll) pollDialog(null, it, null, done);
+      else itemDialog(null, it, null, done);
+    };
     const ul = h('ul', { class: 'pending-dates' });
     const none = h('p', { class: 'muted' }, t(pre + '.empty'));
-    const added = (b) => { pending.push(b); draw(); announce(t('dates.added', { date: textOf(b) })); addBtn.focus(); };
-    const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => isDates ? dateDialog(null, null, null, added)
-      : isSurvey ? pointDialog(null, null, null, added, !!ltModel?.item_answers) : isPoll ? pollDialog(null, null, null, added) : itemDialog(null, null, null, added) },
-    t(isDates ? 'dates.add_new' : pre + '.add'));
+    const focusRow = (i, ...acts) => { // the first of these buttons the row still has
+      const row = ul.children[i];
+      ([...acts, 'edit'].map(x => row?.querySelector(`[data-act="${x}"]`)).find(Boolean) || addBtn).focus();
+    };
+    const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => openDialog(null, (b) => {
+      entries.push({ id: 0, it: null, body: b }); draw(); announce(t('dates.added', { date: textOf(entries.at(-1)) })); addBtn.focus();
+    }) }, t(isDates ? 'dates.add_new' : complexQ ? 'q.add' : pre + '.add'));
     const draw = () => {
-      none.hidden = pending.length > 0;
-      ul.replaceChildren(...pending.map((b, i) => h('li', {}, textOf(b), ' ',
-        h('button', { type: 'button', class: 'btn small danger', onclick: () => {
-          pending.splice(i, 1); draw(); announce(t('dates.removed', { date: textOf(b) })); addBtn.focus();
-        } }, t('delete'), h('span', { class: 'sr-only' }, ` ${textOf(b)}`)))));
+      none.hidden = entries.length > 0;
+      ul.replaceChildren(...entries.map((e, i) => {
+        const label = textOf(e);
+        const btn = (act, text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, 'data-act': act, onclick }, text, h('span', { class: 'sr-only' }, ` ${label}`));
+        const move = (d) => { [entries[i], entries[i + d]] = [entries[i + d], entries[i]]; draw(); announce(t('items.moved')); focusRow(i + d, d < 0 ? 'up' : 'down', d < 0 ? 'down' : 'up'); };
+        return h('li', {}, label, ' ',
+          btn('edit', t('edit'), () => openDialog(e, (b) => { e.body = b; draw(); announce(t('dates.changed', { date: textOf(e) })); focusRow(i, 'edit'); })),
+          !isDates && i > 0 ? btn('up', t('items.up'), () => move(-1)) : null,
+          !isDates && i < entries.length - 1 ? btn('down', t('items.down'), () => move(1)) : null,
+          btn('delete', t('delete'), () => {
+            const drop = () => { entries.splice(i, 1); if (e.id) gone.push({ id: e.id, label }); draw(); announce(t('dates.removed', { date: label })); focusRow(Math.min(i, entries.length - 1), 'delete'); };
+            if (e.id) confirmDialog(t('edit.item_delete_title'), t('edit.item_delete_text', { title: label }), t('delete'), async () => drop());
+            else drop();
+          }, 'btn small danger'));
+      }));
     };
     draw();
-    datesBox = h('section', {}, h('h2', {}, t(pre + '.list')), h('p', { class: 'help' }, t(pre + '.new_help')), none, ul, addBtn);
+    // with "Save": delete, change, add, then the order; done steps are kept, so saving again
+    // after an error only repeats what is still open
+    const apply = async (lid) => {
+      const failed = [];
+      for (const x of [...gone]) {
+        try { await del(`/lists/${lid}/items/${x.id}`); gone.splice(gone.indexOf(x), 1); } catch (e) {
+          if (e instanceof ApiError && e.status === 404) gone.splice(gone.indexOf(x), 1); else failed.push(x.label);
+        }
+      }
+      for (const e of entries) {
+        if (!e.body) continue;
+        try {
+          if (e.id) await put(`/lists/${lid}/items/${e.id}`, e.body);
+          else e.id = (await post(`/lists/${lid}/items`, e.body)).id;
+          e.it = asItem(e); e.body = null;
+        } catch { failed.push(textOf(e)); }
+      }
+      const ids = entries.filter(e => e.id).map(e => e.id);
+      if (id && !isDates && ids.join() !== current.map(it => it.id).join()) {
+        try { await put(`/lists/${lid}/items/order`, { ids }); current.splice(0, current.length, ...ids.map(x => ({ id: x }))); } catch { failed.push(t('edit.order')); }
+      }
+      return failed;
+    };
+    itemsEd = { apply };
+    datesBox = h('section', {}, h('h2', {}, t(pre + '.list')), h('p', { class: 'help' }, t(id ? 'edit.items_help' : pre + '.new_help')), none, ul, addBtn);
   }
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
@@ -2244,11 +2292,16 @@ async function editList(id, type, from) {
       reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))),
       answers: answersEd ? answersEd.collect() : undefined };
     try {
-      if (id) { await put(`/lists/${id}`, body); announce(t('list.saved')); location.hash = `#/l/${id}`; }
-      else {
+      if (id) {
+        await put(`/lists/${id}`, body);
+        const failed = itemsEd ? await itemsEd.apply(id) : [];
+        if (failed.length) { // the list is saved; what is still open stays in the form
+          err.textContent = t('edit.items_not_saved', { items: failed.join('; ') }); err.hidden = false; err.scrollIntoView({ block: 'center' }); return;
+        }
+        announce(t('list.saved')); location.hash = `#/l/${id}`;
+      } else {
         const r = await post('/lists', body);
-        const failed = [];
-        for (const b of pending) { try { await post(`/lists/${r.id}/items`, b); } catch { failed.push(b.starts_at ? dateText(b) : b.title); } }
+        const failed = itemsEd ? await itemsEd.apply(r.id) : [];
         announce(failed.length ? t('dates.not_saved', { dates: failed.join('; ') }) : t('list.created'));
         location.hash = `#/l/${r.id}`;
       }

@@ -3242,3 +3242,43 @@ func TestPollMethods(t *testing.T) {
 	cid := add(ch, "Ja")
 	anna.must("PUT", "/lists/"+ch+"/ballot", map[string]any{"values": map[string]int{cid: 1}}, nil, 400)
 }
+
+func TestOrderItems(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	var c struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Packen", "visibility": "authenticated"}, &c, 201)
+	add := func(title string) int64 {
+		var it struct{ ID int64 }
+		a.must("POST", "/lists/"+c.ID+"/items", map[string]any{"title": title}, &it, 201)
+		return it.ID
+	}
+	x, y, z := add("Zelt"), add("Kocher"), add("Lampe")
+	titles := func() []string {
+		var v lists.ItemsView
+		a.must("GET", "/lists/"+c.ID+"/items", nil, &v, 200)
+		var out []string
+		for _, it := range v.Items {
+			out = append(out, it.Title)
+		}
+		return out
+	}
+	// points not named (added meanwhile by others) stay behind in their order
+	a.must("PUT", "/lists/"+c.ID+"/items/order", map[string]any{"ids": []int64{z, x}}, nil, 200)
+	if got := fmt.Sprint(titles()); got != "[Lampe Zelt Kocher]" {
+		t.Fatalf("order: %s", got)
+	}
+	a.must("PUT", "/lists/"+c.ID+"/items/order", map[string]any{"ids": []int64{y, z, x}}, nil, 200)
+	if got := fmt.Sprint(titles()); got != "[Kocher Lampe Zelt]" {
+		t.Fatalf("order: %s", got)
+	}
+	// twice the same point, a foreign point, a stranger
+	a.must("PUT", "/lists/"+c.ID+"/items/order", map[string]any{"ids": []int64{y, y}}, nil, 400)
+	a.must("PUT", "/lists/"+c.ID+"/items/order", map[string]any{"ids": []int64{999999}}, nil, 400)
+	anna.must("PUT", "/lists/"+c.ID+"/items/order", map[string]any{"ids": []int64{x, y, z}}, nil, 403)
+	if got := fmt.Sprint(titles()); got != "[Kocher Lampe Zelt]" {
+		t.Fatalf("order changed: %s", got)
+	}
+}

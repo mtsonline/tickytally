@@ -776,8 +776,33 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Tische' })).toBeFocused();
   await expect(page.getByText('1 von 2 Häkchen · offen')).toBeVisible();
   await expect(page.getByText('0 von 2 erledigt')).toBeVisible();
-  await page.getByRole('button', { name: 'Nach oben Beamer' }).click();
+  // order, change, add and remove only in the edit form, applied with "Save"
+  await expect(page.getByRole('button', { name: /^Nach oben/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  const pointRows = page.locator('ul.pending-dates');
+  await expect(pointRows.getByRole('listitem')).toHaveCount(2);
+  await pointRows.getByRole('button', { name: /^Nach oben Beamer/ }).click();
+  await expect(pointRows.getByRole('button', { name: /^Nach unten Beamer/ })).toBeFocused();
+  await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+  const extra = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
+  await extra.getByLabel('Punkt').fill('Kabel');
+  await extra.getByRole('button', { name: 'Speichern' }).click();
+  await expect(pointRows.getByRole('listitem')).toHaveCount(3);
+  await pointRows.getByRole('button', { name: 'Bearbeiten Kabel' }).click();
+  const change = page.getByRole('dialog', { name: '„Kabel“ bearbeiten' });
+  await change.getByLabel('Punkt').fill('Verlängerungskabel');
+  await change.getByRole('button', { name: 'Speichern' }).click();
+  await expect(pointRows.getByRole('listitem').last()).toContainText('Verlängerungskabel');
+  await pointRows.getByRole('button', { name: 'Löschen Verlängerungskabel' }).click(); // not saved yet: no question
+  await pointRows.getByRole('button', { name: /^Löschen Tische/ }).click();
+  const ask = page.getByRole('dialog', { name: 'Beim Speichern löschen?' });
+  await checkA11y(page, 'edit list points');
+  await ask.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(pointRows.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Aufbau' })).toBeVisible();
   await expect(page.getByRole('listitem').filter({ has: page.getByRole('checkbox') }).first()).toContainText('Beamer');
+  await expect(page.getByText('Verlängerungskabel')).toHaveCount(0);
   await page.getByText('Kommentare (0)').first().click();
   await page.getByLabel('Neuer Kommentar zu „Beamer“').fill('Kabel nicht vergessen.');
   await page.getByRole('button', { name: 'Kommentar senden' }).first().click();

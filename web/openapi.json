@@ -2421,6 +2421,52 @@
     }
    }
   },
+  "/lists/{id}/items/order": {
+   "put": {
+    "operationId": "orderItems",
+    "summary": "Set the order of the points at once; points not named keep their order after them",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "ids"
+        ],
+        "properties": {
+         "ids": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/lists/{id}/items/{iid}/check": {
    "put": {
     "operationId": "checkItem",
