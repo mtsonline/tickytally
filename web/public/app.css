@@ -337,3 +337,12 @@ html.fancy .bar { border-radius: 12px; }
 .q-values li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .req { color: var(--danger); }
 .items.grid > li.q-section, .items.grid > li.q-page { grid-column: 1 / -1; }
+.fill-step { font-weight: 700; margin-bottom: .25rem; }
+progress { inline-size: 100%; block-size: .6rem; accent-color: var(--accent); }
+.q-fill { margin-block: 1rem; }
+.q-fill legend { font-weight: 700; font-size: 1.1rem; padding-inline: .25rem; }
+.q-intro h2 { margin-bottom: .25rem; }
+.error-summary { border: 2px solid var(--danger); border-radius: var(--radius); padding: .75rem 1rem; margin-block: 1rem; }
+.error-summary h2 { font-size: 1.1rem; margin: 0 0 .5rem; color: var(--danger); }
+.fill-nav { justify-content: space-between; }
+.thanks { font-size: 1.15rem; white-space: pre-wrap; }

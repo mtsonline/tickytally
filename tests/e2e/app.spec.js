@@ -988,6 +988,53 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('radio', { name: 'Liste' }).check();
 
+  // questionnaire page by page: progress, auto-advance only after a click, required check, thanks
+  await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+  await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Text (kurz)' });
+  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Wohnort');
+  await cd.getByLabel('Pflichtfrage').check();
+  await cd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(cd).toBeHidden();
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
+  await page.getByLabel('Jede Frage auf eigener Seite').check();
+  await page.getByLabel('Dankestext am Ende').fill('Danke, bis zum Ausflug!');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await page.getByRole('link', { name: 'Antworten ansehen und ändern' }).click();
+  await expect(page.getByText('Seite 1 von 4')).toBeVisible();
+  await expect(page.locator('#live')).toContainText('Seite 1 von 4');
+  await checkA11y(page, 'questionnaire page');
+  await page.getByRole('radio', { name: 'Berg' }).click(); // a click goes on by itself
+  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  const scale = page.getByRole('radio', { name: '4' });
+  await expect(scale).toBeChecked();
+  await scale.focus();
+  await page.keyboard.press('ArrowRight'); // the keyboard never goes on by itself
+  await expect(page.locator('#live')).toContainText('Antwort zu „Wie schön?“ gespeichert.');
+  await expect(page.getByRole('radio', { name: '5' })).toBeChecked();
+  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByRole('textbox', { name: 'Anmerkungen' })).toHaveValue('Gerne wieder!');
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Seite 4 von 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  const missing = page.getByRole('alert').filter({ hasText: 'Bitte noch beantworten:' });
+  await expect(missing).toBeFocused();
+  await checkA11y(page, 'questionnaire required');
+  await missing.getByRole('link', { name: 'Wohnort' }).click();
+  const where = page.getByRole('textbox', { name: /^Wohnort/ });
+  await expect(where).toBeFocused();
+  await where.fill('Wien');
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Danke!' })).toBeVisible();
+  await expect(page.getByText('Danke, bis zum Ausflug!')).toBeVisible();
+  await checkA11y(page, 'questionnaire thanks');
+  await page.getByRole('link', { name: 'Antworten und Ergebnisse ansehen' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ausflug' })).toBeVisible();
+
   await menu(page, 'Listen');
   await menu(page, 'Neue Abstimmung');
   await page.getByLabel('Titel').fill('Ausflugsziel');

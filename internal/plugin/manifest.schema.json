@@ -45,7 +45,7 @@
               "type": "object", "additionalProperties": false, "required": ["key", "type", "label", "default"],
               "properties": {
                 "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
-                "type": { "enum": ["integer", "boolean", "choice"] },
+                "type": { "enum": ["integer", "boolean", "choice", "text"] },
                 "label": { "$ref": "#/$defs/text" },
                 "help": { "$ref": "#/$defs/text" },
                 "min": { "type": "integer" },
