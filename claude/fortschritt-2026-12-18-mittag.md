@@ -30,6 +30,10 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   denselben Stand als eigene Vorlage (Migration 0019 `list_templates`, nur für die Person selbst,
   höchstens 100, ohne Zeiten); Seite „Listen“ → „Meine Vorlagen“. Knopftext absichtlich ohne
   „speichern“ (sonst trifft `getByRole('button', { name: 'Speichern' })` in Tests doppelt).
+- Branch `zusatzfragen`: Terminfindung darf Spalten haben (0 bis max) = Zusatzfragen, je Person ein
+  Eintrag (dates-Plugin `BeforeAdd` mit `EntryCheck.Columns`). Abschnitt „Zusatzfragen“ unter den
+  Terminen; Export mit `part=answers`. Export-Dialog für Listen mit Punkten repariert (vorher Fehler
+  „Spalten“, weil die Liste keine Spalten hat).
 
 ## Hinweise
 - Nächste Migration: 0020.
@@ -40,5 +44,5 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   standardmäßig nicht).
 
 ## Offen (freigegeben, in dieser Reihenfolge)
-6. Extras: Zusatzfragen bei Terminfindung, Rangfolge- und
+6. Extras: Rangfolge- und
    Punkte-Abstimmung.

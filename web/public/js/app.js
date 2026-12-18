@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=43';
-import { api, get, post, put, del, ApiError } from './api.js?v=43';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=43';
-import * as passkey from './passkey.js?v=43';
-import * as notify from './notify.js?v=43';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=44';
+import { api, get, post, put, del, ApiError } from './api.js?v=44';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=44';
+import * as passkey from './passkey.js?v=44';
+import * as notify from './notify.js?v=44';
 
-export const APP_VERSION = '43';
+export const APP_VERSION = '44';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -502,7 +502,7 @@ function readValues(inputs, columns) {
   return v;
 }
 
-function entryForm(list, entry, onDone) {
+function entryForm(list, entry, onDone, opts = {}) {
   const inputs = list.columns.map(c => inputFor(c, entry ? entry.values[c.id] : undefined));
   const err = errBox();
   return h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
@@ -521,10 +521,10 @@ function entryForm(list, entry, onDone) {
       if (bad) { setFieldError(bad, errText(e, list.columns)); (bad.localName === 'fieldset' ? bad.querySelector('input') : bad).focus(); } else err.focus?.();
     }
   } },
-  h('h2', {}, entry ? t('entry.edit') : t('entry.add')),
+  h(opts.level || 'h2', {}, opts.title || (entry ? t('entry.edit') : t('entry.add'))),
   list.columns.map((c, i) => inputs[i].localName === 'fieldset' ? inputs[i] : field(c.label, inputs[i], { required: c.required, help: c.type === 'duration' ? t('duration.help') : undefined })),
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
-    entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
+    entry && !opts.noCancel ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
 }
 
 const isItems = (type) => ['items', 'dates', 'poll', 'survey'].includes(state.site.list_types.find(x => x.id === type)?.model);
@@ -635,9 +635,9 @@ async function showList(id, editEntry) {
   if (editEntry) main().querySelector('form input, form select')?.focus();
 }
 
-function entriesTable(list, entries, reload) {
+function entriesTable(list, entries, reload, opts = {}) {
   const showWho = list.can_read || list.entries_public;
-  const heading = h('h2', {}, showWho ? t('entries.all') : t('entries.mine'));
+  const heading = h(opts.level || 'h2', {}, opts.heading || (showWho ? t('entries.all') : t('entries.mine')));
   if (!entries.length) return h('section', {}, heading, h('p', { class: 'muted' }, t('entries.none')));
   const capId = uid('cap');
   heading.id = capId;
@@ -665,7 +665,7 @@ function entriesTable(list, entries, reload) {
   };
   const text = (e) => [showWho ? who(e) : '', list.can_read ? e.email || '' : '', ...list.columns.map(c => valueText(c, e.values[c.id]))].join(' ').toLowerCase();
   const actions = (e, n) => (e.mine && list.can_enter) || list.can_edit_all ? h('div', { class: 'row-actions' },
-    h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n }), onclick: () => showList(list.id, e) }, t('edit')),
+    opts.noEdit ? null : h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n }), onclick: () => showList(list.id, e) }, t('edit')),
     h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : null;
   const cols = [...(showWho ? [{ id: '_who', label: t('entries.who') }] : []), ...list.columns];
 
@@ -780,16 +780,27 @@ function deleteList(list) {
 }
 
 function exportDialog(list) {
+  // lists with points export their points; a date finding may export the answers to its extra questions instead
+  const points = isItems(list.type);
+  const partName = uid('part');
+  const parts = points && list.columns.length ? ['items', 'answers'].map((v, i) => h('input', { type: 'radio', name: partName, value: v, checked: i === 0 })) : [];
   const boxes = list.columns.map(c => h('input', { type: 'checkbox', checked: true, value: c.id }));
   const meta = h('input', { type: 'checkbox', checked: true });
   const sep = h('select', {}, h('option', { value: 'semicolon' }, t('export.semicolon')), h('option', { value: 'comma' }, t('export.comma')));
   const err = errBox();
-  const fs = h('fieldset', {}, h('legend', {}, t('export.columns')), list.columns.map((c, i) => field(c.label, boxes[i])));
-  const dlg = dialog(t('export.title'), [fs, field(t('export.meta'), meta), field(t('export.sep'), sep), err], [
+  const fs = list.columns.length ? h('fieldset', {}, h('legend', {}, t('export.columns')), list.columns.map((c, i) => field(c.label, boxes[i]))) : null;
+  const metaField = field(t('export.meta'), meta);
+  const answersPart = () => !points || parts[1]?.checked;
+  const sync = () => { if (fs) fs.hidden = !answersPart(); metaField.hidden = !answersPart(); };
+  parts.forEach(r => r.addEventListener('change', sync));
+  sync();
+  const partFs = parts.length ? h('fieldset', {}, h('legend', {}, t('export.part')), field(t('export.part_items'), parts[0]), field(t('xq.answers'), parts[1])) : null;
+  const dlg = dialog(t('export.title'), [partFs, fs, metaField, field(t('export.sep'), sep), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const cols = boxes.filter(b => b.checked).map(b => b.value);
-      if (!cols.length) return formError(err, new ApiError(400, 'bad_request', 'err.columns'));
+      const cols = answersPart() ? boxes.filter(b => b.checked).map(b => b.value) : [];
+      if (answersPart() && !cols.length) return formError(err, new ApiError(400, 'bad_request', 'err.columns'));
       const q = new URLSearchParams({ columns: cols.join(','), meta: meta.checked ? '1' : '0', sep: sep.value, lang });
+      if (points && answersPart()) q.set('part', 'answers');
       try {
         const res = await fetch(`/api/v1/lists/${list.id}/export.csv?${q}`, { credentials: 'same-origin' });
         if (!res.ok) throw new ApiError(res.status, 'error', (await res.json()).error.message);
@@ -1242,7 +1253,7 @@ const myAnswers = (it) => it.my_answers || (it.my_answer ? [it.my_answer] : []);
 const myPromise = (v, it) => myAnswers(it).some(a => ansOf(v, a, it)?.counts);
 const theirAnswers = (c) => c.answers || (c.answer ? [c.answer] : []);
 
-function showDates(v, focusId) {
+async function showDates(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
   const survey = v.model === 'survey';
@@ -1372,8 +1383,18 @@ function showDates(v, focusId) {
     });
     parts.push(h('ul', { class: view === 'grid' ? 'items grid' : 'items', 'aria-label': D('list') }, li));
   }
+  if (!survey && list.columns?.length) parts.push(await extraQuestions(list, () => reload()));
   page(list.title, ...parts);
   if (focusId) document.getElementById(focusId)?.focus();
+}
+
+/** Date finding: extra questions (the columns of the list), answered once per person. */
+async function extraQuestions(list, reload) {
+  const { entries } = await get(`/lists/${list.id}/entries`);
+  const mine = entries.find(e => e.mine) || null;
+  return h('section', { class: 'extra-questions' }, h('h2', {}, t('xq.title')),
+    state.me && list.can_enter ? entryForm(list, mine, reload, { level: 'h3', title: t('xq.yours'), noCancel: true }) : null,
+    entriesTable(list, entries, reload, { level: 'h3', heading: t('xq.answers'), noEdit: true }));
 }
 
 // ------------------------------------------------------------ questionnaire, page by page
@@ -1976,7 +1997,10 @@ async function editList(id, type, from) {
   const err = errBox();
 
   // columns
-  let cols = src?.columns?.length ? structuredClone(src.columns) : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
+  // date finding: the columns are optional extra questions, answered once per person
+  const extraQ = lt.model === 'dates';
+  const ck = (k) => (extraQ ? 'xq.' : 'col.') + k;
+  let cols = src?.columns?.length ? structuredClone(src.columns) : extraQ ? [] : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
   const colBox = h('div', { class: 'columns' });
   // removed columns keep their values and can come back
   const removed = structuredClone(list?.removed_columns || []);
@@ -2008,19 +2032,22 @@ async function editList(id, type, from) {
         } }).box : null;
       const multi = c.type === 'select' ? h('input', { type: 'checkbox', checked: !!c.multiple, onchange: () => { c.multiple = multi.checked; } }) : null;
       const n = i + 1;
-      return h('fieldset', { class: 'card column' }, h('legend', {}, t('col.legend', { n })),
+      return h('fieldset', { class: 'card column' }, h('legend', {}, t(ck('legend'), { n })),
         field(t('col.label'), lab, { required: true }), field(t('col.type'), typ), field(t('col.required'), req),
         multi ? field(t('col.multiple'), multi, { help: t('col.multiple_help') }) : null, opts,
         h('div', { class: 'actions' },
-          h('button', { type: 'button', class: 'btn small', disabled: i === 0, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; drawCols(i - 1); announce(t('col.moved', { n: i })); } }, t('col.up'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
-          h('button', { type: 'button', class: 'btn small', disabled: i === cols.length - 1, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; drawCols(i + 1); announce(t('col.moved', { n: i + 2 })); } }, t('col.down'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
-          h('button', { type: 'button', class: 'btn small danger', disabled: cols.length === 1, onclick: () => { const [gone] = cols.splice(i, 1); if (gone.id) { removed.push(gone); drawRemoved(); } drawCols(Math.min(i, cols.length - 1)); announce(t('col.removed')); } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`))));
+          h('button', { type: 'button', class: 'btn small', disabled: i === 0, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; drawCols(i - 1); announce(t('col.moved', { n: i })); } }, t('col.up'), h('span', { class: 'sr-only' }, ` (${t(ck('legend'), { n })})`)),
+          h('button', { type: 'button', class: 'btn small', disabled: i === cols.length - 1, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; drawCols(i + 1); announce(t('col.moved', { n: i + 2 })); } }, t('col.down'), h('span', { class: 'sr-only' }, ` (${t(ck('legend'), { n })})`)),
+          h('button', { type: 'button', class: 'btn small danger', disabled: cols.length === 1 && !extraQ, onclick: () => {
+            const [gone] = cols.splice(i, 1); if (gone.id) { removed.push(gone); drawRemoved(); }
+            drawCols(Math.min(i, cols.length - 1)); if (!cols.length) addCol.focus(); announce(t('col.removed'));
+          } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t(ck('legend'), { n })})`))));
     }));
     if (focusIdx !== undefined) colBox.querySelectorAll('fieldset')[focusIdx]?.querySelector('input')?.focus();
   };
   drawCols();
   drawRemoved();
-  const addCol = h('button', { type: 'button', class: 'btn', onclick: () => { cols.push({ id: '', label: '', type: 'text', required: false }); drawCols(cols.length - 1); } }, t('col.add'));
+  const addCol = h('button', { type: 'button', class: 'btn', onclick: () => { cols.push({ id: '', label: '', type: 'text', required: false }); drawCols(cols.length - 1); } }, t(ck('add')));
 
   // type settings from the manifest
   const settingInputs = (lt.settings || []).map(s => {
@@ -2160,7 +2187,7 @@ async function editList(id, type, from) {
   } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
   datesBox,
-  isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
+  isItems(lt.id) && !extraQ ? null : h('section', {}, h('h2', {}, t(extraQ ? 'xq.title' : 'edit.columns')), h('p', { class: 'help' }, t(extraQ ? 'xq.help' : 'edit.columns_help')), colBox, addCol, removedBox),
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
     groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }),

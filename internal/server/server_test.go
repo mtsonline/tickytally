@@ -3113,3 +3113,58 @@ func TestTemplates(t *testing.T) {
 	a.must("DELETE", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 200)
 	a.must("DELETE", fmt.Sprintf("/templates/%d", tpl.ID), nil, nil, 404)
 }
+
+func TestExtraQuestions(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	var plain, created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Ohne", "visibility": "authenticated"}, &plain, 201)
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Probe", "visibility": "authenticated",
+		"columns": []map[string]any{{"label": "Essen", "type": "select", "options": []string{"Fleisch", "Vegetarisch"}, "required": true}}}, &created, 201)
+	a.must("POST", "/lists/"+created.ID+"/items", map[string]any{"starts_at": time.Date(2099, 5, 1, 18, 0, 0, 0, time.UTC)}, nil, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if len(l.Columns) != 1 || l.Columns[0].ID == "" {
+		t.Fatalf("columns %+v", l.Columns)
+	}
+	col := l.Columns[0].ID
+	anna.must("POST", "/lists/"+plain.ID+"/entries", map[string]any{"values": map[string]any{}}, nil, 409)   // no extra questions
+	anna.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{}}, nil, 400) // required
+	anna.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{col: "Vegetarisch"}}, nil, 201)
+	anna.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{col: "Fleisch"}}, nil, 409) // once per person
+	var v struct{ Entries []lists.Entry }
+	a.must("GET", "/lists/"+created.ID+"/entries", nil, &v, 200)
+	if len(v.Entries) != 1 || v.Entries[0].Values[col] != "Vegetarisch" {
+		t.Fatalf("answers %+v", v.Entries)
+	}
+	get := func(q string) string {
+		t.Helper()
+		res, err := a.hc.Get(e.srv.URL + "/api/v1/lists/" + created.ID + "/export.csv" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("export %d: %s", res.StatusCode, b)
+		}
+		return string(b)
+	}
+	if csv := get("?part=answers&meta=1"); !strings.Contains(csv, "Essen") || !strings.Contains(csv, "Vegetarisch") || !strings.Contains(csv, "anna@example.com") {
+		t.Fatalf("answers export:\n%s", csv)
+	}
+	if csv := get(""); strings.Contains(csv, "Vegetarisch") {
+		t.Fatalf("dates export with answers:\n%s", csv)
+	}
+	// other list types still have no columns, sign-up lists still need one
+	var cl struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Packen", "visibility": "authenticated",
+		"columns": []map[string]any{{"label": "x", "type": "text"}}}, &cl, 201)
+	a.must("GET", "/lists/"+cl.ID, nil, &l, 200)
+	if len(l.Columns) != 0 {
+		t.Fatalf("checklist with columns %+v", l.Columns)
+	}
+	a.must("POST", "/lists", signupList(map[string]any{"columns": []any{}}), nil, 400)
+}
