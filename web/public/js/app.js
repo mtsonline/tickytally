@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=37';
-import { api, get, post, put, del, ApiError } from './api.js?v=37';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=37';
-import * as passkey from './passkey.js?v=37';
-import * as notify from './notify.js?v=37';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=38';
+import { api, get, post, put, del, ApiError } from './api.js?v=38';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=38';
+import * as passkey from './passkey.js?v=38';
+import * as notify from './notify.js?v=38';
 
-export const APP_VERSION = '37';
+export const APP_VERSION = '38';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -69,8 +69,7 @@ function renderChrome() {
   let newBox = null;
   if (state.me && state.me.kind !== 'guest') {
     // "New list" opens the types this person may create, in alphabetical order
-    const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de');
-    const types = state.site.list_types.filter(lt => state.perms.includes(lt.create_perm)).sort((a, b) => coll.compare(tx(a.label), tx(b.label)));
+    const types = creatableTypes();
     if (types.length) {
       const sub = h('ul', { class: 'subnav', id: 'nav-new' }, types.map(lt => h('li', {}, h('a', { href: `#/new/${lt.id}`, 'aria-label': t('nav.new', { type: tx(lt.label) }) }, tx(lt.label)))));
       const btn = h('button', { type: 'button', class: 'linklike disclosure', 'aria-expanded': 'false', 'aria-controls': 'nav-new', onclick: () => {
@@ -87,13 +86,20 @@ function renderChrome() {
   if (state.me && state.me.kind === 'guest') links.push(['#/groups', t('nav.groups')]);
   links.push(['#/help', t('nav.help')]);
   links.push(['#/about', t('nav.about')]);
-  const ul = h('ul', {}, links.map(([href, text]) => h('li', {}, h('a', { href }, text))));
+  const tabs = state.me ? ['#/', '#/lists', '#/groups', '#/profile'].filter(x => links.some(([href]) => href === x)) : [];
+  // in the app view the four areas are in the bar at the bottom; the menu keeps the rest
+  const ul = h('ul', {}, links.map(([href, text]) => h('li', { class: tabs.includes(href) ? 'tab-dup' : null }, h('a', { href }, text))));
   if (newBox) ul.children[1].after(newBox); // after "Lists"
   if (install.prompt) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: installApp }, t('install.button'))));
   else if (install.ios) ul.append(h('li', {}, h('p', { class: 'help install-hint' }, t('install.ios'))));
   if (state.me) ul.append(h('li', {}, h('button', { class: 'linklike', onclick: logout }, t('nav.logout'))));
   nav.setAttribute('aria-label', t('nav.label'));
   nav.replaceChildren(ul);
+  const bar = document.getElementById('tabbar');
+  bar.setAttribute('aria-label', t('tabbar.label'));
+  bar.replaceChildren(h('ul', {}, tabs.map(href => h('li', {}, h('a', { href }, h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, TAB_ICONS[href]),
+    h('span', {}, links.find(([x]) => x === href)[1]))))));
+  applyView();
   document.getElementById('menu-label').textContent = t('nav.menu');
   document.getElementById('menu-close').setAttribute('aria-label', t('nav.close'));
   markCurrent();
@@ -125,9 +131,35 @@ function setupMenu() {
   });
 }
 
+// The app view: a bar with the main areas at the bottom and, in forms, "Cancel" and "Save" at the top.
+// Per device: automatic (installed app or phone), always app, always web.
+const VIEW_KEY = 'tt-view';
+const TAB_ICONS = { '#/': '⌂', '#/lists': '☰', '#/groups': '👥', '#/profile': '👤' };
+const viewSetting = () => { try { return localStorage.getItem(VIEW_KEY) || 'auto'; } catch { return 'auto'; } };
+const standaloneMQ = matchMedia('(display-mode: standalone)');
+const phone = matchMedia('(pointer: coarse) and (max-width: 48rem)');
+function appView() {
+  const v = viewSetting();
+  return !!state.me && (v === 'app' || (v === 'auto' && (standalone() || phone.matches)));
+}
+function applyView() {
+  const on = appView();
+  document.documentElement.classList.toggle('appview', on);
+  document.getElementById('tabbar').hidden = !on;
+}
+[standaloneMQ, phone].forEach(m => m.addEventListener('change', () => { applyView(); }));
+
+/** In the app view: a bar above a form with "Cancel" (link) and "Save" (submits the form). */
+function formBar(form, cancelHref) {
+  if (!appView()) return null;
+  form.id ||= uid('form');
+  return h('div', { class: 'formbar' }, h('a', { class: 'btn', href: cancelHref }, t('cancel')),
+    h('button', { class: 'btn primary', type: 'submit', form: form.id }, t('save')));
+}
+
 function markCurrent() {
   const cur = location.hash || '#/';
-  for (const a of document.querySelectorAll('#nav a')) {
+  for (const a of document.querySelectorAll('#nav a, #tabbar a')) {
     if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   // the current page is a new list: its type stays visible in the open "New list"
@@ -332,6 +364,26 @@ async function overview() {
 }
 
 /** All lists I can see, with search and filter. */
+/** The list types this person may create, in alphabetical order. */
+function creatableTypes() {
+  if (!state.me || state.me.kind === 'guest') return [];
+  const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de');
+  return state.site.list_types.filter(lt => state.perms.includes(lt.create_perm)).sort((a, b) => coll.compare(tx(a.label), tx(b.label)));
+}
+
+/** "New list" on the Lists page: a button that shows the types. */
+function newListBox() {
+  const types = creatableTypes();
+  if (!types.length) return null;
+  const sub = h('ul', { class: 'type-choice', id: uid('types') }, types.map(lt => h('li', {}, h('a', { class: 'btn', href: `#/new/${lt.id}`, 'aria-label': t('nav.new', { type: tx(lt.label) }) }, tx(lt.label)))));
+  sub.hidden = true;
+  const btn = h('button', { type: 'button', class: 'btn primary disclosure', 'aria-expanded': 'false', 'aria-controls': sub.id, onclick: () => {
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open)); sub.hidden = !open;
+  } }, t('nav.new_list'));
+  return h('div', { class: 'new-list no-print' }, btn, sub);
+}
+
 async function home() {
   if (!state.me) return loginView();
   const lists = await get('/lists');
@@ -362,7 +414,7 @@ async function home() {
   };
   filter.addEventListener('input', apply);
   stateSel.addEventListener('change', apply);
-  page(t('home.title'), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
+  page(t('home.title'), newListBox(), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
     state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
     section(t('home.other'), other, t('home.other_empty')));
 }
@@ -1713,7 +1765,7 @@ async function editList(id, type) {
   more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
-  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), form);
+  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), formBar(form, id ? `#/l/${id}` : '#/lists'), form);
 }
 
 // ------------------------------------------------------------ invitation link
@@ -1974,7 +2026,15 @@ async function profile() {
       }) }, t('cal.renew')),
         h('button', { class: 'btn danger', onclick: () => confirmDialog(t('cal.end_title'), t('cal.end_text'), t('cal.end'), async () => { await del('/calendar'); announce(t('cal.ended')); profile(); }) }, t('cal.end'))]
       : h('button', { class: 'btn', onclick: calNew }, t('cal.create'))));
-  page(t('profile.title'), h('p', { class: 'help' }, t('profile.fold_help')), form, notif, calBox, pk, everywhere, ak, mydata, delAcc);
+  const viewName = uid('view');
+  const viewRadios = ['auto', 'app', 'web'].map(v => h('input', { type: 'radio', name: viewName, value: v, checked: viewSetting() === v, onchange: () => {
+    try { localStorage.setItem(VIEW_KEY, v); } catch {}
+    applyView();
+    announce(appView() ? t('view.now_app') : t('view.now_web'));
+  } }));
+  const viewBox = fold('view', t('view.title'), h('fieldset', {}, h('legend', {}, t('view.legend')),
+    viewRadios.map(r => field(t('view.' + r.value), r, { help: t('view.' + r.value + '_help') }))));
+  page(t('profile.title'), h('p', { class: 'help' }, t('profile.fold_help')), form, viewBox, notif, calBox, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin
