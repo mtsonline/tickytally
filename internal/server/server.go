@@ -775,9 +775,12 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	id, err := s.Lists.AddEntry(r.Context(), p, r.PathValue("id"), in.Values)
+	id, wait, err := s.Lists.AddEntry(r.Context(), p, r.PathValue("id"), in.Values)
 	if err != nil {
 		return err
+	}
+	if wait > 0 { // the list is full: the entry is on the waiting list, at this place
+		return writeJSON(w, 201, map[string]any{"id": id, "waiting": wait})
 	}
 	return writeJSON(w, 201, map[string]int64{"id": id})
 }

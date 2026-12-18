@@ -97,6 +97,9 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	for _, c := range use {
 		head = append(head, csvCell(c.Label))
 	}
+	if l.Waiting > 0 { // last, so the other columns keep their places
+		head = append(head, map[string]string{"de": "Warteliste", "en": "Waiting list"}[lang])
+	}
 	if err := cw.Write(head); err != nil {
 		return "", err
 	}
@@ -107,6 +110,13 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 		}
 		for _, c := range use {
 			row = append(row, csvCell(cellText(c, e.Values[c.ID], lang)))
+		}
+		if l.Waiting > 0 {
+			w := ""
+			if e.Waiting > 0 {
+				w = strconv.Itoa(e.Waiting)
+			}
+			row = append(row, w)
 		}
 		if err := cw.Write(row); err != nil {
 			return "", err

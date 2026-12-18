@@ -8,6 +8,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -96,9 +97,12 @@ type Manifest struct {
 // EntryCheck is what a list type sees when someone adds an entry.
 type EntryCheck struct {
 	Settings    map[string]any
-	UserEntries int // entries of this person before the new one
-	AllEntries  int // entries of the list before the new one
+	UserEntries int // entries of this person before the new one (also waiting ones)
+	AllEntries  int // entries of the list with a place, before the new one
 }
+
+// ErrWaitlist from BeforeAdd: the list is full, the entry goes on the waiting list.
+var ErrWaitlist = errors.New("waitlist")
 
 // ListType is the behaviour of a list type; the engine does the rest.
 type ListType interface {

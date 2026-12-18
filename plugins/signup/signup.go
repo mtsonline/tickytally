@@ -23,6 +23,9 @@ func (listType) BeforeAdd(_ context.Context, _ pgx.Tx, c plugin.EntryCheck) erro
 		return apperr.Conflict("err.per_user_max")
 	}
 	if capa, _ := c.Settings["capacity"].(float64); capa > 0 && c.AllEntries >= int(capa) {
+		if wait, _ := c.Settings["waitlist"].(bool); wait {
+			return plugin.ErrWaitlist
+		}
 		return apperr.Conflict("err.full")
 	}
 	return nil

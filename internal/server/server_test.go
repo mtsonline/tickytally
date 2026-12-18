@@ -2946,3 +2946,114 @@ func TestTimeZone(t *testing.T) {
 		t.Fatalf("time zone %q", me.User.TimeZone)
 	}
 }
+
+func TestWaitlist(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	ctx := context.Background()
+	settings := map[string]any{"capacity": 3, "per_user_max": 1, "waitlist": true}
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"title": "Kurs", "settings": settings}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	entry := map[string]any{"values": map[string]any{l.Columns[0].ID: "x"}}
+	// many at the same moment: three get a place, the others a place on the waiting list each
+	clients := make([]*client, 8)
+	for i := range clients {
+		clients[i] = e.client()
+		clients[i].login(fmt.Sprintf("p%d@example.com", i))
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	places := map[int]int{}
+	for _, c := range clients {
+		wg.Add(1)
+		go func(c *client) {
+			defer wg.Done()
+			var r struct{ Waiting int }
+			if c.do("POST", "/lists/"+created.ID+"/entries", entry, &r) == 201 {
+				mu.Lock()
+				places[r.Waiting]++
+				mu.Unlock()
+			}
+		}(c)
+	}
+	wg.Wait()
+	if places[0] != 3 || len(places) != 6 {
+		t.Fatalf("places %v", places)
+	}
+	for w := 1; w <= 5; w++ {
+		if places[w] != 1 {
+			t.Fatalf("waiting places %v", places)
+		}
+	}
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if l.EntryCount != 3 || l.Waiting != 5 {
+		t.Fatalf("counts %d %d", l.EntryCount, l.Waiting)
+	}
+	type view struct {
+		Entries []lists.Entry
+	}
+	who := func(c *client) lists.Entry {
+		t.Helper()
+		var v view
+		c.must("GET", "/lists/"+created.ID+"/entries", nil, &v, 200)
+		if len(v.Entries) != 1 {
+			t.Fatalf("own entries %d", len(v.Entries))
+		}
+		return v.Entries[0]
+	}
+	var first, second *client
+	var placed *client
+	for _, c := range clients {
+		switch who(c).Waiting {
+		case 0:
+			placed = c
+		case 1:
+			first = c
+		case 2:
+			second = c
+		}
+	}
+	mails := func(subject string) (n int) {
+		t.Helper()
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE subject=$1`, subject).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// a place becomes free: the first on the waiting list gets it and a message
+	placed.must("DELETE", fmt.Sprintf("/lists/%s/entries/%d", created.ID, who(placed).ID), nil, nil, 200)
+	if who(first).Waiting != 0 || who(second).Waiting != 1 || mails("Du hast einen Platz: Kurs") != 1 {
+		t.Fatal("the first on the waiting list did not move up")
+	}
+	// fewer places: nobody loses a place; more places: the waiting move up
+	settings["capacity"] = 1
+	a.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"title": "Kurs", "settings": settings}), nil, 200)
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if l.EntryCount != 3 || l.Waiting != 4 {
+		t.Fatalf("counts after fewer places %d %d", l.EntryCount, l.Waiting)
+	}
+	settings["capacity"] = 5
+	a.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"title": "Kurs", "settings": settings}), nil, 200)
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if l.EntryCount != 5 || l.Waiting != 2 || mails("Du hast einen Platz: Kurs") != 3 || who(second).Waiting != 0 {
+		t.Fatalf("counts after more places %d %d", l.EntryCount, l.Waiting)
+	}
+	// the export names the place on the waiting list in the last column
+	res, err := a.hc.Get(e.srv.URL + "/api/v1/lists/" + created.ID + "/export.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(csv), "Warteliste") {
+		t.Fatalf("export without waiting list:\n%s", csv)
+	}
+	// without a waiting list a full list refuses
+	var full struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"settings": map[string]any{"capacity": 1}}), &full, 201)
+	a.must("GET", "/lists/"+full.ID, nil, &l, 200)
+	a.must("POST", "/lists/"+full.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "x"}}, nil, 201)
+	clients[0].must("POST", "/lists/"+full.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "y"}}, nil, 409)
+}

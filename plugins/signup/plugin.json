@@ -69,6 +69,19 @@
           }
         },
         {
+          "key": "waitlist",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Warteliste, wenn alle Plätze belegt sind",
+            "en": "Waiting list when all places are taken"
+          },
+          "help": {
+            "de": "Weitere Einträge kommen auf die Warteliste und rücken der Reihe nach von selbst nach, sobald ein Platz frei wird. Wer nachrückt, bekommt eine Nachricht.",
+            "en": "Further entries go on the waiting list and move up in order by themselves as soon as a place is free. Whoever moves up gets a message."
+          }
+        },
+        {
           "key": "summary",
           "type": "boolean",
           "default": false,
