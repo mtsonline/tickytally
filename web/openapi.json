@@ -4808,6 +4808,10 @@
       ],
       "format": "date-time"
      },
+     "all_day": {
+      "type": "boolean",
+      "description": "Date finding: whole days without time; starts_at (and ends_at, the last of several days) at 00:00 UTC"
+     },
      "chosen": {
       "type": "boolean",
       "description": "The fixed date"
@@ -4963,6 +4967,10 @@
        "null"
       ],
       "format": "date-time"
+     },
+     "all_day": {
+      "type": "boolean",
+      "description": "Date finding: whole days without time; starts_at (and ends_at, the last of several days) at 00:00 UTC"
      },
      "capacity": {
       "type": "integer",
