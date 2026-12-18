@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=31';
-import { api, get, post, put, del, ApiError } from './api.js?v=31';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=31';
-import * as passkey from './passkey.js?v=31';
-import * as notify from './notify.js?v=31';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=32';
+import { api, get, post, put, del, ApiError } from './api.js?v=32';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=32';
+import * as passkey from './passkey.js?v=32';
+import * as notify from './notify.js?v=32';
 
-export const APP_VERSION = '31';
+export const APP_VERSION = '32';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -19,6 +19,9 @@ async function start() {
   applyBrand();
   await refreshMe();
   setupMenu();
+  // window width without the scroll bar, for tables wider than the content (app.css --vw)
+  const root = document.documentElement;
+  new ResizeObserver(() => root.style.setProperty('--vw', `${root.clientWidth}px`)).observe(root);
   // the skip link jumps to the content without changing the address (the address is the page)
   document.querySelector('.skip-link')?.addEventListener('click', (ev) => { ev.preventDefault(); main().focus(); main().scrollIntoView(); });
   window.addEventListener('hashchange', route);
@@ -480,7 +483,12 @@ function entriesTable(list, entries, reload) {
   const st = { q: '', sort: saved.sort || '', dir: saved.dir === 'desc' ? 'desc' : 'asc', view: ['table', 'cards'].includes(saved.view) ? saved.view : list.settings?.default_view === 'cards' ? 'cards' : 'table' };
   const save = () => { try { localStorage.setItem(key, JSON.stringify({ sort: st.sort, dir: st.dir, view: st.view })); } catch { /* ignore */ } };
   const rows = entries.map((e, i) => ({ e, n: i + 1 }));
-  const who = (e) => e.hidden ? t('anon.someone') : e.deleted ? t('entries.deleted_person') : e.name || t('entries.no_name');
+  // how people are shown (setting): name, name and e-mail or only e-mail; e-mails only for readers
+  const display = list.settings?.person_display || 'name';
+  const mail = (e) => (list.can_read && !e.hidden && !e.deleted && e.email) || '';
+  const who = (e) => e.hidden ? t('anon.someone') : e.deleted ? t('entries.deleted_person')
+    : (display === 'email' && mail(e)) || e.name || mail(e) || t('entries.no_name');
+  const mailBelow = (e) => display === 'name_email' && e.name && mail(e) ? mail(e) : '';
   const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de', { numeric: true, sensitivity: 'base' });
   const sortVal = (e, id) => (id === '_who' ? who(e) : e.values[id]);
   const cmp = (a, b) => {
@@ -526,7 +534,7 @@ function entriesTable(list, entries, reload) {
     if (st.view === 'cards') {
       return box.replaceChildren(h('ul', { class: 'cards entries', 'aria-labelledby': capId }, shown.map(({ e, n }) => h('li', {},
         h('h3', {}, showWho ? who(e) : t('entries.entry_n', { n })),
-        showWho && list.can_read && e.email ? h('p', { class: 'muted' }, e.email) : null,
+        showWho && mailBelow(e) ? h('p', { class: 'muted' }, mailBelow(e)) : null,
         h('dl', {}, list.columns.map(c => [h('dt', {}, c.label), h('dd', {}, valueText(c, e.values[c.id]) || '–')])),
         actions(e, n)))));
     }
@@ -534,7 +542,7 @@ function entriesTable(list, entries, reload) {
       h('thead', {}, h('tr', {}, cols.map(c => h('th', { scope: 'col', 'aria-sort': st.sort === c.id ? (st.dir === 'asc' ? 'ascending' : 'descending') : null }, sortButton(c))),
         h('th', { scope: 'col', class: 'no-print' }, t('entries.actions')))),
       h('tbody', {}, shown.map(({ e, n }) => h('tr', {},
-        showWho ? h('th', { scope: 'row' }, who(e), list.can_read && e.email ? h('span', { class: 'muted block' }, e.email) : null) : null,
+        showWho ? h('th', { scope: 'row' }, who(e), mailBelow(e) ? h('span', { class: 'muted block' }, mailBelow(e)) : null) : null,
         list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
         h('td', { class: 'no-print' }, actions(e, n) || '')))))));
   }

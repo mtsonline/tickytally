@@ -82,6 +82,42 @@
           }
         },
         {
+          "key": "person_display",
+          "type": "choice",
+          "default": "name",
+          "label": {
+            "de": "Anzeige der Personen",
+            "en": "How people are shown"
+          },
+          "help": {
+            "de": "Mail-Adressen sehen nur Personen mit Leserecht, zum Beispiel die Verwaltung; alle anderen sehen den Namen. Der Export enthält immer Name und Mail-Adresse.",
+            "en": "Only people with read access, such as managers, see e-mail addresses; everyone else sees the name. The export always contains name and e-mail address."
+          },
+          "options": [
+            {
+              "value": "name",
+              "label": {
+                "de": "Name",
+                "en": "Name"
+              }
+            },
+            {
+              "value": "name_email",
+              "label": {
+                "de": "Name und Mail-Adresse",
+                "en": "Name and e-mail address"
+              }
+            },
+            {
+              "value": "email",
+              "label": {
+                "de": "Nur Mail-Adresse",
+                "en": "E-mail address only"
+              }
+            }
+          ]
+        },
+        {
           "key": "anonymous",
           "type": "boolean",
           "default": false,

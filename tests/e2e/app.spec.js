@@ -499,6 +499,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
   await expect(page.getByRole('button', { name: 'Name' })).toBeFocused();
   await expect(page.locator('tbody tr').first()).toContainText('Anton');
+  await expect(page.locator('tbody')).not.toContainText('bea@example.com'); // default: only the name
   await page.getByLabel('Reihenfolge', { exact: true }).selectOption('desc');
   await expect(page.locator('tbody tr').first()).toContainText('Carla');
   await page.getByLabel('Einträge durchsuchen').fill('anto');
@@ -506,6 +507,13 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByLabel('Karten').check();
   await expect(page.getByRole('heading', { level: 3 })).toHaveCount(1);
   await checkA11y(page, 'entries as cards');
+  // on a phone the label stands above its value, so the value gets the whole card width
+  await page.setViewportSize({ width: 360, height: 800 });
+  const card = page.locator('.cards.entries li').first();
+  const [dtBox, ddBox] = [await card.locator('dt').first().boundingBox(), await card.locator('dd').first().boundingBox()];
+  expect(ddBox.y).toBeGreaterThan(dtBox.y + dtBox.height - 1);
+  expect(Math.abs(ddBox.x - dtBox.x)).toBeLessThan(2);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.reload();
   await expect(page.getByLabel('Karten')).toBeChecked(); // the view stays on this device
 
@@ -540,6 +548,19 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Sitze').first()).toBeVisible();
+  // people shown with name and e-mail address (setting); a wide window gives the table more room
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
+  await page.getByLabel('Anzeige der Personen').selectOption({ label: 'Name und Mail-Adresse' });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  await expect(page.locator('tbody')).toContainText('bea@example.com');
+  await page.setViewportSize({ width: 1800, height: 800 });
+  await expect.poll(async () => {
+    const wrap = await page.locator('.table-wrap').first().boundingBox();
+    return wrap.x + wrap.width <= 1800 - 15; // never beyond the window edge
+  }).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole('link', { name: 'QR-Code' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'QR-Code für „Fahrgemeinschaft“' })).toBeVisible();
