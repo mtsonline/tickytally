@@ -63,6 +63,23 @@ dialog.drawer:not([open]) { display: none; }
 
 main { max-width: 64rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
 main:focus { outline: none; }
+/* App-Ansicht: Leiste unten mit den Bereichen, in Formularen Abbrechen/Speichern oben */
+.tabbar { position: fixed; inset: auto 0 0 0; z-index: 10; background: var(--surface); border-top: 1px solid var(--border);
+  padding: .25rem max(.5rem, env(safe-area-inset-right)) calc(.25rem + env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
+.tabbar ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: .25rem; max-width: 40rem; margin: 0 auto; padding: 0; list-style: none; }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 56px; padding: .2rem;
+  border-radius: 12px; color: var(--text); font-size: .8rem; font-weight: 600; text-decoration: none; text-align: center; overflow-wrap: anywhere; }
+.tabbar .tab-icon { font-size: 1.35rem; line-height: 1; }
+.tabbar a:hover { background: var(--surface-2); }
+.tabbar a[aria-current="page"] { color: var(--accent); font-weight: 800; box-shadow: inset 0 3px 0 var(--accent); }
+html.appview main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+html.appview #nav li.tab-dup { display: none; }
+.formbar { position: sticky; top: calc(44px + 1rem + 1px); z-index: 9; display: flex; justify-content: space-between; gap: .5rem;
+  margin: 0 -1rem 1rem; padding: .5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+.new-list { margin-block: 1rem; }
+.type-choice { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.new-list .disclosure::after { content: " ▸" / ""; }
+.new-list .disclosure[aria-expanded="true"]::after { content: " ▾" / ""; }
 h1 { font-size: 1.75rem; margin: 1rem 0; }
 h1:focus { outline: none; }
 h2 { font-size: 1.3rem; margin: 1.5rem 0 .75rem; }
@@ -186,7 +203,7 @@ dialog h2 { margin-top: 0; }
   @page { margin: 1.5cm; }
   :root { --bg: #fff; --surface: #fff; --surface-2: #eee; --text: #000; --muted: #333; --border: #777; }
   body { background: #fff; color: #000; font-size: 11pt; }
-  .skip-link, .topbar, #update, #offline, #live, .actions, .row-actions, .entry-tools, form, dialog, .no-print, .help, .comments, button:not(.sort) { display: none !important; }
+  .skip-link, .topbar, .tabbar, .formbar, #update, #offline, #live, .actions, .row-actions, .entry-tools, form, dialog, .no-print, .help, .comments, button:not(.sort) { display: none !important; }
   .print-only { display: block; }
   main { max-width: none; padding: 0; margin: 0; }
   h1 { font-size: 20pt; margin: 0 0 .3cm; padding-bottom: .2cm; border-bottom: 2px solid #000; }
@@ -279,6 +296,8 @@ html.fancy {
 }
 html.fancy .topbar { background: var(--glass); border-bottom-color: var(--glass-edge);
   -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+html.fancy .tabbar, html.fancy .formbar { background: var(--glass); border-color: var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
 html.fancy dialog { background: var(--glass-strong); border-color: var(--glass-edge); box-shadow: var(--shadow-hover);
   -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); border-radius: 20px; }
 html.fancy dialog.drawer { border-radius: 0 20px 20px 0; }
@@ -296,12 +315,13 @@ html.fancy .bar { border-radius: 12px; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html.fancy body { background: var(--bg); }
-  html.fancy .topbar, html.fancy dialog { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.fancy dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(0 0 0 / .5); }
-  html.fancy .card, html.fancy .cards li, html.fancy .topbar, html.fancy dialog { border-color: var(--border); }
+  html.fancy .card, html.fancy .cards li, html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { border-color: var(--border); }
 }
 @media (forced-colors: active) {
-  html.fancy .topbar, html.fancy dialog { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tabbar a[aria-current="page"] { border-top: 3px solid CanvasText; }
 }
 @media print {
   html.fancy body { background: #fff; }
