@@ -845,6 +845,17 @@
         "en"
        ]
       }
+     },
+     {
+      "name": "part",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "answers"
+       ]
+      },
+      "description": "date finding: the answers to the extra questions instead of the dates"
      }
     ],
     "responses": {

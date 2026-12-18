@@ -158,9 +158,17 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 	if len([]rune(in.Description)) > 5000 {
 		return apperr.BadRequest("err.description")
 	}
-	if def.Items() {
+	switch {
+	case def.Dates(): // extra questions, answered once per person (optional)
+		if in.Columns == nil {
+			in.Columns = []Column{}
+		}
+		if len(in.Columns) > maxColumns {
+			return apperr.BadRequest("err.columns")
+		}
+	case def.Items():
 		in.Columns = []Column{} // points instead of columns (list_items)
-	} else if len(in.Columns) == 0 || len(in.Columns) > maxColumns {
+	case len(in.Columns) == 0 || len(in.Columns) > maxColumns:
 		return apperr.BadRequest("err.columns")
 	}
 	known := map[string]bool{}
@@ -1044,7 +1052,7 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, v
 			return err
 		}
 		waiting := false
-		if err := impl.BeforeAdd(ctx, tx, plugin.EntryCheck{Settings: l.Settings, UserEntries: l.MyEntries, AllEntries: l.EntryCount}); errors.Is(err, plugin.ErrWaitlist) {
+		if err := impl.BeforeAdd(ctx, tx, plugin.EntryCheck{Settings: l.Settings, UserEntries: l.MyEntries, AllEntries: l.EntryCount, Columns: len(l.Columns)}); errors.Is(err, plugin.ErrWaitlist) {
 			waiting, wait = true, l.Waiting+1
 		} else if err != nil {
 			return err

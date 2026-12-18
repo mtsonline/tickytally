@@ -99,6 +99,7 @@ type EntryCheck struct {
 	Settings    map[string]any
 	UserEntries int // entries of this person before the new one (also waiting ones)
 	AllEntries  int // entries of the list with a place, before the new one
+	Columns     int // number of columns of the list
 }
 
 // ErrWaitlist from BeforeAdd: the list is full, the entry goes on the waiting list.

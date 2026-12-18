@@ -832,7 +832,7 @@ func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		lang = "en"
 	}
 	var buf strings.Builder
-	if _, err := s.Lists.ExportCSV(r.Context(), p, r.PathValue("id"), cols, q.Get("meta") == "1", sep, lang, &buf); err != nil {
+	if _, err := s.Lists.ExportCSV(r.Context(), p, r.PathValue("id"), cols, q.Get("meta") == "1", q.Get("part") == "answers", sep, lang, &buf); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

@@ -57,7 +57,9 @@ func cellText(c Column, v any, lang string) string {
 
 // ExportCSV writes the chosen columns (all when empty) for the list
 // managers and readers. meta adds name, e-mail and time of the entry.
-func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, cols []string, meta bool, sep rune, lang string, w io.Writer) (string, error) {
+// Lists with points write the points; a date finding with answers=true
+// writes the answers to its extra questions instead.
+func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, cols []string, meta, answers bool, sep rune, lang string, w io.Writer) (string, error) {
 	l, entries, err := s.Entries(ctx, p, pid)
 	if err != nil {
 		return "", err
@@ -65,7 +67,7 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	if !l.CanRead {
 		return "", apperr.Forbidden("err.forbidden")
 	}
-	if def, _, ok := plugin.Type(l.Type); ok && def.Items() {
+	if def, _, ok := plugin.Type(l.Type); ok && def.Items() && !(answers && def.Dates()) {
 		return l.Title, s.exportItems(ctx, p, l, sep, lang, w)
 	}
 	var use []Column

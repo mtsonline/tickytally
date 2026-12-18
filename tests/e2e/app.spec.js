@@ -917,6 +917,32 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Kalenderdatei herunterladen' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Deine Antwort' })).toHaveCount(0);
   await checkA11y(page, 'date finding fixed');
+  // extra questions: each person answers once; the export offers dates or answers
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await page.getByRole('button', { name: 'Zusatzfrage hinzufügen' }).click();
+  const xq = page.getByRole('group', { name: 'Zusatzfrage 1' });
+  await xq.getByLabel('Bezeichnung').fill('Essenswunsch');
+  await checkA11y(page, 'date finding with extra question');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Zusatzfragen' })).toBeVisible();
+  const xform = page.locator('section.extra-questions form');
+  await xform.getByLabel('Essenswunsch').fill('Pizza');
+  await xform.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('section.extra-questions').getByRole('cell', { name: 'Pizza' })).toBeVisible();
+  await expect(page.locator('section.extra-questions form').getByLabel('Essenswunsch')).toHaveValue('Pizza');
+  await checkA11y(page, 'date finding extra answers');
+  await page.getByRole('button', { name: 'Als CSV exportieren' }).click();
+  const xd = page.getByRole('dialog');
+  await expect(xd.getByLabel('Termine mit Antworten')).toBeChecked();
+  await expect(xd.getByRole('group', { name: 'Spalten' })).toBeHidden();
+  await xd.getByLabel('Antworten auf Zusatzfragen').check();
+  await expect(xd.getByRole('group', { name: 'Spalten' })).toBeVisible();
+  await checkA11y(page, 'export dialog of a date finding');
+  const xdl = page.waitForEvent('download');
+  await xd.getByRole('button', { name: 'Herunterladen' }).click();
+  const xtext = await (await (await xdl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'));
+  expect(xtext).toContain('Essenswunsch');
+  expect(xtext).toContain('Pizza');
 
   // office hours: one own answer "Buchen", one place per date
   await menu(page, 'Neue Terminfindung');

@@ -18,7 +18,14 @@ func init() { plugin.Register(manifest, nil, map[string]plugin.ListType{"dates":
 
 type listType struct{}
 
-// BeforeAdd refuses entries: a date finding has dates, no entries.
-func (listType) BeforeAdd(context.Context, pgx.Tx, plugin.EntryCheck) error {
-	return apperr.Conflict("err.no_entries")
+// BeforeAdd allows one entry per person: the answers to the extra questions
+// (the columns of the list). Without extra questions there are no entries.
+func (listType) BeforeAdd(_ context.Context, _ pgx.Tx, c plugin.EntryCheck) error {
+	if c.Columns == 0 {
+		return apperr.Conflict("err.no_entries")
+	}
+	if c.UserEntries > 0 {
+		return apperr.Conflict("err.per_user_max")
+	}
+	return nil
 }
