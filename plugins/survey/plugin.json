@@ -250,6 +250,108 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "questionnaire",
+      "label": {
+        "de": "Fragebogen",
+        "en": "Questionnaire"
+      },
+      "description": {
+        "de": "Fragen mit Fragearten, Abschnitten und Seiten, ausgefüllt Schritt für Schritt.",
+        "en": "Questions with kinds, sections and pages, filled in step by step."
+      },
+      "new_label": {
+        "de": "Neuer Fragebogen",
+        "en": "New questionnaire"
+      },
+      "create_perm": "survey.create",
+      "model": "survey",
+      "item_answers": true,
+      "settings": [
+        {
+          "key": "results_after_close",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Antworten der anderen erst nach dem Ende zeigen",
+            "en": "Show the answers of others only after the end"
+          },
+          "help": {
+            "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.",
+            "en": "Until the list is closed, everyone sees only their own answers; managers see everything."
+          }
+        },
+        {
+          "key": "anonymous",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Anonym (Namen sehen nur die Verwaltenden)",
+            "en": "Anonymous (only managers see names)"
+          },
+          "help": {
+            "de": "Teilnehmende sehen keine Namen anderer, Kommentare sind ausgeschaltet. Lässt sich nicht mehr ausschalten, sobald jemand mitgemacht hat.",
+            "en": "Participants see no names of others; comments are off. Cannot be switched off once someone took part."
+          }
+        },
+        {
+          "key": "secret",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Geheim (niemand sieht Namen, auch die Verwaltung nicht)",
+            "en": "Secret (nobody sees names, not even managers)"
+          },
+          "help": {
+            "de": "Oberfläche, Export und Schnittstelle zeigen niemandem, wer wie geantwortet hat, nur Zahlen. Gespeichert wird die Zuordnung trotzdem, damit jede Person ihre Antwort ändern und nur einmal antworten kann: Wer direkten Zugriff auf die Datenbank des Servers hat, könnte sie technisch einsehen. Lässt sich nicht mehr ausschalten, sobald jemand geantwortet hat.",
+            "en": "Screens, export and API show nobody who answered what, only numbers. The link is still stored so that everyone can change their answer and answer only once: whoever has direct access to the server's database could technically see it. Cannot be switched off once someone answered."
+          }
+        },
+        {
+          "key": "default_view",
+          "type": "choice",
+          "default": "list",
+          "label": {
+            "de": "Standardansicht",
+            "en": "Default view"
+          },
+          "help": {
+            "de": "So wird die Liste zuerst angezeigt. Jede Person kann selbst umschalten; ihre Wahl bleibt im Browser gespeichert.",
+            "en": "How the list is shown first. Everyone can switch; their choice stays in their browser."
+          },
+          "options": [
+            {
+              "value": "list",
+              "label": {
+                "de": "Liste",
+                "en": "List"
+              }
+            },
+            {
+              "value": "grid",
+              "label": {
+                "de": "Raster",
+                "en": "Grid"
+              }
+            },
+            {
+              "value": "table",
+              "label": {
+                "de": "Tabelle",
+                "en": "Table"
+              }
+            },
+            {
+              "value": "chart",
+              "label": {
+                "de": "Diagramm",
+                "en": "Chart"
+              }
+            }
+          ]
         },
         {
           "key": "one_per_page",
@@ -291,7 +393,8 @@
             "en": "Shown after \"Done\". Empty: a short default text."
           }
         }
-      ]
+      ],
+      "pages": true
     }
   ]
 }

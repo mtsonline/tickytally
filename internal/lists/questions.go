@@ -19,24 +19,25 @@ import (
 // Question kinds of a questionnaire (complex survey). Choice kinds store
 // their answers in item_marks, value kinds in item_responses; section and
 // page only structure the questionnaire.
-var questionKinds = map[string]bool{"choice": true, "choices": true, "yesno": true, "scale": true, "number": true,
+var questionKinds = map[string]bool{"choice": true, "choices": true, "yesno": true, "scale": true, "slider": true, "number": true,
 	"date": true, "text": true, "textarea": true, "section": true, "page": true}
 
 func choiceKind(k string) bool { return k == "" || k == "choice" || k == "choices" || k == "yesno" }
 
 func valueKind(k string) bool {
-	return k == "scale" || k == "number" || k == "date" || k == "text" || k == "textarea"
+	return k == "scale" || k == "slider" || k == "number" || k == "date" || k == "text" || k == "textarea"
 }
 
 // yesNoAnswers are the fixed answers of a yes/no question.
 var yesNoAnswers = []DateAnswer{{ID: "yes", Counts: true}, {ID: "no"}}
 
-// QuestionConfig holds the limits of scale and number questions.
+// QuestionConfig holds the limits of scale, slider and number questions.
 type QuestionConfig struct {
 	Min  *float64 `json:"min,omitempty"`
 	Max  *float64 `json:"max,omitempty"`
-	Low  string   `json:"low,omitempty"`  // scale: label of the lowest value
-	High string   `json:"high,omitempty"` // scale: label of the highest value
+	Step *float64 `json:"step,omitempty"` // slider: distance between two values
+	Low  string   `json:"low,omitempty"`  // scale, slider: label of the lowest value
+	High string   `json:"high,omitempty"` // scale, slider: label of the highest value
 }
 
 // Response is a free answer (scale, number, date, text) of one person.
@@ -50,6 +51,8 @@ const (
 	maxTextarea  = 5000
 	maxLabel     = 50
 	maxNumber    = 1e9
+	maxSlider    = 1e6   // slider: limits within ±maxSlider
+	maxSteps     = 10000 // slider: at most this many steps
 )
 
 // cleanQuestion checks kind, required flag and limits of a question. Lists
@@ -63,8 +66,11 @@ func cleanQuestion(in *ItemInput, def plugin.ListTypeDef) error {
 	if in.Kind == "" {
 		in.Kind = "choice"
 	}
-	if !questionKinds[in.Kind] {
+	if !questionKinds[in.Kind] || (in.Kind == "page" && !def.Pages) { // pages only in a questionnaire
 		return apperr.BadRequest("err.question_kind")
+	}
+	if in.Kind == "page" { // a page break: the next question brings title and text
+		in.Title, in.Description = "", ""
 	}
 	if !choiceKind(in.Kind) || in.Kind == "yesno" {
 		in.Answers = nil // no own answer options
@@ -97,6 +103,34 @@ func cleanQuestion(in *ItemInput, def plugin.ListTypeDef) error {
 		}
 		c.Min, c.Max = &lo, &hi
 		in.Config = c
+	case "slider":
+		if c == nil {
+			c = &QuestionConfig{}
+		}
+		lo, hi, step := 0.0, 100.0, 1.0
+		if c.Min != nil {
+			lo = *c.Min
+		}
+		if c.Max != nil {
+			hi = *c.Max
+		}
+		if c.Step != nil {
+			step = *c.Step
+		}
+		for _, x := range []float64{lo, hi, step} {
+			if math.IsNaN(x) || math.IsInf(x, 0) || math.Abs(x) > maxSlider {
+				return apperr.BadRequest("err.question_slider")
+			}
+		}
+		n := (hi - lo) / step
+		if hi <= lo || step <= 0 || n > maxSteps || math.Abs(n-math.Round(n)) > 1e-9 {
+			return apperr.BadRequest("err.question_slider")
+		}
+		c.Low, c.High = strings.TrimSpace(c.Low), strings.TrimSpace(c.High)
+		if utf8.RuneCountInString(c.Low) > maxLabel || utf8.RuneCountInString(c.High) > maxLabel || strings.ContainsAny(c.Low+c.High, "\r\n") {
+			return apperr.BadRequest("err.question_slider")
+		}
+		in.Config = &QuestionConfig{Min: &lo, Max: &hi, Step: &step, Low: c.Low, High: c.High}
 	case "number":
 		if c != nil {
 			for _, x := range []*float64{c.Min, c.Max} {
@@ -153,7 +187,7 @@ func cleanValue(it *Item, v string) (string, error) {
 			return "", apperr.BadRequest("err.value_date")
 		}
 		return d.Format("2006-01-02"), nil
-	case "number", "scale":
+	case "number", "scale", "slider":
 		f, err := strconv.ParseFloat(strings.Replace(v, ",", ".", 1), 64)
 		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > maxNumber {
 			return "", apperr.BadRequest("err.value_number")
@@ -164,6 +198,14 @@ func cleanValue(it *Item, v string) (string, error) {
 		}
 		if c != nil && ((c.Min != nil && f < *c.Min) || (c.Max != nil && f > *c.Max)) {
 			return "", apperr.BadRequest("err.value_range")
+		}
+		if it.Kind == "slider" && c != nil && c.Min != nil && c.Step != nil { // on a step of the slider
+			k := (f - *c.Min) / *c.Step
+			if math.Abs(k-math.Round(k)) > 1e-6 {
+				return "", apperr.BadRequest("err.value_range")
+			}
+			f = *c.Min + math.Round(k)**c.Step
+			f = math.Round(f*1e9) / 1e9
 		}
 		return strconv.FormatFloat(f, 'f', -1, 64), nil
 	}

@@ -75,7 +75,7 @@ func TestSettings(t *testing.T) {
 }
 
 func TestTextSetting(t *testing.T) {
-	def, _, _ := plugin.Type("survey_complex")
+	def, _, _ := plugin.Type("questionnaire")
 	s, err := plugin.Settings(def, map[string]any{"thanks": "  Danke fürs Mitmachen!\r\nBis bald  "})
 	if err != nil || s["thanks"] != "Danke fürs Mitmachen!\nBis bald" || s["one_per_page"] != false || s["auto_advance"] != true {
 		t.Fatalf("%v %v", s, err)

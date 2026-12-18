@@ -36,9 +36,11 @@
           "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 32 },
           "label": { "$ref": "#/$defs/text" },
           "description": { "$ref": "#/$defs/text" },
+          "new_label": { "$ref": "#/$defs/text" },
           "create_perm": { "$ref": "#/$defs/key" },
           "model": { "enum": ["entries", "items", "dates", "poll", "survey"] },
           "item_answers": { "type": "boolean" },
+          "pages": { "type": "boolean" },
           "settings": {
             "type": "array",
             "items": {

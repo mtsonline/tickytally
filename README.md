@@ -12,11 +12,14 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
 - **Checklisten:** Punkte mit Beschreibung, Fälligkeit und zugewiesenen Personen; abhaken einmal für alle,
   von n verschiedenen Personen oder von jeder Person für sich; Kommentare je Punkt; Fortschritt in der Übersicht.
-- **Terminfindung:** Termine vorschlagen (Beginn, optional Ende und Notiz), alle antworten mit Ja, Vielleicht oder Nein,
+- **Terminfindung:** Termine vorschlagen (Beginn, optional Ende und Notiz, oder ganze Tage ohne Uhrzeit), alle antworten mit Ja, Vielleicht oder Nein,
   der beste Termin ist markiert; beim Festlegen bekommen alle, die geantwortet haben, eine Mail mit Kalenderdatei.
 - **Umfragen:** einfach (alle Punkte mit denselben Antworten, Standard Ja, Vielleicht, Nein) oder komplex
-  (jeder Punkt mit eigenen Antworten); auf Wunsch Mehrfachauswahl, Plätze pro Punkt und Punkte von anderen.
-- **Abstimmungen:** Die Verwaltenden geben die Antworten vor; eine oder mehrere Antworten erlaubt,
+  (jeder Punkt mit eigenen Antworten und Fragearten wie Skala, Schieberegler, Zahl, Datum, Text); auf Wunsch
+  Mehrfachauswahl, Plätze pro Punkt und Punkte von anderen.
+- **Fragebogen:** Fragen mit Fragearten, Abschnitten und Seitenumbrüchen, ausgefüllt Seite für Seite mit „Zurück“
+  und „Weiter“, Pflichtfragen, auf Wunsch jede Frage auf eigener Seite und automatisch weiter, Dankestext am Ende.
+- **Abstimmungen:** Die Verwaltenden geben die Antworten vor; eine oder mehrere Antworten erlaubt, Rangfolge oder Punkteverteilung,
   Ergebnisse sofort oder erst nach dem Ende, auf Wunsch anonym (dann sehen nur die Verwaltenden die Namen, Kommentare gibt es nicht).
 - **QR-Code** pro Liste zum Teilen, Mailen, Drucken; **Druckansicht** (auch als PDF).
 - **Wer sieht was:** öffentlich (Link), alle Angemeldeten oder bestimmte Gruppen.

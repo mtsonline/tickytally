@@ -254,7 +254,7 @@ test('admin creates a group and a user', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Neue Anmeldeliste' })).toBeHidden();
   await newList.click();
   await expect(newList).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#nav-new a')).toHaveText(['Abstimmung', 'Anmeldeliste', 'Checkliste', 'Terminfindung', 'Umfrage (einfach)', 'Umfrage (komplex)']);
+  await expect(page.locator('#nav-new a')).toHaveText(['Abstimmung', 'Anmeldeliste', 'Checkliste', 'Fragebogen', 'Terminfindung', 'Umfrage (einfach)', 'Umfrage (komplex)']);
   await expect(page.getByRole('link', { name: 'Neue Anmeldeliste' })).toBeVisible();
   await checkA11y(page, 'menu');
   await page.keyboard.press('Escape');
@@ -1101,6 +1101,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(goal.getByText('Berg 0 · See 1')).toBeVisible();
   // questionnaire: other kinds of questions, saved right away
   await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+  await expect(cd.getByLabel('Art', { exact: true }).locator('option', { hasText: 'Neue Seite' })).toHaveCount(0); // pages only in a questionnaire
   await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Skala' });
   await expect(cd.getByRole('group', { name: 'Skala' })).toBeVisible();
   await expect(cd.getByRole('heading', { name: 'Antwortmöglichkeiten' })).toBeHidden();
@@ -1140,38 +1141,70 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('radio', { name: 'Liste' }).check();
 
-  // questionnaire page by page: progress, auto-advance only after a click, required check, thanks
+  // slider in the complex survey: "take this value" saves the starting value
   await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
-  await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Text (kurz)' });
-  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Wohnort');
-  await cd.getByLabel('Pflichtfrage').check();
+  await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Schieberegler' });
+  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Lust');
+  await checkA11y(page, 'question dialog slider');
   await cd.getByRole('button', { name: 'Speichern' }).click();
   await expect(cd).toBeHidden();
-  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  const lust = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'Lust' }) });
+  await expect(lust.getByText('Noch nicht beantwortet.')).toBeVisible();
+  await lust.getByRole('button', { name: /^Diesen Wert übernehmen/ }).click();
+  await expect(page.locator('#live')).toContainText('Antwort zu „Lust“ gespeichert.');
+  await expect(lust.getByText('Gespeichert: 50')).toBeVisible();
+  await checkA11y(page, 'complex survey slider');
+
+  // questionnaire: page breaks without title, filled page by page; auto-advance only after a click
+  await menu(page, 'Neuer Fragebogen');
+  await page.getByLabel('Titel').fill('Feedback');
+  const qs = [['Ja/Nein', 'Wieder dabei?'], ['Neue Seite (Seitenumbruch)'], ['Skala', 'Wie schön?'], ['Schieberegler', 'Zufriedenheit'], ['Neue Seite (Seitenumbruch)'], ['Text (kurz)', 'Wohnort']];
+  for (const [kind, q] of qs) {
+    await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+    const qd = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+    await qd.getByLabel('Art', { exact: true }).selectOption({ label: kind });
+    if (!q) {
+      await expect(qd.getByRole('textbox', { name: 'Frage', exact: true })).toBeHidden();
+      await expect(qd.getByText(/^Beim Ausfüllen beginnt hier eine neue Seite/)).toBeVisible();
+      await checkA11y(page, 'question dialog page break');
+    } else await qd.getByRole('textbox', { name: 'Frage', exact: true }).fill(q);
+    if (kind === 'Schieberegler') {
+      await qd.getByRole('group', { name: 'Schieberegler' }).getByLabel('Bis', { exact: true }).fill('10');
+      await qd.getByLabel('Beschriftung am Ende').fill('sehr');
+    }
+    if (q === 'Wohnort') await qd.getByLabel('Pflichtfrage').check();
+    await qd.getByRole('button', { name: 'Speichern' }).click();
+    await expect(qd).toBeHidden();
+  }
+  await expect(page.locator('.pending-dates li')).toHaveCount(6);
   await moreSettings(page);
-  await page.getByLabel('Jede Frage auf eigener Seite').check();
   await page.getByLabel('Dankestext am Ende').fill('Danke, bis zum Ausflug!');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-  await page.getByRole('link', { name: 'Antworten ansehen und ändern' }).click();
-  await expect(page.getByText('Seite 1 von 4')).toBeVisible();
-  await expect(page.locator('#live')).toContainText('Seite 1 von 4');
+  await expect(page.getByRole('heading', { level: 1, name: 'Feedback' })).toBeVisible();
+  await expect(page.getByText('Neue Seite')).toHaveCount(0); // page breaks only while filling in
+  await page.getByRole('link', { name: 'Fragebogen ausfüllen' }).click();
+  await expect(page.getByText('Seite 1 von 3')).toBeVisible();
+  await expect(page.locator('#live')).toContainText('Seite 1 von 3');
   await checkA11y(page, 'questionnaire page');
-  await page.getByRole('radio', { name: 'Berg' }).click(); // a click goes on by itself
-  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  await page.getByRole('radio', { name: 'Ja' }).click(); // a click goes on by itself
+  await expect(page.getByText('Seite 2 von 3')).toBeVisible();
   const scale = page.getByRole('radio', { name: '4' });
-  await expect(scale).toBeChecked();
   await scale.focus();
-  await page.keyboard.press('ArrowRight'); // the keyboard never goes on by itself
+  await page.keyboard.press('Space'); // the keyboard never goes on by itself
   await expect(page.locator('#live')).toContainText('Antwort zu „Wie schön?“ gespeichert.');
-  await expect(page.getByRole('radio', { name: '5' })).toBeChecked();
-  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  const happy = page.getByRole('slider', { name: /^Zufriedenheit/ });
+  await expect(page.getByText('Noch nicht beantwortet.')).toBeVisible();
+  await happy.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(happy).toHaveAttribute('aria-valuetext', '6');
+  await expect(page.locator('#live')).toContainText('Antwort zu „Zufriedenheit“ gespeichert.');
+  await expect(page.getByText('Gespeichert: 6')).toBeVisible();
+  await checkA11y(page, 'questionnaire slider');
   await page.getByRole('button', { name: 'Weiter' }).click();
-  await expect(page.getByRole('textbox', { name: 'Anmerkungen' })).toHaveValue('Gerne wieder!');
+  await expect(page.getByText('Seite 3 von 3')).toBeVisible();
   await page.getByRole('button', { name: 'Zurück' }).click();
-  await expect(page.getByText('Seite 2 von 4')).toBeVisible();
+  await expect(page.getByRole('slider', { name: /^Zufriedenheit/ })).toHaveValue('6');
   await page.getByRole('button', { name: 'Weiter' }).click();
-  await page.getByRole('button', { name: 'Weiter' }).click();
-  await expect(page.getByText('Seite 4 von 4')).toBeVisible();
   await page.getByRole('button', { name: 'Fertig' }).click();
   const missing = page.getByRole('alert').filter({ hasText: 'Bitte noch beantworten:' });
   await expect(missing).toBeFocused();
@@ -1185,7 +1218,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByText('Danke, bis zum Ausflug!')).toBeVisible();
   await checkA11y(page, 'questionnaire thanks');
   await page.getByRole('link', { name: 'Antworten und Ergebnisse ansehen' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Ausflug' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Feedback' })).toBeVisible();
 
   await menu(page, 'Listen');
   await menu(page, 'Neue Abstimmung');

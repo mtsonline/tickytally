@@ -68,9 +68,11 @@ type ListTypeDef struct {
 	ID          string    `json:"id"`
 	Label       Text      `json:"label"`
 	Description *Text     `json:"description,omitempty"`
+	NewLabel    *Text     `json:"new_label,omitempty"` // "New …" when "New {label}" does not fit the grammar
 	CreatePerm  string    `json:"create_perm"`
 	Model       string    `json:"model,omitempty"`        // entries (default): people add entries; items: points to check; dates: proposed dates to answer; survey: points to answer
 	ItemAnswers bool      `json:"item_answers,omitempty"` // survey: each point has its own answer options
+	Pages       bool      `json:"pages,omitempty"`        // survey with item_answers: a questionnaire, filled page by page
 	Settings    []Setting `json:"settings,omitempty"`
 }
 
