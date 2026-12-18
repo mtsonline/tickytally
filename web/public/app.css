@@ -85,6 +85,12 @@ section { margin-block: 1.5rem; }
 @media (forced-colors: active) { .btn.toggle[aria-pressed="true"] { border-width: 3px; } }
 .actions, .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
 .row-actions { margin: 0; }
+/* options edited one by one (answers, choices of a column) */
+.option-list { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .5rem; }
+.option-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: calc(var(--radius) / 2); background: var(--surface); }
+.option-list .option-text { flex: 1 1 12rem; overflow-wrap: break-word; font-weight: 600; }
+fieldset.choices { border: 0; padding: 0; margin: 0 0 1rem; }
+fieldset.choices legend { font-weight: 650; padding: 0; margin-bottom: .25rem; }
 .row-actions.inline { display: inline-flex; margin-left: .5rem; vertical-align: middle; }
 .plain { list-style: none; padding: 0; }
 .plain li { margin-block: .5rem; }

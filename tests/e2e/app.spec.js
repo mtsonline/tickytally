@@ -298,7 +298,24 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
   const col2 = page.getByRole('group', { name: 'Spalte 2' });
   await col2.getByLabel('Bezeichnung').fill('Mitbringsel');
   await col2.getByLabel('Art').selectOption('select');
-  await col2.getByLabel('Auswahlmöglichkeiten').fill('Kuchen\nSalat\nGetränke');
+  // choices one by one in a dialog: only a saved choice counts as added
+  for (const choice of ['Kuchen', 'Salat', 'Getränke']) {
+    await col2.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' }).click();
+    const cdlg = page.getByRole('dialog', { name: 'Auswahlmöglichkeit hinzufügen' });
+    if (choice === 'Kuchen') {
+      await cdlg.getByRole('button', { name: 'Speichern' }).click(); // empty: error at the field
+      await expect(cdlg.getByLabel('Auswahlmöglichkeit')).toHaveAttribute('aria-invalid', 'true');
+      await checkA11y(page, 'choice dialog');
+    }
+    await cdlg.getByLabel('Auswahlmöglichkeit').fill(choice);
+    await cdlg.getByRole('button', { name: 'Speichern' }).click();
+    await expect(cdlg).toBeHidden();
+    await expect(page.locator('#live')).toHaveText(`„${choice}“ hinzugefügt.`);
+    await expect(col2.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' })).toBeFocused();
+  }
+  await expect(col2.getByRole('list', { name: 'Auswahlmöglichkeiten' }).getByRole('listitem')).toHaveCount(3);
+  await col2.getByRole('button', { name: 'Nach oben Getränke' }).click();
+  await expect(col2.getByRole('listitem').nth(1)).toContainText('Getränke');
   await col2.getByLabel('Pflichtfeld').check();
   await moreSettings(page);
   await page.getByLabel('Höchstens Einträge pro Person').fill('2');
@@ -579,9 +596,29 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await moreSettings(page);
   await page.getByLabel('Anzeige der Personen').selectOption({ label: 'Name und Mail-Adresse' });
-  await page.getByRole('button', { name: 'Speichern' }).click();
+  // a choice with several options at once
+  await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
+  const col4 = page.getByRole('group', { name: 'Spalte 4' });
+  await col4.getByLabel('Bezeichnung').fill('Extras');
+  await col4.getByLabel('Art').selectOption('select');
+  await col4.getByLabel('Mehrfachauswahl erlauben').check();
+  for (const choice of ['Kindersitz', 'Dachbox']) {
+    await col4.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' }).click();
+    const cdlg = page.getByRole('dialog', { name: 'Auswahlmöglichkeit hinzufügen' });
+    await cdlg.getByLabel('Auswahlmöglichkeit').fill(choice);
+    await cdlg.getByRole('button', { name: 'Speichern' }).click();
+    await expect(cdlg).toBeHidden();
+  }
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
   await expect(page.locator('tbody')).toContainText('bea@example.com');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Dora');
+  const extras = page.getByRole('group', { name: 'Extras' });
+  await extras.getByLabel('Dachbox').check();
+  await extras.getByLabel('Kindersitz').check();
+  await checkA11y(page, 'several choices');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Kindersitz, Dachbox' })).toBeVisible();
   await page.setViewportSize({ width: 1800, height: 800 });
   await expect.poll(async () => {
     const wrap = await page.locator('.table-wrap').first().boundingBox();
@@ -759,10 +796,19 @@ test('entries: search, sort and card view', async ({ page }) => {
   await slot.getByRole('button', { name: 'Speichern' }).click();
   await expect(slot).toBeHidden();
   await moreSettings(page);
-  await page.getByRole('group', { name: 'Antwort 3' }).getByRole('button', { name: 'Antwort entfernen' }).click();
-  await page.getByRole('group', { name: 'Antwort 2' }).getByRole('button', { name: 'Antwort entfernen' }).click();
-  await expect(page.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort')).toBeFocused();
-  await page.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort').fill('Buchen');
+  const answers = page.getByRole('list', { name: 'Antwortmöglichkeiten' });
+  await answers.getByRole('button', { name: 'Löschen Nein' }).click();
+  await expect(page.locator('#live')).toHaveText('Antwort „Nein“ entfernt.');
+  await expect(answers.getByRole('button', { name: 'Bearbeiten Vielleicht' })).toBeFocused();
+  await answers.getByRole('button', { name: 'Löschen Vielleicht' }).click();
+  await expect(answers.getByRole('button', { name: 'Löschen Ja' })).toHaveCount(0); // at least one answer stays
+  await answers.getByRole('button', { name: 'Bearbeiten Ja' }).click();
+  const ad = page.getByRole('dialog', { name: 'Antwort „Ja“ ändern' });
+  await ad.getByLabel('Name der Antwort').fill('Buchen');
+  await checkA11y(page, 'answer dialog');
+  await ad.getByRole('button', { name: 'Speichern' }).click();
+  await expect(answers.getByRole('button', { name: 'Bearbeiten Buchen' })).toBeFocused();
+  await expect(answers).toContainText('Buchen (zählt als Zusage)');
   await checkA11y(page, 'answer options');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sprechstunde' })).toBeVisible();
@@ -828,10 +874,16 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
   const cd = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
   await cd.getByRole('textbox', { name: 'Punkt', exact: true }).fill('Ziel');
-  await cd.getByRole('group', { name: 'Antwort 3' }).getByRole('button', { name: 'Antwort entfernen' }).click();
-  await cd.getByRole('group', { name: 'Antwort 1' }).getByLabel('Name der Antwort').fill('Berg');
-  await cd.getByRole('group', { name: 'Antwort 2' }).getByLabel('Name der Antwort').fill('See');
-  await cd.getByRole('group', { name: 'Antwort 2' }).getByLabel('Zählt als Zusage').check();
+  await cd.getByRole('button', { name: 'Löschen Nein' }).click();
+  for (const [old, name, counts] of [['Ja', 'Berg', true], ['Vielleicht', 'See', true]]) {
+    await cd.getByRole('button', { name: `Bearbeiten ${old}` }).click();
+    const ad2 = page.getByRole('dialog', { name: `Antwort „${old}“ ändern` });
+    await ad2.getByLabel('Name der Antwort').fill(name);
+    if (counts) await ad2.getByLabel('Zählt als Zusage').check();
+    await ad2.getByRole('button', { name: 'Speichern' }).click();
+    await expect(ad2).toBeHidden();
+  }
+  await expect(cd).toBeVisible(); // the point dialog stays open
   await checkA11y(page, 'complex survey point dialog');
   await cd.getByRole('button', { name: 'Speichern' }).click();
   await expect(cd).toBeHidden();

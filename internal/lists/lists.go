@@ -36,6 +36,7 @@ type Column struct {
 	Type     string   `json:"type"` // text number email date checkbox select
 	Required bool     `json:"required"`
 	Options  []string `json:"options,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"` // select: several options at once (value is a list)
 }
 
 type List struct {
@@ -170,6 +171,7 @@ func clean(in *Input, def plugin.ListTypeDef, old []Column) error {
 		switch c.Type {
 		case "text", "number", "duration", "email", "date", "checkbox":
 			c.Options = nil
+			c.Multiple = false
 		case "select":
 			if len(c.Options) == 0 || len(c.Options) > maxOptions {
 				return apperr.BadRequest("err.column_options")
@@ -853,6 +855,9 @@ func checkValues(cols []Column, in map[string]any) (map[string]any, error) {
 				ok = false
 			}
 		}
+		if a, isList := v.([]any); isList && len(a) == 0 {
+			ok = false // no option chosen
+		}
 		if !ok || v == nil {
 			if c.Required {
 				return nil, apperr.BadRequest("err.required:" + c.ID)
@@ -897,14 +902,11 @@ func checkValues(cols []Column, in map[string]any) (map[string]any, error) {
 				return nil, apperr.BadRequest("err.required:" + c.ID)
 			}
 		case "select":
-			s, _ := v.(string)
-			found := false
-			for _, o := range c.Options {
-				found = found || o == s
-			}
-			if !found {
+			picked, err := checkPicked(c, v)
+			if err != nil {
 				return nil, bad
 			}
+			v = picked
 		}
 		out[c.ID] = v
 	}
@@ -915,6 +917,48 @@ func checkValues(cols []Column, in map[string]any) (map[string]any, error) {
 	}
 	return out, nil
 }
+
+// checkPicked checks the value of a select column: one option, or for Multiple
+// a list of different options (kept in the order of the options).
+func checkPicked(c Column, v any) (any, error) {
+	if !c.Multiple {
+		s, isStr := v.(string)
+		if !isStr || !slices.Contains(c.Options, s) {
+			return nil, errBadValue
+		}
+		return s, nil
+	}
+	var in []string
+	switch x := v.(type) {
+	case string: // one option sent as text
+		in = []string{x}
+	case []any:
+		if len(x) > len(c.Options) {
+			return nil, errBadValue
+		}
+		for _, e := range x {
+			s, isStr := e.(string)
+			if !isStr {
+				return nil, errBadValue
+			}
+			in = append(in, strings.TrimSpace(s))
+		}
+	default:
+		return nil, errBadValue
+	}
+	out := []any{}
+	for _, o := range c.Options {
+		if slices.Contains(in, o) {
+			out = append(out, o)
+		}
+	}
+	if len(out) != len(in) { // unknown or repeated options
+		return nil, errBadValue
+	}
+	return out, nil
+}
+
+var errBadValue = errors.New("bad value")
 
 func hasCol(cols []Column, id string) bool {
 	for _, c := range cols {
