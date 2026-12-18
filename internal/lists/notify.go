@@ -497,3 +497,54 @@ func pollTypes() []string {
 	}
 	return out
 }
+
+// notifyAdded tells people that they now belong to a list: the users in
+// users and the members of the groups. The caller and inactive accounts
+// get nothing. With a closing time, its calendar file goes along.
+func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal, l *List, users, groups []int64) error {
+	if len(users) == 0 && len(groups) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT u.email, u.lang FROM users u
+		WHERE u.kind='user' AND u.disabled_at IS NULL AND u.id <> $3
+		  AND (u.id = ANY($1) OR u.id IN (SELECT user_id FROM user_groups WHERE group_id = ANY($2)))
+		ORDER BY u.id`, users, groups, p.UserID)
+	if err != nil {
+		return err
+	}
+	type rcpt struct{ email, lang string }
+	to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
+		var x rcpt
+		err := r.Scan(&x.email, &x.lang)
+		return x, err
+	})
+	if err != nil {
+		return err
+	}
+	by := p.Name
+	if by == "" {
+		by = p.Email
+	}
+	link := s.BaseURL + "/#/l/" + l.PublicID
+	for _, r := range to {
+		lang := langOf(r.lang)
+		opens, closes := "", ""
+		if l.PublishAt != nil && time.Now().Before(*l.PublishAt) {
+			opens = map[string]string{"de": "Die Liste ist ab %s offen.", "en": "The list opens on %s."}[lang]
+			opens = fmt.Sprintf(opens, fmtTime(*l.PublishAt, lang))
+		}
+		if l.ClosesAt != nil {
+			closes = map[string]string{"de": "Die Liste schließt am %s. Die Kalenderdatei ist angehängt.", "en": "The list closes on %s. The calendar file is attached."}[lang]
+			closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang))
+		}
+		subj, body, err := mailtpl.Render(ctx, tx, "list_added", lang, r.email, map[string]string{
+			"by": by, "list": l.Title, "opens_line": opens, "closes_line": closes, "link": link})
+		if err != nil {
+			return err
+		}
+		if err := push.Notify(ctx, tx, r.email, subj, body, link, s.deadlineICS(l, lang)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

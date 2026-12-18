@@ -217,7 +217,9 @@ test('admin creates a group and a user', async ({ page }) => {
   await dlg.getByLabel('Name', { exact: true }).fill('Bea');
   await dlg.getByLabel('Chor').check();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByRole('row', { name: /bea@example.com/ })).toBeVisible();
+  const beaRow = page.getByRole('row', { name: /bea@example.com/ });
+  await expect(beaRow).toContainText('Noch nicht bestätigt');
+  await expect(beaRow.getByRole('button', { name: 'Willkommensmail erneut senden bea@example.com' })).toBeVisible();
   await page.getByRole('button', { name: 'Rolle anlegen' }).click();
   await dlg.getByLabel('Listen (Vorlage)').check();
   await expect(dlg.getByLabel('Liste löschen')).toBeVisible();
@@ -410,7 +412,13 @@ test('guest signs up on a public list without account', async ({ page, browser }
 
 test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await loginByMail(page, 'bea@example.com'); // per address only 5 links per hour (also in tests)
+  // first login with the link from the welcome mail (admin test); per address only 5 links per hour (also in tests)
+  const welcome = await loginLink('bea@example.com');
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('tt-pk-asked', '1'));
+  await page.goto('/#/login/' + welcome);
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
   for (const name of ['Listen', 'Sommerfest', 'Neue Anmeldeliste', 'Profil', 'Übersicht']) {
     if (name === 'Sommerfest') await page.getByRole('link', { name }).first().click();
     else await menu(page, name);
@@ -487,6 +495,7 @@ test('roles per list: give a template role and an own role', async ({ page }) =>
   await page.getByLabel('Rolle', { exact: true }).selectOption({ label: 'Mitverwaltung' });
   await page.getByLabel('eine Gruppe').check();
   await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Chor' });
+  await expect(page.getByLabel('Personen benachrichtigen')).toBeChecked();
   await page.getByRole('button', { name: 'Vergeben' }).click();
   await expect(page.getByRole('row', { name: /Gruppe Chor.*Mitverwaltung/ })).toBeVisible();
   // suggestions from 3 characters (people who share a list or group): combobox with arrow keys

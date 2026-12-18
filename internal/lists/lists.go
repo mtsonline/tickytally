@@ -100,7 +100,11 @@ type Input struct {
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"` // minutes before closes_at
 	Answers       []DateAnswer   `json:"answers"`   // date finding: answer options (null: default, on change: keep)
+	Notify        *bool          `json:"notify"`    // tell members of newly added groups (default true)
 }
+
+// notifyOn: a missing notify flag means yes.
+func notifyOn(b *bool) bool { return b == nil || *b }
 
 // Review counts the review requests of a list and their confirmations.
 type Review struct {
@@ -268,8 +272,14 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 		if err := resetReminders(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := setGroups(ctx, tx, p, id, in.GroupIDs); err != nil {
+		added, err := setGroups(ctx, tx, p, id, in.GroupIDs)
+		if err != nil {
 			return err
+		}
+		if notifyOn(in.Notify) {
+			if err := s.notifyAddedByID(ctx, tx, p, id, nil, added); err != nil {
+				return err
+			}
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.create", "list", id, nil, in)
 	})
@@ -278,14 +288,14 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 
 // setGroups shares the list with groups. A private group can only be added
 // by its owner (or an admin); one that is already there may stay.
-func setGroups(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, groups []int64) error {
+func setGroups(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, groups []int64) (added []int64, err error) {
 	rows, err := tx.Query(ctx, `SELECT group_id FROM list_groups WHERE list_id=$1`, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	before, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, g := range groups {
 		if slices.Contains(before, g) {
@@ -293,24 +303,39 @@ func setGroups(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, grou
 		}
 		ok, err := auth.GroupUsable(ctx, tx, p, g)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ok {
-			return apperr.BadRequest("err.groups")
+			return nil, apperr.BadRequest("err.groups")
+		}
+		if !slices.Contains(added, g) {
+			added = append(added, g)
 		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM list_groups WHERE list_id=$1`, id); err != nil {
-		return err
+		return nil, err
 	}
 	for _, g := range groups {
 		if _, err := tx.Exec(ctx, `INSERT INTO list_groups (list_id, group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, g); err != nil {
 			if strings.Contains(err.Error(), "23503") {
-				return apperr.BadRequest("err.groups")
+				return nil, apperr.BadRequest("err.groups")
 			}
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return added, nil
+}
+
+// notifyAddedByID loads the list as it is now and calls notifyAdded.
+func (s *Service) notifyAddedByID(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, users, groups []int64) error {
+	if len(users) == 0 && len(groups) == 0 {
+		return nil
+	}
+	l, err := scanList(tx.QueryRow(ctx, `SELECT `+listCols+` FROM lists l JOIN users u ON u.id=l.owner_id WHERE l.id=$1`, id))
+	if err != nil {
+		return err
+	}
+	return s.notifyAdded(ctx, tx, p, l, users, groups)
 }
 
 const listCols = `l.id, l.public_id, l.type, l.owner_id, coalesce(nullif(u.name,''), u.email), l.title, l.description, l.columns, l.settings,
@@ -569,8 +594,14 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := resetReminders(ctx, tx, l.ID); err != nil {
 			return err
 		}
-		if err := setGroups(ctx, tx, p, l.ID, in.GroupIDs); err != nil {
+		added, err := setGroups(ctx, tx, p, l.ID, in.GroupIDs)
+		if err != nil {
 			return err
+		}
+		if notifyOn(in.Notify) {
+			if err := s.notifyAddedByID(ctx, tx, p, l.ID, nil, added); err != nil {
+				return err
+			}
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
 	})

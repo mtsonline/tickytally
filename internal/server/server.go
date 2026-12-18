@@ -147,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/users", s.user(s.users))
 	h("POST /api/v1/users", s.user(s.saveUser))
 	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
+	h("POST /api/v1/users/{uid}/welcome", s.user(s.sendWelcome))
 	h("GET /api/v1/roles", s.user(s.roles))
 	h("POST /api/v1/roles", s.user(s.saveRole))
 	h("PUT /api/v1/roles/{rid}", s.user(s.saveRole))
@@ -852,6 +853,17 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	return writeJSON(w, 200, map[string]int64{"id": id})
+}
+
+func (s *Server) sendWelcome(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "uid")
+	if err != nil {
+		return err
+	}
+	if err := s.Auth.SendWelcome(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) myGroups(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {

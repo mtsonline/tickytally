@@ -45,6 +45,10 @@ var Kinds = []Kind{
 		"de": {"Dein Anmelde-Link für Tickytally", "Hallo,\n\nmit diesem Link meldest du dich bei Tickytally an:\n\n{{link}}\n\nDer Link gilt einmal und 15 Minuten lang. Bestätige auf der Seite mit „Anmelden“.\nWenn du ihn nicht angefordert hast, kannst du diese Mail ignorieren.\n"},
 		"en": {"Your login link for Tickytally", "Hello,\n\nopen this link to log in to Tickytally:\n\n{{link}}\n\nThe link works once and for 15 minutes. On the page, confirm with the button \"Log in\".\nIf you did not ask for it, you can ignore this mail.\n"},
 	}},
+	{Key: "welcome", Vars: []string{"expires", "link"}, Default: map[string]Text{
+		"de": {"Willkommen bei {{site}}", "Hallo {{name}},\n\nfür dich wurde ein Konto bei {{site}} angelegt, mit der Adresse {{email}}. Mit diesem Link meldest du dich zum ersten Mal an:\n\n{{link}}\n\nDer Link gilt einmal und bis {{expires}}. Danach kannst du dich jederzeit auf der Anmeldeseite einen neuen Link schicken lassen oder einen Passkey einrichten.\nWenn du kein Konto willst, kannst du diese Mail ignorieren.\n"},
+		"en": {"Welcome to {{site}}", "Hello {{name}},\n\nan account at {{site}} was created for you, with the address {{email}}. Open this link to log in for the first time:\n\n{{link}}\n\nThe link works once and until {{expires}}. After that you can always ask for a new link on the login page or set up a passkey.\nIf you do not want an account, you can ignore this mail.\n"},
+	}},
 	{Key: "review", Vars: []string{"title", "expires", "link"}, Default: map[string]Text{
 		"de": {"Bitte prüfen: {{title}}", "Hallo,\n\nbitte prüfe deine Einträge in der Liste „{{title}}“ und bestätige sie mit „Alles korrekt“. Bei Bedarf kannst du sie vorher noch ändern:\n\n{{link}}\n\nDer Link gilt 30 Tage.\n"},
 		"en": {"Please check: {{title}}", "Hello,\n\nplease check your entries in the list \"{{title}}\" and confirm them with \"All correct\". You can still change them before:\n\n{{link}}\n\nThe link works for 30 days.\n"},
@@ -68,6 +72,10 @@ var Kinds = []Kind{
 	{Key: "group_added", Vars: []string{"owner", "group", "email", "link"}, Default: map[string]Text{
 		"de": {"Du bist in der Gruppe „{{group}}“", "Hallo,\n\n{{owner}} hat dich in die Gruppe „{{group}}“ aufgenommen. Listen, die mit dieser Gruppe geteilt werden, siehst du nach der Anmeldung mit deiner Adresse {{email}}:\n\n{{link}}\n\nWenn du nicht in der Gruppe sein willst, kannst du in deinem Profil austreten.\n"},
 		"en": {"You are in the group \"{{group}}\"", "Hello,\n\n{{owner}} added you to the group \"{{group}}\". You see lists shared with this group after logging in with your address {{email}}:\n\n{{link}}\n\nIf you do not want to be in the group, you can leave it in your profile.\n"},
+	}},
+	{Key: "list_added", Vars: []string{"by", "list", "opens_line", "closes_line", "link"}, Default: map[string]Text{
+		"de": {"Neue Liste für dich: {{list}}", "Hallo,\n\n{{by}} hat dich zur Liste „{{list}}“ hinzugefügt.\n{{opens_line}}\n{{closes_line}}\n\n{{link}}\n"},
+		"en": {"New list for you: {{list}}", "Hello,\n\n{{by}} added you to the list \"{{list}}\".\n{{opens_line}}\n{{closes_line}}\n\n{{link}}\n"},
 	}},
 	{Key: "poll_ended", Vars: []string{"title", "link"}, Default: map[string]Text{
 		"de": {"Abstimmung beendet: {{title}}", "Hallo,\n\ndie Abstimmung „{{title}}“ ist beendet. Das Ergebnis siehst du hier:\n\n{{link}}\n"},

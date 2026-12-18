@@ -27,6 +27,7 @@ import (
 
 const (
 	LinkTTL      = 15 * time.Minute
+	WelcomeTTL   = 7 * 24 * time.Hour
 	linksPerHour = 5
 )
 
@@ -184,6 +185,58 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 	})
 }
 
+// sendWelcome mails a new account its first login link: valid for
+// WelcomeTTL and once. A link sent before is no longer valid.
+func (s *Service) sendWelcome(ctx context.Context, tx pgx.Tx, uid int64) error {
+	var email, lang string
+	var confirmed, disabled *time.Time
+	err := tx.QueryRow(ctx, `SELECT email, lang, confirmed_at, disabled_at FROM users WHERE id=$1 AND kind='user'`, uid).Scan(&email, &lang, &confirmed, &disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound("err.not_found")
+	}
+	if err != nil {
+		return err
+	}
+	if confirmed != nil || disabled != nil {
+		return apperr.Conflict("err.welcome_not_needed")
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM login_links WHERE email=$1 AND created_at > now() - interval '1 hour'`, email).Scan(&n); err != nil {
+		return err
+	}
+	if n >= linksPerHour {
+		return apperr.RateLimited("err.welcome_wait")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE login_links SET expires_at = least(expires_at, now()) WHERE email=$1 AND welcome AND used_at IS NULL`, email); err != nil {
+		return err
+	}
+	token, hash := NewToken("")
+	expires := time.Now().Add(WelcomeTTL)
+	if _, err := tx.Exec(ctx, `INSERT INTO login_links (token_hash, email, next, expires_at, welcome) VALUES ($1,$2,'/',$3,true)`, hash, email, expires); err != nil {
+		return err
+	}
+	link := s.BaseURL.String() + "/#/login/" + token
+	subj, body, err := mailtpl.Render(ctx, tx, "welcome", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang)})
+	if err != nil {
+		return err
+	}
+	return imail.Enqueue(ctx, tx, email, subj, body)
+}
+
+// SendWelcome sends the welcome mail again (admin), for accounts that
+// have not logged in yet.
+func (s *Service) SendWelcome(ctx context.Context, p *Principal, uid int64) error {
+	if err := needAdmin(p); err != nil {
+		return err
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := s.sendWelcome(ctx, tx, uid); err != nil {
+			return err
+		}
+		return audit.Log(ctx, tx, p.UserID, "user.welcome", "user", uid, nil, nil)
+	})
+}
+
 // ConsumeLink redeems a login link (POST from the page, never on GET, so
 // mail scanners that open links do not use it up) and starts a session.
 func (s *Service) ConsumeLink(ctx context.Context, token string) (session string, next string, err error) {
@@ -251,6 +304,9 @@ func (s *Service) newSession(ctx context.Context, q db.Querier, uid int64, passk
 	exp := time.Now().Add(unlimitedSession)
 	if days > 0 {
 		exp = time.Now().Add(time.Duration(days) * 24 * time.Hour)
+	}
+	if _, err := q.Exec(ctx, `UPDATE users SET confirmed_at = coalesce(confirmed_at, now()) WHERE id=$1`, uid); err != nil {
+		return "", err
 	}
 	t, h := NewToken("")
 	_, err := q.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)`, h, uid, exp)
@@ -402,7 +458,7 @@ func (s *Service) NewAPIKey(ctx context.Context, p *Principal, name string) (int
 // Cleanup removes expired sessions, links and challenges.
 func (s *Service) Cleanup(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now();
-		DELETE FROM login_links WHERE created_at < now() - interval '1 day';
+		DELETE FROM login_links WHERE expires_at < now() - interval '1 day';
 		DELETE FROM webauthn_challenges WHERE expires_at < now()`)
 	return err
 }

@@ -877,7 +877,7 @@
    },
    "post": {
     "operationId": "createUser",
-    "summary": "Create an account (admin); the person logs in by e-mail link",
+    "summary": "Create an account (admin); the person gets a welcome mail with a login link valid for 7 days",
     "requestBody": {
      "required": true,
      "content": {
@@ -3032,6 +3032,31 @@
      }
     }
    }
+  },
+  "/users/{uid}/welcome": {
+   "post": {
+    "operationId": "sendWelcome",
+    "summary": "Send the welcome mail again (admin): a new login link valid for 7 days; the earlier one stops working. Only for accounts that have not logged in yet",
+    "parameters": [
+     {
+      "name": "uid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -3458,6 +3483,11 @@
         }
        }
       }
+     },
+     "notify": {
+      "type": "boolean",
+      "default": true,
+      "description": "Send members of newly added groups a message (push or mail) with the link; with closes_at a calendar file goes along"
      }
     }
    },
@@ -3777,6 +3807,10 @@
        "type": "integer"
       },
       "description": "global roles"
+     },
+     "confirmed": {
+      "type": "boolean",
+      "description": "has logged in at least once"
      }
     }
    },
@@ -4091,6 +4125,11 @@
      },
      "group_id": {
       "type": "integer"
+     },
+     "notify": {
+      "type": "boolean",
+      "default": true,
+      "description": "Send the person or the group members a message (push or mail) with the link"
      }
     }
    },
