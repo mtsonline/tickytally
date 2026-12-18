@@ -3282,3 +3282,39 @@ func TestOrderItems(t *testing.T) {
 		t.Fatalf("order changed: %s", got)
 	}
 }
+
+func TestAllDayDates(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	a := e.admin()
+	anna := e.client()
+	anna.login("anna@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "dates", "title": "Ausflug", "visibility": "authenticated", "columns": []any{}}, &created, 201)
+	id := created.ID
+	day := time.Date(2030, 7, 4, 0, 0, 0, 0, time.UTC)
+	var one, two struct{ ID int64 }
+	// a time of day is dropped; the same day as end means one day; an end before the start is refused
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"all_day": true, "starts_at": day.Add(13 * time.Hour), "ends_at": day.Add(15 * time.Hour)}, &one, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"all_day": true, "starts_at": day.AddDate(0, 0, 7), "ends_at": day.AddDate(0, 0, 8), "title": "Wochenende"}, &two, 201)
+	a.must("POST", "/lists/"+id+"/items", map[string]any{"all_day": true, "starts_at": day, "ends_at": day.AddDate(0, 0, -1)}, nil, 400)
+	var v lists.ItemsView
+	a.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if len(v.Items) != 2 || !v.Items[0].AllDay || !v.Items[0].StartsAt.Equal(day) || v.Items[0].EndsAt != nil || !v.Items[1].EndsAt.Equal(day.AddDate(0, 0, 8)) {
+		t.Fatalf("items: %+v", v.Items)
+	}
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", id, two.ID), map[string]string{"answer": "yes"}, nil, 200)
+	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": two.ID}, nil, 200)
+	// calendar: DATE values, the end the day after the last day; the mail names the days
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE subject LIKE 'Termin festgelegt%' AND ics LIKE '%DTSTART;VALUE=DATE:20300711%'
+		AND ics LIKE '%DTEND;VALUE=DATE:20300713%' AND body LIKE '%Donnerstag, 11.07.2030 – Freitag, 12.07.2030 (Wochenende)%'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("mail with calendar file: %d %v", n, err)
+	}
+	// changed back to a time of day
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, one.ID), map[string]any{"starts_at": day.Add(9 * time.Hour)}, nil, 200)
+	a.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+	if v.Items[0].AllDay || !v.Items[0].StartsAt.Equal(day.Add(9*time.Hour)) {
+		t.Fatalf("item: %+v", v.Items[0])
+	}
+}

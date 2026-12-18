@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=46';
-import { api, get, post, put, del, ApiError } from './api.js?v=46';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=46';
-import * as passkey from './passkey.js?v=46';
-import * as notify from './notify.js?v=46';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=47';
+import { api, get, post, put, del, ApiError } from './api.js?v=47';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=47';
+import * as passkey from './passkey.js?v=47';
+import * as notify from './notify.js?v=47';
 
-export const APP_VERSION = '46';
+export const APP_VERSION = '47';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -546,7 +546,7 @@ async function listSnapshot(id, withTimes) {
     const v = await get(`/lists/${id}/items`);
     snap.items = v.items.map(it => {
       const b = { title: it.title || '', description: it.description || '' };
-      if (it.starts_at) { b.starts_at = it.starts_at; b.ends_at = it.ends_at || null; }
+      if (it.starts_at) { b.starts_at = it.starts_at; b.ends_at = it.ends_at || null; if (it.all_day) b.all_day = true; }
       if (it.due_at) b.due_at = it.due_at;
       if (it.capacity) b.capacity = it.capacity;
       if (lt.item_answers) {
@@ -1039,7 +1039,10 @@ function commentsBlock(list, it, name, reload) {
       } }, t('items.comment_send'))] : null);
 }
 
-const dateText = (it) => (it.ends_at ? t('dates.range', { from: fmtDate(it.starts_at), to: fmtDate(it.ends_at) }) : fmtDate(it.starts_at)) + (it.title ? ` – ${it.title}` : '');
+const dateText = (it) => {
+  const f = it.all_day ? fmtDay : fmtDate; // whole days: without time and time zone
+  return (it.ends_at ? t('dates.range', { from: f(it.starts_at), to: f(it.ends_at) }) : f(it.starts_at)) + (it.title ? ` – ${it.title}` : '');
+};
 
 /** Dialog for a proposed date; onSave (new list, not saved yet) takes the date instead of the server. */
 /** A list of options, each added and changed in a small dialog, removed and moved with buttons:
@@ -1198,22 +1201,48 @@ function pointDialog(list, it, reload, onSave, complex) {
 }
 
 function dateDialog(list, it, reload, onSave) {
-  const start = h('input', { type: 'datetime-local', value: toLocalInput(it?.starts_at) });
-  const end = h('input', { type: 'datetime-local', value: toLocalInput(it?.ends_at) });
+  // whole days (without time) or a time of day; a new date starts like the last one
+  const allDay = h('input', { type: 'checkbox', checked: it ? !!it.all_day : !!state.lastAllDay });
+  const start = h('input', { type: 'datetime-local' });
+  const end = h('input', { type: 'datetime-local' });
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
   const cap = h('input', { type: 'number', min: '0', max: '10000', step: '1', inputmode: 'numeric', value: it ? (it.capacity || '') : (state.lastCapacity || '') });
+  const startField = field(t('dates.start'), start, { required: true });
+  const endField = field(t('dates.end'), end, { help: t('dates.end_help') });
+  const setLabel = (f, text) => { f.querySelector('label').firstChild.textContent = text; };
+  const setHelp = (f, text) => { const p = f.querySelector('.help'); if (p) p.textContent = text; };
+  let days = allDay.checked;
+  if (days) { start.type = end.type = 'date'; start.value = toDayInput(it?.starts_at); end.value = toDayInput(it?.ends_at); }
+  else { start.value = toLocalInput(it?.starts_at); end.value = toLocalInput(it?.ends_at); }
+  const sync = () => {
+    if (allDay.checked !== days) { // keep the day when switching
+      days = allDay.checked;
+      for (const el of [start, end]) {
+        const v = el.value;
+        el.type = days ? 'date' : 'datetime-local';
+        el.value = !v ? '' : days ? v.slice(0, 10) : `${v}T${el === start ? '09:00' : '10:00'}`;
+      }
+    }
+    setLabel(startField, t(days ? 'dates.day' : 'dates.start'));
+    setLabel(endField, t(days ? 'dates.last_day' : 'dates.end'));
+    setHelp(endField, t(days ? 'dates.last_day_help' : 'dates.end_help'));
+  };
+  allDay.addEventListener('change', sync);
   const err = errBox();
   const dlg = dialog(it ? t('dates.edit_title') : t('dates.add'), [
-    field(t('dates.start'), start, { required: true }), field(t('dates.end'), end, { help: t('dates.end_help') }),
+    field(t('dates.all_day'), allDay, { help: t('dates.all_day_help') }), startField, endField,
     field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('dates.capacity'), cap, { help: t('dates.capacity_help') }),
     field(t('items.description'), desc), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value.trim(), description: desc.value.trim(), starts_at: fromLocalInput(start.value), ends_at: fromLocalInput(end.value),
+      const from = days ? fromDayInput : fromLocalInput;
+      const body = { title: title.value.trim(), description: desc.value.trim(), all_day: days, starts_at: from(start.value), ends_at: from(end.value),
         capacity: cap.value === '' ? 0 : Number(cap.value) };
+      if (days && body.ends_at === body.starts_at) body.ends_at = null; // one day
       try {
         if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
         state.lastCapacity = body.capacity || ''; // the next date gets the same number of places
+        state.lastAllDay = days;
         if (onSave) {
           if (!body.starts_at || (body.ends_at && new Date(body.ends_at) <= new Date(body.starts_at))) throw new ApiError(400, 'bad_request', 'err.date_times');
           dlg.close(); onSave(body); return;
@@ -1223,6 +1252,7 @@ function dateDialog(list, it, reload, onSave) {
       } catch (e) { formError(err, e); }
     } }, t('save')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  sync();
   start.focus();
 }
 

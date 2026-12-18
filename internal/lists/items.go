@@ -56,6 +56,7 @@ type Item struct {
 	DueAt       *time.Time     `json:"due_at"`
 	StartsAt    *time.Time     `json:"starts_at"` // date finding
 	EndsAt      *time.Time     `json:"ends_at"`
+	AllDay      bool           `json:"all_day"`           // date finding: whole days (00:00 UTC, ends_at = last day)
 	Chosen      bool           `json:"chosen"`            // the final date
 	Yes         int            `json:"yes"`               // date finding: promises (answers that count)
 	Maybe       int            `json:"maybe"`             // the built-in "maybe"
@@ -120,6 +121,7 @@ type ItemInput struct {
 	DueAt       *time.Time   `json:"due_at"`
 	StartsAt    *time.Time   `json:"starts_at"` // date finding: required
 	EndsAt      *time.Time   `json:"ends_at"`
+	AllDay      bool         `json:"all_day"`   // date finding: whole days, ends_at is the last day (or null)
 	Capacity    int          `json:"capacity"`  // date finding, survey: places (0 = unlimited)
 	Assignees   []string     `json:"assignees"` // e-mail addresses of existing accounts
 	Answers     []DateAnswer `json:"answers"`   // complex survey: answer options of the point (nil keeps them)
@@ -217,7 +219,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if def.Dates() {
 		order = "starts_at, id"
 	}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity, answers,
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, all_day, chosen, coalesce(created_by, 0), capacity, answers,
 		kind, required, config FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
@@ -226,7 +228,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
 		var by int64
 		var answers, config []byte
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity, &answers,
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.AllDay, &it.Chosen, &by, &it.Capacity, &answers,
 			&it.Kind, &it.Required, &config)
 		it.Own = me != 0 && by == me
 		if err == nil && len(config) > 0 {
@@ -564,11 +566,17 @@ func cleanItem(in *ItemInput, def plugin.ListTypeDef) error {
 	if (in.Title == "" && !def.Dates() && in.Kind != "page") || len([]rune(in.Title)) > 200 {
 		return apperr.BadRequest("err.item_title")
 	}
+	if def.Dates() && in.AllDay { // the calendar day as sent, at 00:00 UTC; one day needs no end
+		in.StartsAt, in.EndsAt = utcDay(in.StartsAt), utcDay(in.EndsAt)
+		if in.StartsAt != nil && in.EndsAt != nil && in.EndsAt.Equal(*in.StartsAt) {
+			in.EndsAt = nil
+		}
+	}
 	if def.Dates() && (in.StartsAt == nil || (in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt))) {
 		return apperr.BadRequest("err.date_times")
 	}
 	if !def.Dates() {
-		in.StartsAt, in.EndsAt = nil, nil
+		in.StartsAt, in.EndsAt, in.AllDay = nil, nil, false
 	}
 	if !def.ItemAnswers {
 		in.Answers = nil
@@ -686,9 +694,9 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.too_many_items")
 			}
 			action = "item.create"
-			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by, capacity, kind, required, config)
-				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0), $8, $9, $10, $11) RETURNING id`,
-				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p), in.Capacity, in.Kind, in.Required, configJSON(in.Config)).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by, capacity, kind, required, config, all_day)
+				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0), $8, $9, $10, $11, $12) RETURNING id`,
+				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p), in.Capacity, in.Kind, in.Required, configJSON(in.Config), in.AllDay).Scan(&id)
 		} else {
 			var kind string
 			err = tx.QueryRow(ctx, `SELECT kind FROM list_items WHERE id=$1 AND list_id=$2 FOR UPDATE`, id, l.ID).Scan(&kind)
@@ -706,8 +714,8 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.question_kind_used")
 			}
 			_, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, capacity=$8,
-				kind=$9, required=$10, config=$11, updated_at=now() WHERE id=$1 AND list_id=$2`,
-				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, in.Capacity, in.Kind, in.Required, configJSON(in.Config))
+				kind=$9, required=$10, config=$11, all_day=$12, updated_at=now() WHERE id=$1 AND list_id=$2`,
+				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, in.Capacity, in.Kind, in.Required, configJSON(in.Config), in.AllDay)
 		}
 		if err != nil {
 			return err
@@ -866,6 +874,15 @@ func (s *Service) OrderItems(ctx context.Context, p *auth.Principal, pid string,
 		_, err = tx.Exec(ctx, `UPDATE list_items i SET pos=o.n FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, n) WHERE i.id=o.id`, order)
 		return err
 	})
+}
+
+// utcDay is the calendar day of t (as sent, in UTC) at 00:00 UTC.
+func utcDay(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	d := time.Date(t.UTC().Year(), t.UTC().Month(), t.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	return &d
 }
 
 // itemFor loads a point of a list the caller may see.
