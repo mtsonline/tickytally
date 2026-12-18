@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=40';
-import { api, get, post, put, del, ApiError } from './api.js?v=40';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=40';
-import * as passkey from './passkey.js?v=40';
-import * as notify from './notify.js?v=40';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=41';
+import { api, get, post, put, del, ApiError } from './api.js?v=41';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=41';
+import * as passkey from './passkey.js?v=41';
+import * as notify from './notify.js?v=41';
 
-export const APP_VERSION = '40';
+export const APP_VERSION = '41';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -52,6 +52,7 @@ async function reloadBrand() {
 async function refreshMe() {
   const r = await get('/me');
   state.me = r.user;
+  setZone(state.me?.time_zone);
   state.perms = r.perms || [];
   state.admin = !!r.admin;
   state.canSuggest = !!r.can_suggest;
@@ -2203,12 +2204,16 @@ async function profile() {
   const name = h('input', { type: 'text', autocomplete: 'name', maxlength: '200', value: state.me.name });
   const sug = h('input', { type: 'checkbox', checked: state.me.suggest !== false });
   const lng = h('select', {}, h('option', { value: 'de', selected: state.me.lang === 'de' }, 'Deutsch'), h('option', { value: 'en', selected: state.me.lang === 'en' }, 'English'));
+  const mine = state.me.time_zone || '';
+  const zones = [...new Set(['UTC', mine, ...(Intl.supportedValuesOf?.('timeZone') || [])])].filter(Boolean).sort();
+  const tz = h('select', { autocomplete: 'off' }, h('option', { value: '', selected: !mine }, t('profile.zone_auto', { zone: deviceZone() })),
+    zones.map(z => h('option', { value: z, selected: z === mine }, z.replaceAll('_', ' '))));
   const err = errBox();
   const form = fold('data', t('profile.data'), h('form', { onsubmit: async (ev) => {
     ev.preventDefault();
-    try { await put('/me', { name: name.value, lang: lng.value, suggest: sug.checked }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
+    try { await put('/me', { name: name.value, lang: lng.value, suggest: sug.checked, time_zone: tz.value }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
   } }, h('p', {}, t('profile.email', { email: state.me.email })),
-  field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save'))));
+  field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.zone'), tz, { help: t('profile.zone_help') }), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save'))));
 
   // notifications: by mail, on devices, and this device
   const byMail = h('input', { type: 'checkbox', checked: state.me.notify_mail !== false });
@@ -2565,14 +2570,9 @@ async function adminView() {
 
 // ------------------------------------------------------------ updates
 
-/** ISO time -> value of <input type=datetime-local> in local time. */
-function toLocalInput(iso) {
-  if (!iso) return '';
-  const d = new Date(iso), p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
+// times in forms: in the person's chosen time zone (profile), otherwise the device's
+const toLocalInput = toZoneInput;
+const fromLocalInput = fromZoneInput;
 
 // Install as an app: Chrome/Edge/Android offer a prompt, iPhone/iPad need "Add to Home Screen".
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

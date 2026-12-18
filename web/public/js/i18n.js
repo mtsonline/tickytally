@@ -26,4 +26,43 @@ export function errText(e, columns = []) {
 /** Text in the person's language from a manifest {de, en}. */
 export const tx = (o) => (o ? o[lang] || o.de : '');
 
-export const fmtDate = (s) => new Date(s).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium', timeStyle: 'short' });
+// ------------------------------------------------------------ time zone
+
+/** The device's time zone, e.g. "Europe/Vienna". */
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** The person's chosen time zone; '' = the device's. */
+export let zone = '';
+export function setZone(z) {
+  try { zone = z ? Intl.DateTimeFormat('en', { timeZone: z }).resolvedOptions().timeZone : ''; } catch { zone = ''; }
+}
+const zoneOpt = () => (zone && zone !== deviceZone() ? { timeZone: zone, timeZoneName: 'short' } : {});
+
+export const fmtDate = (s) => new Date(s).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium', timeStyle: 'short', ...zoneOpt() });
+
+/** Wall time of a moment in the chosen zone, as milliseconds of the same wall time in UTC. */
+function wallMs(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
+
+/** ISO time -> value of <input type=datetime-local> in the chosen zone (or the device's). */
+export function toZoneInput(iso) {
+  if (!iso) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  if (!zone) {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  return new Date(wallMs(Date.parse(iso))).toISOString().slice(0, 16);
+}
+
+/** Value of <input type=datetime-local> in the chosen zone -> ISO time (null when empty). */
+export function fromZoneInput(v) {
+  if (!v) return null;
+  if (!zone) return new Date(v).toISOString();
+  const guess = Date.parse(v + ':00Z'); // the wall time read as UTC
+  let t = guess - (wallMs(guess) - guess);
+  t = guess - (wallMs(t) - t); // second step: right also next to a change to or from summer time
+  return new Date(t).toISOString();
+}

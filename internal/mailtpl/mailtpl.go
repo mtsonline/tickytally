@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	_ "time/tzdata" // zone names also where the system has none
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -102,13 +103,38 @@ func init() {
 	}
 }
 
-// FmtTime writes a time for mails, in Vienna time.
-func FmtTime(t time.Time, lang string) string {
-	loc, err := time.LoadLocation("Europe/Vienna")
-	if err != nil {
-		loc = time.UTC
+// DefaultZone is the time zone of mails for people who chose none.
+const DefaultZone = "Europe/Vienna"
+
+// ValidZone reports whether tz may be stored as a person's time zone:
+// ” (automatic) or an IANA name such as "Europe/Vienna" or "UTC".
+func ValidZone(tz string) bool {
+	if tz == "" {
+		return true
 	}
-	t = t.In(loc)
+	if len(tz) > 64 || tz == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(tz) // refuses paths and ".."
+	return err == nil
+}
+
+// Location gives the zone of a person; ” or an unknown name means the default zone.
+func Location(tz string) *time.Location {
+	if tz != "" && tz != "Local" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			return loc
+		}
+	}
+	if loc, err := time.LoadLocation(DefaultZone); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// FmtTime writes a time for mails, in the person's time zone (tz, ” = default zone).
+func FmtTime(t time.Time, lang, tz string) string {
+	t = t.In(Location(tz))
 	if lang == "en" {
 		return t.Format("2 January 2006, 15:04 MST")
 	}

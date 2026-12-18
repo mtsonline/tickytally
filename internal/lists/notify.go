@@ -18,8 +18,9 @@ import (
 
 const reviewTTL = 30 * 24 * time.Hour
 
-func fmtTime(t time.Time, lang string) string {
-	return mailtpl.FmtTime(t, lang)
+// fmtTime writes a time for a mail in the recipient's language and time zone.
+func fmtTime(t time.Time, lang, tz string) string {
+	return mailtpl.FmtTime(t, lang, tz)
 }
 
 // SendReminders sends the due reminders of all lists (called every minute).
@@ -82,19 +83,19 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 			  SELECT user_id FROM counts
 			  UNION SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
 			  UNION SELECT user_id FROM list_invitees WHERE list_id=$1)
-			SELECT u.email, u.lang, coalesce(c.n, 0) FROM people p JOIN users u ON u.id=p.user_id LEFT JOIN counts c ON c.user_id=p.user_id
+			SELECT u.email, u.lang, u.time_zone, coalesce(c.n, 0) FROM people p JOIN users u ON u.id=p.user_id LEFT JOIN counts c ON c.user_id=p.user_id
 			WHERE u.disabled_at IS NULL ORDER BY u.id`, id, visibility)
 		if err != nil {
 			return err
 		}
 		type rcpt struct {
-			email, lang string
-			n           int
+			email, lang, tz string
+			n               int
 		}
 		var to []rcpt
 		for rows.Next() {
 			var r rcpt
-			if err := rows.Scan(&r.email, &r.lang, &r.n); err != nil {
+			if err := rows.Scan(&r.email, &r.lang, &r.tz, &r.n); err != nil {
 				return err
 			}
 			to = append(to, r)
@@ -109,7 +110,7 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 				status = map[string]string{"de": missingText["de"][model], "en": missingText["en"][model]}
 			}
 			subj, body, err := mailtpl.Render(ctx, tx, "reminder", r.lang, r.email, map[string]string{
-				"title": title, "closes": fmtTime(closes, r.lang), "status": status[langOf(r.lang)], "link": link})
+				"title": title, "closes": fmtTime(closes, r.lang, r.tz), "status": status[langOf(r.lang)], "link": link})
 			if err != nil {
 				return err
 			}
@@ -139,19 +140,19 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 		if !l.CanReview {
 			return apperr.Forbidden("err.forbidden")
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT u.id, u.email, u.lang FROM entries e JOIN users u ON u.id=e.user_id
+		rows, err := tx.Query(ctx, `SELECT DISTINCT u.id, u.email, u.lang, u.time_zone FROM entries e JOIN users u ON u.id=e.user_id
 			WHERE e.list_id=$1 AND u.disabled_at IS NULL AND ($2 = 0 OR u.id = $2) ORDER BY u.id`, l.ID, userID)
 		if err != nil {
 			return err
 		}
 		type person struct {
-			id          int64
-			email, lang string
+			id              int64
+			email, lang, tz string
 		}
 		var people []person
 		for rows.Next() {
 			var x person
-			if err := rows.Scan(&x.id, &x.email, &x.lang); err != nil {
+			if err := rows.Scan(&x.id, &x.email, &x.lang, &x.tz); err != nil {
 				return err
 			}
 			people = append(people, x)
@@ -172,7 +173,7 @@ func (s *Service) RequestReview(ctx context.Context, p *auth.Principal, pid stri
 			}
 			link := s.BaseURL + "/#/review/" + token
 			subj, body, err := mailtpl.Render(ctx, tx, "review", x.lang, x.email, map[string]string{
-				"title": l.Title, "expires": mailtpl.FmtTime(expires, x.lang), "link": link})
+				"title": l.Title, "expires": mailtpl.FmtTime(expires, x.lang, x.tz), "link": link})
 			if err != nil {
 				return err
 			}
@@ -367,17 +368,17 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 			    WHERE m.list_id=$1 AND m.user_id IS NOT NULL AND NOT ('core.list.edit' = ANY(r.perms))
 			  UNION SELECT ug.user_id FROM role_members m JOIN roles r ON r.id=m.role_id JOIN user_groups ug ON ug.group_id=m.group_id
 			    WHERE m.list_id=$1 AND NOT ('core.list.edit' = ANY(r.perms)))
-			SELECT u.email, u.lang FROM people pp JOIN users u ON u.id=pp.user_id
+			SELECT u.email, u.lang, u.time_zone FROM people pp JOIN users u ON u.id=pp.user_id
 			WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id <> $4 AND NOT (`+reacted+`) ORDER BY u.id`,
 			l.ID, l.Visibility, need, l.OwnerID)
 		if err != nil {
 			return err
 		}
-		type rcpt struct{ email, lang string }
+		type rcpt struct{ email, lang, tz string }
 		var to []rcpt
 		for rows.Next() {
 			var r rcpt
-			if err := rows.Scan(&r.email, &r.lang); err != nil {
+			if err := rows.Scan(&r.email, &r.lang, &r.tz); err != nil {
 				return err
 			}
 			to = append(to, r)
@@ -387,7 +388,7 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 		}
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
-			subj, body, err := remindMail(ctx, tx, r.email, r.lang, model, l, link)
+			subj, body, err := remindMail(ctx, tx, r.email, r.lang, r.tz, model, l, link)
 			if err != nil {
 				return err
 			}
@@ -418,12 +419,12 @@ func langOf(l string) string {
 	return "de"
 }
 
-func remindMail(ctx context.Context, q db.Querier, to, lang, model string, l *List, link string) (string, string, error) {
+func remindMail(ctx context.Context, q db.Querier, to, lang, tz, model string, l *List, link string) (string, string, error) {
 	lang = langOf(lang)
 	closes := ""
 	if l.ClosesAt != nil {
 		closes = map[string]string{"de": "Die Liste schließt am %s.", "en": "The list closes on %s."}[lang]
-		closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang))
+		closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang, tz))
 	}
 	return mailtpl.Render(ctx, q, "remind_now", lang, to, map[string]string{
 		"owner": l.OwnerName, "title": l.Title, "status": missingText[lang][model], "closes_line": closes, "link": link})
@@ -508,17 +509,17 @@ func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 	if len(users) == 0 && len(groups) == 0 {
 		return told, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT u.email, u.lang FROM users u
+	rows, err := tx.Query(ctx, `SELECT u.email, u.lang, u.time_zone FROM users u
 		WHERE u.kind='user' AND u.disabled_at IS NULL AND u.id <> $3
 		  AND (u.id = ANY($1) OR u.id IN (SELECT user_id FROM user_groups WHERE group_id = ANY($2)))
 		ORDER BY u.id`, users, groups, p.UserID)
 	if err != nil {
 		return nil, err
 	}
-	type rcpt struct{ email, lang string }
+	type rcpt struct{ email, lang, tz string }
 	to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
 		var x rcpt
-		err := r.Scan(&x.email, &x.lang)
+		err := r.Scan(&x.email, &x.lang, &x.tz)
 		return x, err
 	})
 	if err != nil {
@@ -534,11 +535,11 @@ func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 		opens, closes := "", ""
 		if l.PublishAt != nil && time.Now().Before(*l.PublishAt) {
 			opens = map[string]string{"de": "Die Liste ist ab %s offen.", "en": "The list opens on %s."}[lang]
-			opens = fmt.Sprintf(opens, fmtTime(*l.PublishAt, lang))
+			opens = fmt.Sprintf(opens, fmtTime(*l.PublishAt, lang, r.tz))
 		}
 		if l.ClosesAt != nil {
 			closes = map[string]string{"de": "Die Liste schließt am %s. Die Kalenderdatei ist angehängt.", "en": "The list closes on %s. The calendar file is attached."}[lang]
-			closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang))
+			closes = fmt.Sprintf(closes, fmtTime(*l.ClosesAt, lang, r.tz))
 		}
 		subj, body, err := mailtpl.Render(ctx, tx, "list_added", lang, r.email, map[string]string{
 			"by": by, "list": l.Title, "opens_line": opens, "closes_line": closes, "link": link})
@@ -573,15 +574,15 @@ func (s *Service) notifyClosesChanged(ctx context.Context, tx pgx.Tx, p *auth.Pr
 		  UNION SELECT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
 		  UNION SELECT r.user_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1
 		  UNION SELECT owner_id FROM lists WHERE id=$1)
-		SELECT u.email, u.lang FROM people pp JOIN users u ON u.id=pp.user_id
+		SELECT u.email, u.lang, u.time_zone FROM people pp JOIN users u ON u.id=pp.user_id
 		WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id <> $3 ORDER BY u.id`, l.ID, l.Visibility, p.UserID)
 	if err != nil {
 		return err
 	}
-	type rcpt struct{ email, lang string }
+	type rcpt struct{ email, lang, tz string }
 	to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
 		var x rcpt
-		err := r.Scan(&x.email, &x.lang)
+		err := r.Scan(&x.email, &x.lang, &x.tz)
 		return x, err
 	})
 	if err != nil {
@@ -594,7 +595,7 @@ func (s *Service) notifyClosesChanged(ctx context.Context, tx pgx.Tx, p *auth.Pr
 		}
 		lang := langOf(r.lang)
 		subj, body, err := mailtpl.Render(ctx, tx, "closes_changed", lang, r.email, map[string]string{
-			"title": l.Title, "closes": fmtTime(*l.ClosesAt, lang), "link": link})
+			"title": l.Title, "closes": fmtTime(*l.ClosesAt, lang, r.tz), "link": link})
 		if err != nil {
 			return err
 		}

@@ -525,14 +525,15 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) error {
 	}
 	var in struct { // missing booleans stay unchanged
 		Name, Lang string
-		Suggest    *bool `json:"suggest"`
-		NotifyMail *bool `json:"notify_mail"`
-		NotifyPush *bool `json:"notify_push"`
+		Suggest    *bool   `json:"suggest"`
+		NotifyMail *bool   `json:"notify_mail"`
+		NotifyPush *bool   `json:"notify_push"`
+		TimeZone   *string `json:"time_zone"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if err := s.Auth.UpdateProfile(r.Context(), p, auth.Profile{Name: in.Name, Lang: in.Lang, Suggest: in.Suggest, NotifyMail: in.NotifyMail, NotifyPush: in.NotifyPush}); err != nil {
+	if err := s.Auth.UpdateProfile(r.Context(), p, auth.Profile{Name: in.Name, Lang: in.Lang, Suggest: in.Suggest, NotifyMail: in.NotifyMail, NotifyPush: in.NotifyPush, TimeZone: in.TimeZone}); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

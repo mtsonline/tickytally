@@ -10,6 +10,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 )
 
 type User struct {
@@ -250,6 +251,7 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 type Profile struct {
 	Name, Lang                      string
 	Suggest, NotifyMail, NotifyPush *bool
+	TimeZone                        *string // IANA name, '' = automatic
 }
 
 func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) error {
@@ -257,9 +259,12 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) e
 	if err != nil {
 		return err
 	}
+	if in.TimeZone != nil && !mailtpl.ValidZone(*in.TimeZone) {
+		return apperr.BadRequest("err.time_zone")
+	}
 	_, err = s.Pool.Exec(ctx, `UPDATE users SET name=$2, lang=$3, suggest=coalesce($4, suggest),
-		notify_mail=coalesce($5, notify_mail), notify_push=coalesce($6, notify_push) WHERE id=$1`,
-		p.UserID, name, cleanLang(in.Lang), in.Suggest, in.NotifyMail, in.NotifyPush)
+		notify_mail=coalesce($5, notify_mail), notify_push=coalesce($6, notify_push), time_zone=coalesce($7, time_zone) WHERE id=$1`,
+		p.UserID, name, cleanLang(in.Lang), in.Suggest, in.NotifyMail, in.NotifyPush, in.TimeZone)
 	return err
 }
 

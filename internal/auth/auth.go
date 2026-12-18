@@ -33,12 +33,14 @@ const (
 
 // Principal is the person behind a request.
 type Principal struct {
-	UserID int64   `json:"id"`
-	Email  string  `json:"email"`
-	Name   string  `json:"name"`
-	Kind   string  `json:"kind"` // user | guest
-	Lang   string  `json:"lang"`
-	Groups []int64 `json:"groups"`
+	UserID int64  `json:"id"`
+	Email  string `json:"email"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"` // user | guest
+	Lang   string `json:"lang"`
+	// TimeZone: IANA name; '' = automatic (device in the app, default zone in mails)
+	TimeZone string  `json:"time_zone"`
+	Groups   []int64 `json:"groups"`
 	// Suggest: the person may be suggested to others while they type an address.
 	Suggest bool `json:"suggest"`
 	// How notifications come: by mail, to devices (push), or both.
@@ -154,8 +156,8 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 			return nil // silently: same answer as always
 		}
 		var disabled *time.Time
-		var userLang string
-		err := tx.QueryRow(ctx, `SELECT disabled_at, lang FROM users WHERE email=$1`, email).Scan(&disabled, &userLang)
+		var userLang, userTZ string
+		err := tx.QueryRow(ctx, `SELECT disabled_at, lang, time_zone FROM users WHERE email=$1`, email).Scan(&disabled, &userLang, &userTZ)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -177,7 +179,7 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 			return err
 		}
 		link := s.BaseURL.String() + "/#/login/" + token
-		subj, body, err := mailtpl.Render(ctx, tx, "login", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang)})
+		subj, body, err := mailtpl.Render(ctx, tx, "login", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang, userTZ)})
 		if err != nil {
 			return err
 		}
@@ -188,9 +190,9 @@ func (s *Service) RequestLink(ctx context.Context, email, next, lang string, gue
 // sendWelcome mails a new account its first login link: valid for
 // WelcomeTTL and once. A link sent before is no longer valid.
 func (s *Service) sendWelcome(ctx context.Context, tx pgx.Tx, uid int64) error {
-	var email, lang string
+	var email, lang, tz string
 	var confirmed, disabled *time.Time
-	err := tx.QueryRow(ctx, `SELECT email, lang, confirmed_at, disabled_at FROM users WHERE id=$1 AND kind='user'`, uid).Scan(&email, &lang, &confirmed, &disabled)
+	err := tx.QueryRow(ctx, `SELECT email, lang, time_zone, confirmed_at, disabled_at FROM users WHERE id=$1 AND kind='user'`, uid).Scan(&email, &lang, &tz, &confirmed, &disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.NotFound("err.not_found")
 	}
@@ -216,7 +218,7 @@ func (s *Service) sendWelcome(ctx context.Context, tx pgx.Tx, uid int64) error {
 		return err
 	}
 	link := s.BaseURL.String() + "/#/login/" + token
-	subj, body, err := mailtpl.Render(ctx, tx, "welcome", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang)})
+	subj, body, err := mailtpl.Render(ctx, tx, "welcome", lang, email, map[string]string{"link": link, "expires": mailtpl.FmtTime(expires, lang, tz)})
 	if err != nil {
 		return err
 	}
@@ -402,8 +404,8 @@ func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, err
 func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	p := &Principal{UserID: uid, perms: map[string]bool{}, Groups: []int64{}}
 	var disabled *time.Time
-	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, suggest, notify_mail, notify_push, push_asked, disabled_at FROM users WHERE id=$1`, uid).
-		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.Suggest, &p.NotifyMail, &p.NotifyPush, &p.PushAsked, &disabled); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, time_zone, suggest, notify_mail, notify_push, push_asked, disabled_at FROM users WHERE id=$1`, uid).
+		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.TimeZone, &p.Suggest, &p.NotifyMail, &p.NotifyPush, &p.PushAsked, &disabled); err != nil {
 		return nil, err
 	}
 	if disabled != nil {

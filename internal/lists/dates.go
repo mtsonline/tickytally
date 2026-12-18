@@ -111,15 +111,15 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 			return err
 		}
 		ics := s.eventICS(l, id, title, start, end)
-		rows, err := tx.Query(ctx, `SELECT DISTINCT u.email, u.lang FROM item_marks m JOIN list_items i ON i.id=m.item_id JOIN users u ON u.id=m.user_id
+		rows, err := tx.Query(ctx, `SELECT DISTINCT u.email, u.lang, u.time_zone FROM item_marks m JOIN list_items i ON i.id=m.item_id JOIN users u ON u.id=m.user_id
 			WHERE i.list_id=$1 AND u.kind <> 'deleted' AND u.disabled_at IS NULL ORDER BY u.email`, l.ID)
 		if err != nil {
 			return err
 		}
-		type rcpt struct{ email, lang string }
+		type rcpt struct{ email, lang, tz string }
 		to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
 			var x rcpt
-			err := r.Scan(&x.email, &x.lang)
+			err := r.Scan(&x.email, &x.lang, &x.tz)
 			return x, err
 		})
 		if err != nil {
@@ -128,7 +128,7 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
 			subj, body, err := mailtpl.Render(ctx, tx, "date_fixed", r.lang, r.email, map[string]string{
-				"title": l.Title, "when": fmtTime(start, r.lang) + suffix(title), "link": link})
+				"title": l.Title, "when": fmtTime(start, r.lang, r.tz) + suffix(title), "link": link})
 			if err != nil {
 				return err
 			}
