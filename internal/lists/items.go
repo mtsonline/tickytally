@@ -90,17 +90,19 @@ type ItemsView struct {
 	Items []Item `json:"items"`
 	Model string `json:"model"` // items (checklist), dates (date finding) or poll
 	// polls
-	Multiple      bool         `json:"multiple"`          // several answers allowed
-	Anonymous     bool         `json:"anonymous"`         // names only for managers
-	Secret        bool         `json:"secret"`            // poll, survey: names for nobody, not even managers
-	ResultsHidden bool         `json:"results_hidden"`    // results only after the poll closes
-	Voters        int          `json:"voters"`            // people who voted (0 while hidden)
-	Needed        int          `json:"needed"`            // checks per point; 0 = each person for themselves
-	Done          int          `json:"done"`              // done points (for needed 0: own)
-	Total         int          `json:"total"`             // points that count (for needed 0: those for the caller)
-	MayPropose    bool         `json:"may_propose"`       // date finding: the caller may add own proposed dates
-	Answers       []DateAnswer `json:"answers,omitempty"` // date finding: answer options
-	DefaultView   string       `json:"default_view"`      // date finding: list, grid or table
+	Method        string       `json:"method,omitempty"`       // choose, rank or points
+	PointsTotal   int          `json:"points_total,omitempty"` // points per person (method points)
+	Multiple      bool         `json:"multiple"`               // several answers allowed
+	Anonymous     bool         `json:"anonymous"`              // names only for managers
+	Secret        bool         `json:"secret"`                 // poll, survey: names for nobody, not even managers
+	ResultsHidden bool         `json:"results_hidden"`         // results only after the poll closes
+	Voters        int          `json:"voters"`                 // people who voted (0 while hidden)
+	Needed        int          `json:"needed"`                 // checks per point; 0 = each person for themselves
+	Done          int          `json:"done"`                   // done points (for needed 0: own)
+	Total         int          `json:"total"`                  // points that count (for needed 0: those for the caller)
+	MayPropose    bool         `json:"may_propose"`            // date finding: the caller may add own proposed dates
+	Answers       []DateAnswer `json:"answers,omitempty"`      // date finding: answer options
+	DefaultView   string       `json:"default_view"`           // date finding: list, grid or table
 }
 
 // othersPropose: in a date finding everyone who may take part may propose
@@ -202,7 +204,12 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
 	}
 	if poll {
+		v.Method = pollMethod(l)
+		if v.Method == methodPoints {
+			v.PointsTotal = pointsTotal(l)
+		}
 		v.Multiple, _ = l.Settings["multiple"].(bool)
+		v.Multiple = v.Multiple && v.Method == methodChoose
 		after, _ := l.Settings["results_after_close"].(bool)
 		v.ResultsHidden = after && !l.Closed && !l.Expired && !l.CanManage
 	}
@@ -412,7 +419,13 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	}
 	if poll {
 		best, voters := 0, map[int64]bool{}
-		rows, err := q.Query(ctx, `SELECT DISTINCT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1`, l.ID)
+		if v.Method != methodChoose {
+			if err := ballots(ctx, q, l, v, items, idx, me, names, person); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := q.Query(ctx, `SELECT DISTINCT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
+			UNION SELECT DISTINCT r.user_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1`, l.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -429,6 +442,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 			it.Own = it.Own && othersPropose(l) && l.CanEnter // own answer options (others may add)
 			if v.ResultsHidden {                              // only the own vote
 				it.Yes, it.Marks = 0, 0
+				it.Values = slices.DeleteFunc(it.Values, func(r Response) bool { return !r.Who.Me })
 				mine := []Person{}
 				for _, c := range it.Checkers {
 					if c.id == me {
@@ -852,6 +866,9 @@ func (s *Service) Check(ctx context.Context, p *auth.Principal, pid string, id i
 				return apperr.Conflict("err.item_done")
 			}
 			return apperr.Forbidden("err.forbidden")
+		}
+		if def, _ := itemDef(l); def.Model == "poll" && pollMethod(l) != methodChoose {
+			return apperr.BadRequest("err.vote_method") // rankings and points go through Ballot
 		}
 		if def, _ := itemDef(l); on && def.Model == "poll" {
 			if multiple, _ := l.Settings["multiple"].(bool); !multiple { // one answer: the new one replaces the old

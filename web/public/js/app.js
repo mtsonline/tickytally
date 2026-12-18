@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=44';
-import { api, get, post, put, del, ApiError } from './api.js?v=44';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=44';
-import * as passkey from './passkey.js?v=44';
-import * as notify from './notify.js?v=44';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=45';
+import { api, get, post, put, del, ApiError } from './api.js?v=45';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=45';
+import * as passkey from './passkey.js?v=45';
+import * as notify from './notify.js?v=45';
 
-export const APP_VERSION = '44';
+export const APP_VERSION = '45';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1745,8 +1745,7 @@ function pollChart(v) {
   if (v.results_hidden) return h('p', { class: 'notice' }, t('chart.hidden'));
   const max = Math.max(1, ...v.items.map(it => it.yes));
   const rows = v.items.map(it => {
-    const pct = v.voters ? Math.round(it.yes * 100 / v.voters) : 0;
-    const text = it.yes === 1 ? t('poll.votes_one', { pct }) : t('poll.votes', { n: it.yes, pct });
+    const text = pollResult(v, it);
     return h('li', { class: 'chart-row' },
       h('p', { class: 'chart-label' }, it.best ? bestBall() : null, h('strong', {}, it.title), ` · ${text}`,
         it.best ? h('span', { class: 'muted' }, ` · ${t('poll.best')}`) : null),
@@ -1757,10 +1756,75 @@ function pollChart(v) {
     h('p', { class: 'help no-print' }, t('chart.help_poll')));
 }
 
+/** Result of one answer: votes with share, Borda points of a ranking or the sum of points. */
+function pollResult(v, it) {
+  if (v.method === 'rank' || v.method === 'points') {
+    const key = v.method === 'rank' ? 'poll.rank_score' : 'poll.points_sum';
+    return it.marks === 1 ? t(key + '_one', { n: it.yes }) : t(key, { n: it.yes, people: it.marks });
+  }
+  const pct = v.voters ? Math.round(it.yes * 100 / v.voters) : 0;
+  return it.yes === 1 ? t('poll.votes_one', { pct }) : t('poll.votes', { n: it.yes, pct });
+}
+
+/** Ranking or points: the own vote as one form, sent at once. */
+function ballotForm(v, reload) {
+  const list = v.list, id = list.id, rank = v.method === 'rank', total = v.points_total || 0;
+  const n = v.items.length;
+  const inputs = v.items.map(it => {
+    const el = rank
+      ? h('select', { id: `ballot-${it.id}` }, h('option', { value: '' }, t('poll.rank_none')),
+        Array.from({ length: n }, (_, i) => h('option', { value: String(i + 1), selected: it.my_value === String(i + 1) }, t('poll.rank_place', { n: i + 1 }))))
+      : h('input', { id: `ballot-${it.id}`, type: 'number', min: '0', max: String(total), step: '1', inputmode: 'numeric', value: it.my_value || '0' });
+    el.dataset.item = String(it.id);
+    return el;
+  });
+  const left = rank ? null : h('p', { class: 'muted', role: 'status' });
+  const sum = () => inputs.reduce((a, el) => a + (Number.isInteger(Number(el.value)) ? Number(el.value) : 0), 0);
+  const showLeft = () => {
+    if (!left) return;
+    const rest = total - sum();
+    left.textContent = rest < 0 ? t('poll.points_over', { over: -rest, total }) : t('poll.points_left', { left: rest, total });
+  };
+  inputs.forEach(el => el.addEventListener(rank ? 'change' : 'input', showLeft));
+  showLeft();
+  const err = errBox();
+  const voted = v.items.some(it => it.my_value);
+  const send = async (values) => {
+    try {
+      await put(`/lists/${id}/ballot`, { values });
+      announce(Object.keys(values).length ? t('poll.ballot_saved') : t('poll.ballot_removed'));
+      reload();
+    } catch (e) { formError(err, e); }
+  };
+  return h('form', { class: 'card ballot', novalidate: true, onsubmit: (ev) => {
+    ev.preventDefault();
+    inputs.forEach(el => setFieldError(el, ''));
+    const values = {};
+    const used = new Set();
+    for (const el of inputs) {
+      if (el.value === '' || (!rank && Number(el.value) === 0)) continue;
+      const x = Number(el.value);
+      if (!Number.isInteger(x) || x < 0 || (!rank && x > total) || (rank && used.has(x))) {
+        setFieldError(el, t(rank ? 'err.vote_rank' : 'err.vote_points')); el.focus(); return;
+      }
+      used.add(x); values[el.dataset.item] = x;
+    }
+    if (!rank && sum() > total) { formError(err, new ApiError(400, 'bad_request', 'err.vote_points')); return; }
+    send(values);
+  } },
+  h('h2', { class: 'h3' }, rank ? t('poll.rank_title') : t('poll.points_title', { n: total })),
+  h('p', { class: 'help' }, rank ? t('poll.rank_help') : t('poll.points_help', { n: total })),
+  v.items.map((it, i) => field(it.title, inputs[i])), left, err,
+  h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('poll.ballot_send')),
+    voted ? h('button', { class: 'btn', type: 'button', onclick: () => send({}) }, t('poll.ballot_remove')) : null));
+}
+
 function showPoll(v, focusId) {
   const list = v.list, id = list.id;
   const reload = (fid) => showChecklist(id, fid);
-  const info = [listStatus(list), t('list.by', { owner: list.owner }), v.multiple ? t('poll.mode_multi') : t('poll.mode_one')];
+  const mode = v.method === 'rank' ? t('poll.mode_rank') : v.method === 'points' ? t('poll.mode_points', { n: v.points_total })
+    : v.multiple ? t('poll.mode_multi') : t('poll.mode_one');
+  const info = [listStatus(list), t('list.by', { owner: list.owner }), mode];
   const parts = [h('p', { class: 'muted no-print' }, info.join(' · '))];
   if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('poll.hidden')));
   else parts.push(h('p', { class: 'progress' }, v.voters === 1 ? t('poll.voters_one') : t('poll.voters', { n: v.voters })));
@@ -1768,7 +1832,8 @@ function showPoll(v, focusId) {
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
   if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => pollDialog(list, null, reload) }, t('poll.add'))));
-  const canVote = v.items.some(it => it.may_check);
+  const ballot = v.method === 'rank' || v.method === 'points';
+  const canVote = v.items.some(it => it.may_check) && !ballot;
   const group = `poll-${id}`;
   const vote = async (it, on, el) => {
     try {
@@ -1780,11 +1845,11 @@ function showPoll(v, focusId) {
     const stateId = `poll-${it.id}-state`;
     const facts = [];
     if (!v.results_hidden) {
-      const pct = v.voters ? Math.round(it.yes * 100 / v.voters) : 0;
-      facts.push(it.yes === 1 ? t('poll.votes_one', { pct }) : t('poll.votes', { n: it.yes, pct }));
+      facts.push(pollResult(v, it));
       if (it.best) facts.push(t('poll.best'));
     }
-    if (it.mine) facts.push(t('poll.mine'));
+    if (ballot && it.my_value) facts.push(t(v.method === 'rank' ? 'poll.my_place' : 'poll.my_points', { n: it.my_value }));
+    else if (it.mine) facts.push(t('poll.mine'));
     let input = null;
     if (canVote) {
       input = h('input', { type: v.multiple ? 'checkbox' : 'radio', name: group, id: `poll-${it.id}`, checked: it.mine, disabled: !it.may_check, 'aria-describedby': stateId });
@@ -1796,6 +1861,7 @@ function showPoll(v, focusId) {
       facts.length ? h('p', { id: stateId, class: 'muted' }, facts.join(' · ')) : h('span', { id: stateId, hidden: true }),
       it.description ? h('p', { class: 'description' }, it.description) : null,
       !v.results_hidden && it.checkers.length ? h('p', { class: 'muted' }, t('poll.who', { names: it.checkers.map(personName).join(', ') })) : null,
+      !v.results_hidden && ballot && it.values?.length ? h('p', { class: 'muted' }, t('poll.who', { names: it.values.map(r => `${personName(r.who)}: ${r.value}`).join(', ') })) : null,
       list.can_manage ? h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => pollDialog(list, it, reload) }, t('edit'), h('span', { class: 'sr-only' }, ` ${it.title}`)),
         i > 0 ? h('button', { class: 'btn small', onclick: async () => { await post(`/lists/${id}/items/${it.id}/move`, { dir: -1 }); announce(t('items.moved')); reload(); } }, t('items.up'), h('span', { class: 'sr-only' }, ` ${it.title}`)) : null,
@@ -1813,7 +1879,10 @@ function showPoll(v, focusId) {
   if (v.items.length) parts.push(viewSwitch('tt-poll-view', views, view, (fid) => showPoll(v, fid)));
   if (!v.items.length) parts.push(h('p', { class: 'notice' }, t('poll.empty')));
   else if (view === 'chart') parts.push(pollChart(v));
-  else if (canVote) {
+  else if (ballot) {
+    if (v.items.some(it => it.may_check)) parts.push(ballotForm(v, reload));
+    parts.push(h('ul', { class: 'items', 'aria-label': t('poll.list') }, li));
+  } else if (canVote) {
     const none = !v.multiple ? h('input', { type: 'radio', name: group, id: `poll-${id}-none`, checked: !mine }) : null;
     if (none) none.addEventListener('change', () => mine && vote(mine, false, none));
     parts.push(h('fieldset', { class: 'poll' }, h('legend', {}, v.multiple ? t('poll.your_votes') : t('poll.your_vote')),

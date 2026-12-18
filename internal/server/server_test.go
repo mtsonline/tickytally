@@ -3168,3 +3168,77 @@ func TestExtraQuestions(t *testing.T) {
 	}
 	a.must("POST", "/lists", signupList(map[string]any{"columns": []any{}}), nil, 400)
 }
+
+func TestPollMethods(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	newPoll := func(set map[string]any) string {
+		var c struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "poll", "title": "Ziel", "visibility": "authenticated", "entries_public": true, "settings": set}, &c, 201)
+		return c.ID
+	}
+	add := func(id, title string) string {
+		var it struct{ ID int64 }
+		a.must("POST", "/lists/"+id+"/items", map[string]any{"title": title}, &it, 201)
+		return fmt.Sprint(it.ID)
+	}
+	view := func(c *client, id string) (map[string]lists.Item, lists.ItemsView) {
+		t.Helper()
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+		m := map[string]lists.Item{}
+		for _, it := range v.Items {
+			m[it.Title] = it
+		}
+		return m, v
+	}
+	// ranking: place 1 of 3 answers gets 3 points (Borda)
+	rank := newPoll(map[string]any{"method": "rank"})
+	A, B, C := add(rank, "Berg"), add(rank, "See"), add(rank, "Stadt")
+	anna.must("PUT", "/lists/"+rank+"/items/"+A+"/check", map[string]any{"checked": true}, nil, 400)
+	for _, bad := range []map[string]int{{A: 1, B: 1}, {A: 1, C: 3}, {A: 0}, {A: 4}, {"999999": 1}, {"x": 1}} {
+		if code := anna.do("PUT", "/lists/"+rank+"/ballot", map[string]any{"values": bad}, nil); code != 400 {
+			t.Errorf("ranking %v accepted: %d", bad, code)
+		}
+	}
+	anna.must("PUT", "/lists/"+rank+"/ballot", map[string]any{"values": map[string]int{A: 1, B: 2}}, nil, 200)
+	bert.must("PUT", "/lists/"+rank+"/ballot", map[string]any{"values": map[string]int{B: 1, C: 2, A: 3}}, nil, 200)
+	m, v := view(anna, rank)
+	if v.Method != "rank" || v.Voters != 2 || m["Berg"].Yes != 4 || m["See"].Yes != 5 || m["Stadt"].Yes != 2 || !m["See"].Best || m["Berg"].MyValue != "1" || m["Stadt"].MyValue != "" {
+		t.Fatalf("ranking result %+v %+v", v, m)
+	}
+	// a deleted answer leaves no gap in the places
+	a.must("DELETE", "/lists/"+rank+"/items/"+B, nil, nil, 200)
+	m, _ = view(bert, rank)
+	if m["Stadt"].MyValue != "1" || m["Berg"].MyValue != "2" || m["Stadt"].Yes != 2 || m["Berg"].Yes != 2+1 {
+		t.Fatalf("after deleting %+v", m)
+	}
+	// the kind stays once someone voted
+	a.must("PUT", "/lists/"+rank, map[string]any{"type": "poll", "title": "Ziel", "visibility": "authenticated", "settings": map[string]any{"method": "points"}}, nil, 409)
+	// points: at most points_total in sum
+	pts := newPoll(map[string]any{"method": "points", "points_total": 5})
+	X, Y := add(pts, "Pizza"), add(pts, "Sushi")
+	for _, bad := range []map[string]int{{X: 6}, {X: 3, Y: 3}, {X: -1}} {
+		if code := anna.do("PUT", "/lists/"+pts+"/ballot", map[string]any{"values": bad}, nil); code != 400 {
+			t.Errorf("points %v accepted: %d", bad, code)
+		}
+	}
+	anna.must("PUT", "/lists/"+pts+"/ballot", map[string]any{"values": map[string]int{X: 3, Y: 2}}, nil, 200)
+	bert.must("PUT", "/lists/"+pts+"/ballot", map[string]any{"values": map[string]int{X: 0, Y: 5}}, nil, 200)
+	m, v = view(a, pts)
+	if v.PointsTotal != 5 || m["Pizza"].Yes != 3 || m["Sushi"].Yes != 7 || m["Pizza"].Marks != 1 || !m["Sushi"].Best || len(m["Sushi"].Values) != 2 {
+		t.Fatalf("points result %+v %+v", v, m)
+	}
+	anna.must("PUT", "/lists/"+pts+"/ballot", map[string]any{"values": map[string]int{}}, nil, 200) // no vote any more
+	m, v = view(a, pts)
+	if v.Voters != 1 || m["Pizza"].Yes != 0 {
+		t.Fatalf("after taking back %+v %+v", v, m)
+	}
+	// choose polls do not take ballots
+	ch := newPoll(nil)
+	cid := add(ch, "Ja")
+	anna.must("PUT", "/lists/"+ch+"/ballot", map[string]any{"values": map[string]int{cid: 1}}, nil, 400)
+}
