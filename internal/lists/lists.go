@@ -835,7 +835,8 @@ func (s *Service) todos(ctx context.Context, p *auth.Principal, ids []int64, vis
 		return nil
 	}
 	rows, err = s.Pool.Query(ctx, `SELECT DISTINCT i.list_id FROM item_marks m JOIN list_items i ON i.id=m.item_id
-		WHERE i.list_id = ANY($1) AND m.user_id=$2`, addressed, p.UserID)
+		WHERE i.list_id = ANY($1) AND m.user_id=$2
+		UNION SELECT i.list_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id = ANY($1) AND r.user_id=$2`, addressed, p.UserID)
 	if err != nil {
 		return err
 	}
@@ -1238,6 +1239,7 @@ func keepAnonymity(ctx context.Context, tx pgx.Tx, l *List, next map[string]any)
 	var taken bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM entries WHERE list_id=$1)
 		OR EXISTS (SELECT 1 FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1)
+		OR EXISTS (SELECT 1 FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1)
 		OR EXISTS (SELECT 1 FROM item_comments c JOIN list_items i ON i.id=c.item_id WHERE i.list_id=$1)`, l.ID).Scan(&taken); err != nil {
 		return err
 	}

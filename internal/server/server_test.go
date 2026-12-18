@@ -2780,3 +2780,114 @@ func TestCalendar(t *testing.T) {
 		t.Fatal("sent without a change or with notify false")
 	}
 }
+
+func TestQuestionnaire(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	anna, bert := e.client(), e.client()
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var created struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "survey_complex", "title": "Feedback", "visibility": "authenticated", "columns": []any{}}, &created, 201)
+	path := "/lists/" + created.ID + "/items"
+	add := func(body map[string]any, want int) int64 {
+		t.Helper()
+		var x struct{ ID int64 }
+		a.must("POST", path, body, &x, want)
+		return x.ID
+	}
+	section := add(map[string]any{"kind": "section", "title": "Allgemein", "description": "Ein paar Fragen"}, 201)
+	choices := add(map[string]any{"kind": "choices", "title": "Was hat gefallen?", "required": true, "answers": []map[string]any{{"label": "Essen", "counts": true}, {"label": "Musik"}}}, 201)
+	yesno := add(map[string]any{"kind": "yesno", "title": "Wieder dabei?", "answers": []map[string]any{{"label": "ignoriert"}}}, 201)
+	add(map[string]any{"kind": "page"}, 201) // a page break needs no title
+	scale := add(map[string]any{"kind": "scale", "title": "Note", "config": map[string]any{"min": 1, "max": 5, "low": "schlecht", "high": "super"}}, 201)
+	number := add(map[string]any{"kind": "number", "title": "Wie viele Personen?", "config": map[string]any{"min": 0, "max": 20}}, 201)
+	date := add(map[string]any{"kind": "date", "title": "Wunschtermin"}, 201)
+	text := add(map[string]any{"kind": "text", "title": "Name des Lieblingslieds"}, 201)
+	long := add(map[string]any{"kind": "textarea", "title": "Sonst noch etwas?"}, 201)
+	add(map[string]any{"kind": "quiz", "title": "x"}, 400)
+	add(map[string]any{"kind": "scale", "title": "x", "config": map[string]any{"min": 3, "max": 5}}, 400)
+	add(map[string]any{"kind": "number", "title": "x", "config": map[string]any{"min": 5, "max": 1}}, 400)
+	add(map[string]any{"kind": "section", "title": ""}, 400)
+
+	ans := func(c *client, id int64, body map[string]any, want int) {
+		t.Helper()
+		c.must("PUT", fmt.Sprintf("%s/%d/answer", path, id), body, nil, want)
+	}
+	resp := func(c *client, id int64, v string, want int) {
+		t.Helper()
+		c.must("PUT", fmt.Sprintf("%s/%d/response", path, id), map[string]any{"value": v}, nil, want)
+	}
+	var v lists.ItemsView
+	anna.must("GET", path, nil, &v, 200)
+	byID := map[int64]lists.Item{}
+	for _, it := range v.Items {
+		byID[it.ID] = it
+	}
+	if byID[section].MayCheck || byID[yesno].Kind != "yesno" || len(byID[yesno].Answers) != 2 || !byID[choices].Required || byID[scale].Config == nil || *byID[scale].Config.Max != 5 {
+		t.Fatalf("questions: %+v", v.Items)
+	}
+	essen, musik := byID[choices].Answers[0].ID, byID[choices].Answers[1].ID
+	ans(anna, choices, map[string]any{"answer": essen, "checked": true}, 200) // several answers
+	ans(anna, choices, map[string]any{"answer": musik, "checked": true}, 200)
+	ans(anna, yesno, map[string]any{"answer": "yes"}, 200)
+	ans(anna, yesno, map[string]any{"answer": "maybe"}, 400)
+	ans(anna, scale, map[string]any{"answer": "yes"}, 400)   // a value question
+	ans(anna, section, map[string]any{"answer": "yes"}, 400) // no answers
+	resp(anna, scale, "4", 200)
+	resp(anna, scale, "6", 400)
+	resp(anna, scale, "2.5", 400)
+	resp(anna, number, "3,5", 200)
+	resp(anna, number, "21", 400)
+	resp(anna, date, "2031-02-29", 400)
+	resp(anna, date, "2031-03-01", 200)
+	resp(anna, text, "eine\nzweite Zeile", 400)
+	resp(anna, text, strings.Repeat("x", 501), 400)
+	resp(anna, text, "  Bohemian Rhapsody ", 200)
+	resp(anna, long, "Danke!\nAlles super.", 200)
+	resp(anna, choices, "x", 400)
+	resp(bert, scale, "2", 200)
+	resp(bert, scale, "", 200) // removes the answer
+
+	anna.must("GET", path, nil, &v, 200)
+	for _, it := range v.Items {
+		byID[it.ID] = it
+	}
+	if byID[scale].MyValue != "4" || byID[number].MyValue != "3.5" || byID[text].MyValue != "Bohemian Rhapsody" || byID[date].MyValue != "2031-03-01" ||
+		len(byID[scale].Values) != 1 || len(byID[choices].MyAnswers) != 2 {
+		t.Fatalf("answers: %+v", byID)
+	}
+	// the kind of a question with answers stays; choice and choices may switch
+	a.must("PUT", fmt.Sprintf("%s/%d", path, scale), map[string]any{"kind": "number", "title": "Note"}, nil, 409)
+	a.must("PUT", fmt.Sprintf("%s/%d", path, choices), map[string]any{"kind": "choice", "title": "Was hat gefallen?"}, nil, 200)
+	a.must("PUT", fmt.Sprintf("%s/%d", path, section), map[string]any{"kind": "text", "title": "Allgemein"}, nil, 200)
+
+	// export with the answers; the overview counts free answers as taking part
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/lists/"+created.ID+"/export.csv", nil)
+	res, err := a.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(csv), "Bohemian Rhapsody") || !strings.Contains(string(csv), "Essen: 1") {
+		t.Fatalf("export: %s", csv)
+	}
+	var sum []lists.Summary
+	bert.must("GET", "/lists", nil, &sum, 200)
+	resp(bert, long, "Bert war da", 200)
+	var mine struct {
+		Responses []map[string]any `json:"responses"`
+	}
+	bert.must("GET", "/me/export", nil, &mine, 200)
+	if len(mine.Responses) != 1 {
+		t.Fatalf("data export: %+v", mine)
+	}
+	// deleting the account removes free text, other answers stay
+	resp(bert, scale, "3", 200)
+	bert.must("DELETE", "/me", map[string]any{"confirm": "bert@example.com"}, nil, 200)
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM item_responses r JOIN users u ON u.id=r.user_id WHERE u.kind='deleted'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("responses after deletion: %d %v", n, err)
+	}
+}

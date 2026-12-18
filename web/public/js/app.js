@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=38';
-import { api, get, post, put, del, ApiError } from './api.js?v=38';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=38';
-import * as passkey from './passkey.js?v=38';
-import * as notify from './notify.js?v=38';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=39';
+import { api, get, post, put, del, ApiError } from './api.js?v=39';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=39';
+import * as passkey from './passkey.js?v=39';
+import * as notify from './notify.js?v=39';
 
-export const APP_VERSION = '38';
+export const APP_VERSION = '39';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1030,20 +1030,61 @@ function answersEditor(initial, level, help) {
 }
 
 /** Add or change a point of a survey; complex surveys also set the point's answer options. */
+const QUESTION_KINDS = ['choice', 'choices', 'yesno', 'scale', 'number', 'date', 'text', 'textarea', 'section', 'page'];
+const isChoiceKind = (k) => !k || k === 'choice' || k === 'choices' || k === 'yesno';
+const isValueKind = (k) => ['scale', 'number', 'date', 'text', 'textarea'].includes(k);
+
 function pointDialog(list, it, reload, onSave, complex) {
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
   const cap = h('input', { type: 'number', min: '0', max: '10000', step: '1', inputmode: 'numeric', value: it?.capacity || '' });
-  const ed = complex ? answersEditor(it?.answers, 'h3', t('survey.answers_help')) : null;
+  const ed = complex ? answersEditor(it && isChoiceKind(it.kind) && it.kind !== 'yesno' ? it.answers : null, 'h3', t('survey.answers_help')) : null;
+  // questionnaire: kind of question, required, limits of scale and number
+  const kind = h('select', {}, QUESTION_KINDS.map(k => h('option', { value: k, selected: (it?.kind || 'choice') === k }, t('q.kind.' + k))));
+  const required = h('input', { type: 'checkbox', checked: !!it?.required });
+  const cfg = it?.config || {};
+  const sMin = h('select', {}, ['0', '1'].map(x => h('option', { value: x, selected: String(cfg.min ?? 1) === x }, x)));
+  const sMax = h('input', { type: 'number', min: '2', max: '10', step: '1', inputmode: 'numeric', value: String(it?.kind === 'scale' ? cfg.max ?? 5 : 5) });
+  const sLow = h('input', { type: 'text', maxlength: '50', value: it?.kind === 'scale' ? cfg.low || '' : '' });
+  const sHigh = h('input', { type: 'text', maxlength: '50', value: it?.kind === 'scale' ? cfg.high || '' : '' });
+  const nMin = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: it?.kind === 'number' ? cfg.min ?? '' : '' });
+  const nMax = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: it?.kind === 'number' ? cfg.max ?? '' : '' });
+  const titleField = field(t('survey.point'), title, { required: true });
+  const capField = field(t('dates.capacity'), cap, { help: t('survey.capacity_help') });
+  const reqField = field(t('q.required'), required, { help: t('q.required_help') });
+  const scaleBox = h('fieldset', {}, h('legend', {}, t('q.scale_legend')), h('div', { class: 'inline-fields' }, field(t('q.scale_min'), sMin), field(t('q.scale_max'), sMax)),
+    field(t('q.scale_low'), sLow, { help: t('q.scale_low_help') }), field(t('q.scale_high'), sHigh));
+  const numberBox = h('fieldset', {}, h('legend', {}, t('q.number_legend')), h('div', { class: 'inline-fields' }, field(t('q.number_min'), nMin), field(t('q.number_max'), nMax)));
+  const sync = () => {
+    const k = kind.value;
+    const lab = titleField.querySelector('label');
+    lab.firstChild.textContent = t(k === 'section' ? 'q.heading' : k === 'page' ? 'q.page_title' : complex ? 'q.question' : 'survey.point');
+    title.required = k !== 'page';
+    lab.querySelector('[aria-hidden]')?.toggleAttribute('hidden', k === 'page');
+    if (ed) ed.box.hidden = !(isChoiceKind(k) && k !== 'yesno');
+    capField.hidden = !isChoiceKind(k);
+    reqField.hidden = k === 'section' || k === 'page';
+    scaleBox.hidden = k !== 'scale';
+    numberBox.hidden = k !== 'number';
+  };
+  kind.addEventListener('change', sync);
   const err = errBox();
-  const dlg = dialog(it ? t('survey.edit_title', { title: it.title }) : t('survey.add'), [
-    field(t('survey.point'), title, { required: true }), field(t('items.description'), desc),
-    field(t('dates.capacity'), cap, { help: t('survey.capacity_help') }), ed?.box, err], [
+  const dlg = dialog(it ? t('survey.edit_title', { title: it.title || t('q.kind.page') }) : complex ? t('q.add') : t('survey.add'), [
+    complex ? field(t('q.kind'), kind, { help: t('q.kind_help') }) : null,
+    titleField, field(t('items.description'), desc),
+    complex ? reqField : null, capField, ed?.box, complex ? scaleBox : null, complex ? numberBox : null, err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value.trim(), description: desc.value.trim(), capacity: cap.value === '' ? 0 : Number(cap.value) };
-      if (ed) body.answers = ed.collect();
+      const k = complex ? kind.value : 'choice';
+      const body = { title: title.value.trim(), description: desc.value.trim(), capacity: isChoiceKind(k) && cap.value !== '' ? Number(cap.value) : 0 };
+      if (complex) {
+        body.kind = k;
+        body.required = required.checked && !['section', 'page'].includes(k);
+        if (k === 'scale') body.config = { min: Number(sMin.value), max: Number(sMax.value), low: sLow.value.trim(), high: sHigh.value.trim() };
+        if (k === 'number') body.config = { min: nMin.value === '' ? undefined : Number(nMin.value), max: nMax.value === '' ? undefined : Number(nMax.value) };
+      }
+      if (ed && isChoiceKind(k) && k !== 'yesno') body.answers = ed.collect();
       try {
-        if (!body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
+        if (!body.title && k !== 'page') throw new ApiError(400, 'bad_request', 'err.item_title');
         if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
         if (onSave) { dlg.close(); onSave(body); return; }
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
@@ -1051,7 +1092,8 @@ function pointDialog(list, it, reload, onSave, complex) {
       } catch (e) { formError(err, e); }
     } }, t('save')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
-  title.focus();
+  sync();
+  (complex ? kind : title).focus();
 }
 
 function dateDialog(list, it, reload, onSave) {
@@ -1125,7 +1167,7 @@ function showDates(v, focusId) {
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
   if (!state.me) parts.push(h('p', {}, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
-  if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => editDialog(null) }, D('add'))));
+  if (list.can_manage || v.may_propose) parts.push(h('p', { class: 'no-print' }, h('button', { class: 'btn primary', onclick: () => editDialog(null) }, complex ? t('q.add') : D('add'))));
   if (v.results_hidden) parts.push(h('p', { class: 'notice' }, t('dates.results_hidden')));
   // full dates are hidden for those without a place (managers see them)
   const items = v.items.filter(it => !it.full || myPromise(v, it) || list.can_manage || it.chosen);
@@ -1142,9 +1184,10 @@ function showDates(v, focusId) {
   const answerText = (a, it) => (a ? ansLabel(ansOf(v, a, it)) : t('dates.a_none'));
   const answersText = (list, it) => (list.length ? list.map(a => answerText(a, it)).join(', ') : t('dates.a_none'));
   // with several answers allowed each answer is set or removed on its own (checked)
+  const multi = (it) => (complex ? it.kind === 'choices' : v.multiple); // questionnaire: per question
   const save = async (it, a, focus, checked) => {
     const label = nameOf(it);
-    const body = v.multiple ? { answer: a, checked: !!checked } : { answer: checked === false ? '' : a };
+    const body = multi(it) ? { answer: a, checked: !!checked } : { answer: checked === false ? '' : a };
     const msg = checked === false ? t('dates.unanswered', { date: label, answer: answerText(a, it) }) : t('dates.answered', { date: label, answer: answerText(a, it) });
     try { await put(`/lists/${id}/items/${it.id}/answer`, body); announce(msg); reload(focus); }
     catch (e) { announce(errText(e)); reload(focus); }
@@ -1158,7 +1201,7 @@ function showDates(v, focusId) {
       return [h('button', { type: 'button', class: 'btn toggle', id: `${idp}-toggle`, 'aria-pressed': String(on), onclick: (ev) => save(it, a, ev.currentTarget.id, !on) },
         answerText(a, it), dateLabel ? h('span', { class: 'sr-only' }, ` ${dateLabel}`) : null)];
     }
-    if (v.multiple) {
+    if (multi(it)) {
       const ids = [...new Set([...choices(it), ...mine])];
       return ids.map(a => {
         const c = h('input', { type: 'checkbox', id: `${idp}-${a}`, value: a, checked: mine.includes(a) });
@@ -1183,11 +1226,26 @@ function showDates(v, focusId) {
     return [i > 0 ? h('button', { class: 'btn small', id: `move-up-${it.id}`, onclick: () => move(-1, `move-up-${it.id}`) }, t('items.up'), h('span', { class: 'sr-only' }, ` ${label}`)) : null,
       i < v.items.length - 1 ? h('button', { class: 'btn small', id: `move-down-${it.id}`, onclick: () => move(1, `move-down-${it.id}`) }, t('items.down'), h('span', { class: 'sr-only' }, ` ${label}`)) : null];
   };
+  // questionnaire: table and chart show the choice questions; free answers are in the list view
+  const choiceItems = complex ? items.filter(it => isChoiceKind(it.kind)) : items;
+  if ((view === 'chart' || view === 'table') && choiceItems.length < items.length) parts.push(h('p', { class: 'notice' }, t('q.free_in_list')));
   if (!items.length) parts.push(h('p', { class: 'notice' }, D('empty')));
-  else if (view === 'chart') parts.push(answersChart(v, items, nameOf, complex));
-  else if (view === 'table') parts.push(datesTable(v, items, { options, answersText, answerControls, save, facts, nameOf, D }));
+  else if (view === 'chart') parts.push(answersChart(v, choiceItems, nameOf, complex));
+  else if (view === 'table') parts.push(datesTable(v, choiceItems, { options, answersText, answerControls, save, facts, nameOf, D }));
   else {
+    const manage = (it, label) => list.can_manage ? h('div', { class: 'row-actions' }, moveButtons(it),
+      h('button', { class: 'btn small', onclick: () => editDialog(it) }, t('edit'), h('span', { class: 'sr-only' }, ` ${label}`)),
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(D('delete_title'), D('delete_text', { date: label }), t('delete'), async () => { await del(`/lists/${id}/items/${it.id}`); announce(t('items.deleted')); reload(); }) },
+        t('delete'), h('span', { class: 'sr-only' }, ` ${label}`))) : null;
     const li = items.map(it => {
+      if (complex && (it.kind === 'section' || it.kind === 'page')) { // structure of the questionnaire
+        const label = it.title || t('q.kind.page');
+        return h('li', { class: it.kind === 'page' ? 'q-page' : 'q-section' },
+          it.kind === 'page' ? h('p', { class: 'q-break' }, h('span', {}, t('q.page_break')), it.title ? ` ${it.title}` : null)
+            : h('h2', {}, it.title),
+          it.description ? h('p', { class: 'description' }, it.description) : null, manage(it, label));
+      }
+      if (complex && isValueKind(it.kind)) return valueQuestion(v, it, { reload, manage, commentsBlock: (lbl) => commentsBlock(list, it, lbl, reload) });
       const label = nameOf(it);
       const stateId = `date-${it.id}-state`;
       const special = it.may_check ? answerControls(it, `date-${it.id}`, '') : null;
@@ -1200,7 +1258,7 @@ function showDates(v, focusId) {
               return field(answerText(a, it), r);
             }));
       return h('li', { class: 'item card' + (it.chosen ? ' done' : '') },
-        h('h2', { class: 'h3' }, it.best && !it.chosen ? bestBall() : null, label),
+        h('h2', { class: 'h3' }, it.best && !it.chosen ? bestBall() : null, label, complex && it.required ? requiredMark() : null),
         h('p', { id: stateId, class: 'muted' }, facts(it)),
         it.description ? h('p', { class: 'description' }, it.description) : null,
         group,
@@ -1222,6 +1280,83 @@ function showDates(v, focusId) {
   }
   page(list.title, ...parts);
   if (focusId) document.getElementById(focusId)?.focus();
+}
+
+/** Marks a required question: a star for the eye, the word for screen readers. */
+const requiredMark = () => h('span', { class: 'req' }, h('span', { 'aria-hidden': 'true' }, ' *'), h('span', { class: 'sr-only' }, ` (${t('q.required_sr')})`));
+
+/** A free answer for display: dates in the local format, numbers with the local decimal sign. */
+function freeText(it, value) {
+  if (it.kind === 'date') return new Date(value + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'long' });
+  if (it.kind === 'number' || it.kind === 'scale') return Number(value).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
+  return value;
+}
+
+/** Average of numbers in the local format, with min to max decimals. */
+const avgText = (nums, min, max) => (nums.reduce((a, b) => a + b, 0) / nums.length)
+  .toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT', { minimumFractionDigits: min, maximumFractionDigits: max });
+
+/** Questionnaire: a question with a free answer (scale, number, date, text), saved right away. */
+function valueQuestion(v, it, { reload, manage, commentsBlock }) {
+  const label = it.title, idp = `q-${it.id}`;
+  const err = h('p', { class: 'error', id: `${idp}-err`, hidden: true }); // scale (a group of radio buttons)
+  const showErr = (input, msg) => { if (input) setFieldError(input, msg); else { err.textContent = msg; err.hidden = !msg; } };
+  const store = async (value, focusId, input) => {
+    showErr(input, '');
+    try {
+      await put(`/lists/${v.list.id}/items/${it.id}/response`, { value });
+      announce(value === '' ? t('q.removed', { q: label }) : t('q.saved', { q: label }));
+      it.my_value = value;
+    } catch (e) { showErr(input, errText(e)); announce(errText(e)); document.getElementById(focusId)?.focus(); }
+  };
+  let control = null;
+  const cfg = it.config || {};
+  if (it.may_check && it.kind === 'scale') {
+    const vals = [''];
+    for (let x = cfg.min ?? 1; x <= (cfg.max ?? 5); x++) vals.push(String(x));
+    control = h('fieldset', { class: 'inline answers scale', 'aria-describedby': `${idp}-err` }, h('legend', {}, t('dates.your_answer')),
+      cfg.low || cfg.high ? h('p', { class: 'help' }, t('q.scale_ends', { min: cfg.min ?? 1, low: cfg.low || '–', max: cfg.max ?? 5, high: cfg.high || '–' })) : null,
+      vals.map(x => {
+        const r = h('input', { type: 'radio', name: idp, id: `${idp}-${x || 'none'}`, value: x, checked: (it.my_value || '') === x });
+        r.addEventListener('change', () => store(x, r.id));
+        return field(x || t('dates.a_none'), r);
+      }));
+  } else if (it.may_check) {
+    const attrs = { id: `${idp}-in`, autocomplete: 'off' };
+    const input = it.kind === 'textarea' ? h('textarea', { ...attrs, maxlength: '5000', rows: '4' }, it.my_value || '')
+      : it.kind === 'text' ? h('input', { ...attrs, type: 'text', maxlength: '500', value: it.my_value || '' })
+        : it.kind === 'date' ? h('input', { ...attrs, type: 'date', value: it.my_value || '' })
+          : h('input', { ...attrs, type: 'number', step: 'any', inputmode: 'decimal', min: cfg.min ?? undefined, max: cfg.max ?? undefined, value: it.my_value || '' });
+    input.addEventListener('change', () => {
+      // a number field with letters gives an empty value: that must not delete the saved answer
+      if (input.validity?.badInput) { showErr(input, t('err.value_number')); announce(t('err.value_number')); return; }
+      store(input.value, input.id, input);
+    });
+    const help = it.kind === 'number' && (cfg.min != null || cfg.max != null) ? t('q.number_range', { min: cfg.min ?? '–', max: cfg.max ?? '–' }) : t('q.saved_help');
+    control = field(t('dates.your_answer'), input, { help });
+  } else if (it.my_value) control = h('p', {}, t('dates.your_answer_is', { answer: freeText(it, it.my_value) }));
+  // the answers of everyone (unless hidden until the end)
+  const vals = (it.values || []).map(r => r.value);
+  let summary = null, listing = null;
+  if (!v.results_hidden && vals.length) {
+    const nums = vals.map(Number);
+    const count = vals.length === 1 ? t('q.answers_1') : t('q.answers_n', { n: vals.length });
+    if (it.kind === 'scale') {
+      const counts = [];
+      for (let x = cfg.min ?? 1; x <= (cfg.max ?? 5); x++) counts.push(`${x}: ${nums.filter(n => n === x).length}`);
+      summary = t('q.scale_summary', { count, avg: avgText(nums, 1, 1), counts: counts.join(' · ') });
+    } else if (it.kind === 'number') {
+      summary = t('q.number_summary', { count, avg: avgText(nums, 0, 2),
+        min: freeText(it, Math.min(...nums)), max: freeText(it, Math.max(...nums)) });
+    } else summary = count;
+    if (it.kind !== 'scale') listing = h('ul', { class: 'q-values' }, it.values.map(r => h('li', {}, r.who.hidden ? null : h('span', { class: 'muted' }, `${personName(r.who)}: `), freeText(it, r.value))));
+  }
+  return h('li', { class: 'item card q-value' },
+    h('h2', { class: 'h3' }, label, it.required ? requiredMark() : null),
+    it.description ? h('p', { class: 'description' }, it.description) : null,
+    control, it.kind === 'scale' ? err : null,
+    summary ? h('p', { class: 'muted' }, summary) : null, listing,
+    manage(it, label), commentsBlock(label));
 }
 
 /** Green ball for the best option; the text next to it says it (never colour alone). */

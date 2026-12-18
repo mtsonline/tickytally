@@ -13,8 +13,8 @@ import (
 // DeleteSelf deletes the own account (GDPR Art. 17). Entries stay in the
 // lists (counts and choices are not lost), but anonymised: the account keeps
 // no name, no e-mail address and no way to log in, and the values of free
-// text and e-mail columns (which may hold names or addresses) and own comments
-// are removed; checks stay anonymous. Whoever still owns lists has to delete them first,
+// text and e-mail columns (which may hold names or addresses), free text
+// answers and own comments are removed; checks and other answers stay anonymous. Whoever still owns lists has to delete them first,
 // so no list is left without an owner. confirm must be the own e-mail.
 func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) error {
 	if p == nil {
@@ -45,6 +45,7 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 			`DELETE FROM role_members WHERE user_id=$1`,
 			`DELETE FROM reviews WHERE user_id=$1`,
 			`DELETE FROM item_comments WHERE user_id=$1`,
+			`DELETE FROM item_responses r USING list_items i WHERE i.id=r.item_id AND r.user_id=$1 AND i.kind IN ('text', 'textarea')`, // free text
 			`DELETE FROM item_assignees WHERE user_id=$1`,
 			`UPDATE list_items SET created_by=NULL WHERE created_by=$1`, // proposed dates stay, without author
 			`DELETE FROM list_invitees WHERE user_id=$1`,

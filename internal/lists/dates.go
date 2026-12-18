@@ -28,7 +28,7 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 		if err != nil {
 			return err
 		}
-		if def, _ := itemDef(l); !def.Answers() {
+		if def, _ := itemDef(l); !def.Answers() || !choiceKind(it.Kind) {
 			return apperr.BadRequest("err.answer")
 		}
 		opt, ok := findAnswer(itemAnswers(l, it), answer)
@@ -42,6 +42,9 @@ func (s *Service) Answer(ctx context.Context, p *auth.Principal, pid string, id 
 			return apperr.Forbidden("err.forbidden")
 		}
 		multiple, _ := l.Settings["multiple_answers"].(bool)
+		if def, _ := itemDef(l); def.ItemAnswers { // questionnaire: per question
+			multiple = it.Kind == "choices"
+		}
 		if multiple && answer != "" && checked == nil {
 			return apperr.BadRequest("err.answer")
 		}

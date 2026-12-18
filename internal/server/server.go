@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists/{id}/items/{iid}/move", s.user(s.moveItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/check", s.user(s.checkItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/answer", s.user(s.answerItem))
+	h("PUT /api/v1/lists/{id}/items/{iid}/response", s.user(s.respondItem))
 	h("POST /api/v1/lists/{id}/choose", s.user(s.chooseDate))
 	h("GET /api/v1/lists/{id}/event.ics", s.eventICS)
 	h("GET /api/v1/lists/{id}/calendar.ics", s.listICS)
@@ -1351,6 +1352,23 @@ func (s *Server) answerItem(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		return err
 	}
 	if err := s.Lists.Answer(r.Context(), p, r.PathValue("id"), id, in.Answer, in.Checked); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) respondItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	id, err := pathID(r, "iid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Value string `json:"value"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Respond(r.Context(), p, r.PathValue("id"), id, in.Value); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})
