@@ -694,7 +694,19 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/CreatedID"
+         "type": "object",
+         "required": [
+          "id"
+         ],
+         "properties": {
+          "id": {
+           "type": "integer"
+          },
+          "waiting": {
+           "type": "integer",
+           "description": "the list is full: place on the waiting list (1, 2, ...); missing = the entry has a place"
+          }
+         }
         }
        }
       }
@@ -3670,10 +3682,12 @@
         "type": "boolean"
        },
        "entry_count": {
-        "type": "integer"
+        "type": "integer",
+        "description": "entries with a place"
        },
        "my_entries": {
-        "type": "integer"
+        "type": "integer",
+        "description": "own entries, also waiting ones"
        },
        "expired": {
         "type": "boolean"
@@ -3734,6 +3748,10 @@
        "invited": {
         "type": "boolean",
         "description": "the caller joined through the invitation link"
+       },
+       "waiting_count": {
+        "type": "integer",
+        "description": "entries on the waiting list"
        }
       }
      }
@@ -3825,6 +3843,10 @@
         "type": "integer"
        }
       }
+     },
+     "waiting_count": {
+      "type": "integer",
+      "description": "entries on the waiting list"
      }
     }
    },
@@ -3890,6 +3912,10 @@
      "hidden": {
       "type": "boolean",
       "description": "Anonymous list: entry of someone else, without name"
+     },
+     "waiting": {
+      "type": "integer",
+      "description": "place on the waiting list (1, 2, ...); missing = has a place"
      }
     }
    },

@@ -75,8 +75,9 @@ type List struct {
 	CanRoles   bool      `json:"can_roles"`    // core.list.roles
 	CanReview  bool      `json:"can_review"`   // core.review.send
 	CanEnter   bool      `json:"can_enter"`
-	EntryCount int       `json:"entry_count"`
-	MyEntries  int       `json:"my_entries"`
+	EntryCount int       `json:"entry_count"`      // entries with a place
+	Waiting    int       `json:"waiting_count"`    // entries on the waiting list
+	MyEntries  int       `json:"my_entries"`       // own entries, also waiting ones
 	Invite     string    `json:"invite,omitempty"` // token of the invitation link (managers only)
 	Invited    bool      `json:"invited"`          // the caller came through the invitation link
 	deleted    bool
@@ -124,6 +125,7 @@ type Entry struct {
 	Mine      bool           `json:"mine"`
 	Deleted   bool           `json:"deleted,omitempty"` // the person deleted the account (entry anonymised)
 	Hidden    bool           `json:"hidden,omitempty"`  // anonymous list: someone else, without name
+	Waiting   int            `json:"waiting,omitempty"` // place on the waiting list (1, 2, …); 0 = has a place
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
@@ -486,8 +488,8 @@ func (s *Service) load(ctx context.Context, q db.Querier, p *auth.Principal, pid
 	if p != nil {
 		uid = p.UserID
 	}
-	if err := q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id=$1`, l.ID, uid).
-		Scan(&l.EntryCount, &l.MyEntries); err != nil {
+	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT waiting), count(*) FILTER (WHERE waiting), count(*) FILTER (WHERE user_id=$2)
+		FROM entries WHERE list_id=$1`, l.ID, uid).Scan(&l.EntryCount, &l.Waiting, &l.MyEntries); err != nil {
 		return nil, err
 	}
 	return l, nil
@@ -609,7 +611,10 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 				}
 			}
 		}
-		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)
+		if err := audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in); err != nil {
+			return err
+		}
+		return s.moveUp(ctx, tx, p, l.ID) // more places (or none limited any more): the waiting move up
 	})
 }
 
@@ -662,7 +667,8 @@ type Summary struct {
 	Confirmed  bool       `json:"confirmed"` // all requested reviews are confirmed
 	ClosesAt   *time.Time `json:"closes_at"`
 	Mine       bool       `json:"mine"`
-	EntryCount int        `json:"entry_count"`
+	EntryCount int        `json:"entry_count"`   // entries with a place
+	Waiting    int        `json:"waiting_count"` // entries on the waiting list
 	MyEntries  int        `json:"my_entries"`
 	MyRoles    []RoleRef  `json:"my_roles"`           // own roles in the list
 	Progress   *Progress  `json:"progress,omitempty"` // checklists
@@ -763,25 +769,26 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal) ([]Summary, e
 			}
 		}
 	}
-	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*), count(*) FILTER (WHERE user_id=$2) FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
+	counts, err := s.Pool.Query(ctx, `SELECT list_id, count(*) FILTER (WHERE NOT waiting), count(*) FILTER (WHERE waiting), count(*) FILTER (WHERE user_id=$2)
+		FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, ids, p.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer counts.Close()
-	byID := map[int64][2]int{}
+	byID := map[int64][3]int{}
 	for counts.Next() {
 		var id int64
-		var a, b int
-		if err := counts.Scan(&id, &a, &b); err != nil {
+		var a, w, b int
+		if err := counts.Scan(&id, &a, &w, &b); err != nil {
 			return nil, err
 		}
-		byID[id] = [2]int{a, b}
+		byID[id] = [3]int{a, w, b}
 	}
 	if err := counts.Err(); err != nil {
 		return nil, err
 	}
 	for i, id := range ids {
-		out[i].EntryCount, out[i].MyEntries = byID[id][0], byID[id][1]
+		out[i].EntryCount, out[i].Waiting, out[i].MyEntries = byID[id][0], byID[id][1], byID[id][2]
 	}
 	if err := s.todos(ctx, p, ids, visible, out); err != nil {
 		return nil, err
@@ -1008,13 +1015,13 @@ func hasCol(cols []Column, id string) bool {
 }
 
 // AddEntry adds an entry of p. The list row is locked, so limits hold
-// even when many people sign up at the same moment.
-func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, values map[string]any) (int64, error) {
+// even when many people sign up at the same moment. A full list with a
+// waiting list takes the entry onto it: wait is then its place there (1, 2, …).
+func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, values map[string]any) (id int64, wait int, err error) {
 	if p == nil {
-		return 0, apperr.Unauthorized("err.login_needed")
+		return 0, 0, apperr.Unauthorized("err.login_needed")
 	}
-	var id int64
-	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		l, err := s.load(ctx, tx, p, pid, true)
 		if err != nil {
 			return err
@@ -1025,7 +1032,7 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, v
 			}
 			return apperr.Forbidden("err.forbidden")
 		}
-		if l.EntryCount >= maxEntries {
+		if l.EntryCount+l.Waiting >= maxEntries {
 			return apperr.Conflict("err.full")
 		}
 		_, impl, ok := plugin.Type(l.Type)
@@ -1036,19 +1043,25 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, pid string, v
 		if err != nil {
 			return err
 		}
-		if err := impl.BeforeAdd(ctx, tx, plugin.EntryCheck{Settings: l.Settings, UserEntries: l.MyEntries, AllEntries: l.EntryCount}); err != nil {
+		waiting := false
+		if err := impl.BeforeAdd(ctx, tx, plugin.EntryCheck{Settings: l.Settings, UserEntries: l.MyEntries, AllEntries: l.EntryCount}); errors.Is(err, plugin.ErrWaitlist) {
+			waiting, wait = true, l.Waiting+1
+		} else if err != nil {
 			return err
 		}
 		data, _ := json.Marshal(v)
-		if err := tx.QueryRow(ctx, `INSERT INTO entries (list_id, user_id, "values") VALUES ($1,$2,$3) RETURNING id`, l.ID, p.UserID, data).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO entries (list_id, user_id, "values", waiting) VALUES ($1,$2,$3,$4) RETURNING id`, l.ID, p.UserID, data, waiting).Scan(&id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE lists SET updated_at=now() WHERE id=$1`, l.ID); err != nil {
 			return err
 		}
+		if waiting {
+			return audit.Log(ctx, tx, p.UserID, "entry.create", "entry", id, nil, map[string]any{"values": v, "waiting": wait})
+		}
 		return audit.Log(ctx, tx, p.UserID, "entry.create", "entry", id, nil, v)
 	})
-	return id, err
+	return id, wait, err
 }
 
 func (s *Service) entryForChange(ctx context.Context, tx pgx.Tx, p *auth.Principal, pid string, eid int64) (*List, map[string]any, error) {
@@ -1102,7 +1115,7 @@ func (s *Service) UpdateEntry(ctx context.Context, p *auth.Principal, pid string
 // DeleteEntry removes an entry; the audit log keeps its content.
 func (s *Service) DeleteEntry(ctx context.Context, p *auth.Principal, pid string, eid int64) error {
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		_, old, err := s.entryForChange(ctx, tx, p, pid, eid)
+		l, old, err := s.entryForChange(ctx, tx, p, pid, eid)
 		if err != nil {
 			return err
 		}
@@ -1112,7 +1125,10 @@ func (s *Service) DeleteEntry(ctx context.Context, p *auth.Principal, pid string
 		if _, err := tx.Exec(ctx, `DELETE FROM entries WHERE id=$1`, eid); err != nil {
 			return err
 		}
-		return audit.Log(ctx, tx, p.UserID, "entry.delete", "entry", eid, old, nil)
+		if err := audit.Log(ctx, tx, p.UserID, "entry.delete", "entry", eid, old, nil); err != nil {
+			return err
+		}
+		return s.moveUp(ctx, tx, p, l.ID) // a place may be free now
 	})
 }
 
@@ -1128,8 +1144,9 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 		uid = p.UserID
 	}
 	all := l.CanRead || (l.EntriesPublic && p != nil)
-	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, CASE WHEN u.kind='deleted' THEN '' ELSE u.email END, u.kind='deleted', e."values", e.created_at, e.updated_at
-		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND ($2 OR e.user_id=$3) ORDER BY e.id`, l.ID, all, uid)
+	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, CASE WHEN u.kind='deleted' THEN '' ELSE u.email END, u.kind='deleted', e."values", e.created_at, e.updated_at,
+		  CASE WHEN e.waiting THEN (SELECT count(*) FROM entries w WHERE w.list_id=e.list_id AND w.waiting AND w.id <= e.id) ELSE 0 END
+		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND ($2 OR e.user_id=$3) ORDER BY e.waiting, e.id`, l.ID, all, uid)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1137,7 +1154,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 	out := []Entry{}
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Deleted, &e.Values, &e.CreatedAt, &e.UpdatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Deleted, &e.Values, &e.CreatedAt, &e.UpdatedAt, &e.Waiting); err != nil {
 			return nil, nil, err
 		}
 		e.Mine = e.UserID == uid

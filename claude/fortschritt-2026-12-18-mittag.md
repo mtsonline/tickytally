@@ -19,9 +19,14 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
 - Branch `zeitzone`: Zeitzone im Profil (Migration 0017 `users.time_zone`, '' = automatisch:
   App in Gerätezeit, Mails in Europe/Vienna). Formulare rechnen `datetime-local` in die gewählte
   Zone um (`toZoneInput`/`fromZoneInput` in `i18n.js`); CSV-Export in der gewählten Zone.
+- Branch `warteliste`: Einstellung `waitlist` bei Anmeldelisten (Migration 0018 `entries.waiting`).
+  Volle Liste: neuer Eintrag kommt auf die Warteliste (`plugin.ErrWaitlist`), Antwort `waiting` = Platz.
+  `moveUp` (internal/lists/waitlist.go) vergibt freie Plätze der Reihe nach nach Löschen eines
+  Eintrags und nach Speichern der Liste; Mail „waitlist_up“. Weniger Plätze nehmen niemandem den Platz.
+  `entry_count` zählt nur Einträge mit Platz, `waiting_count` die Warteliste.
 
 ## Hinweise
-- Nächste Migration: 0018.
+- Nächste Migration: 0019.
 - Fehler in Formularen nicht beim `change` ausblenden: das Layout springt, der Klick auf
   „Weiter“ geht sonst verloren (Fehler erst bei der nächsten Prüfung neu setzen).
 - Wird die Schlusszeit entfernt, gibt es keine Nachricht; das Abo zeigt den Termin dann nicht mehr.
@@ -29,5 +34,5 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   standardmäßig nicht).
 
 ## Offen (freigegeben, in dieser Reihenfolge)
-6. Extras: Warteliste, Liste kopieren/Vorlage, Zusatzfragen bei Terminfindung, Rangfolge- und
+6. Extras: Liste kopieren/Vorlage, Zusatzfragen bei Terminfindung, Rangfolge- und
    Punkte-Abstimmung.

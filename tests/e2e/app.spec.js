@@ -418,6 +418,32 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
   const text = await (await file.createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'));
   expect(text).toContain('Name;E-Mail;Eingetragen;Name;Mitbringsel');
   expect(text).toContain('Salat');
+
+  // waiting list (own list): beyond the places entries wait and move up by themselves
+  await menu(page, 'Neue Anmeldeliste');
+  await page.getByLabel('Titel').fill('Kurs');
+  await moreSettings(page);
+  await page.getByLabel('Höchstens Einträge pro Person').fill('2');
+  await page.getByLabel('Plätze insgesamt (0 = unbegrenzt)').fill('1');
+  await page.getByLabel('Warteliste, wenn alle Plätze belegt sind').check();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Kurs' })).toBeVisible();
+  await page.getByLabel('Name').fill('Ada');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('cell', { name: 'Ada' })).toBeVisible();
+  await expect(page.getByText(/^Alle Plätze sind belegt\. Neue Einträge kommen auf die Warteliste/)).toBeVisible();
+  await page.getByLabel('Name').fill('Bob');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('#live')).toContainText('Dein Eintrag steht auf Platz 1 der Warteliste.');
+  const wait = page.locator('section.waitlist');
+  await expect(wait.getByRole('heading', { level: 2 })).toHaveText('Warteliste');
+  await expect(wait.getByRole('heading', { level: 3 })).toHaveText(/^Platz 1: /);
+  await expect(page.getByText('1 auf der Warteliste')).toBeVisible();
+  await checkA11y(page, 'waiting list');
+  await page.getByRole('button', { name: 'Eintrag 1 löschen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(wait).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Bob' })).toBeVisible();
 });
 
 test('guest signs up on a public list without account', async ({ page, browser }) => {

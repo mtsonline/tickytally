@@ -86,6 +86,10 @@ var Kinds = []Kind{
 		"de": {"Abstimmung beendet: {{title}}", "Hallo,\n\ndie Abstimmung „{{title}}“ ist beendet. Das Ergebnis siehst du hier:\n\n{{link}}\n"},
 		"en": {"Poll ended: {{title}}", "Hello,\n\nthe poll \"{{title}}\" has ended. See the result here:\n\n{{link}}\n"},
 	}},
+	{Key: "waitlist_up", Vars: []string{"title", "link"}, Default: map[string]Text{
+		"de": {"Du hast einen Platz: {{title}}", "Hallo,\n\nin der Liste „{{title}}“ ist ein Platz frei geworden. Dein Eintrag von der Warteliste hat ihn bekommen.\n\n{{link}}\n"},
+		"en": {"You have a place: {{title}}", "Hello,\n\na place became free in the list \"{{title}}\". Your entry from the waiting list got it.\n\n{{link}}\n"},
+	}},
 }
 
 // Get returns the kind with the key.

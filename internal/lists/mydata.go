@@ -109,7 +109,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 		}
 	}
 	// entries with column labels (also of removed columns; unknown ids stay as they are)
-	rows, err = tx.Query(ctx, `SELECT l.public_id, l.title, l.columns, l.removed_columns, e."values", e.created_at, e.updated_at
+	rows, err = tx.Query(ctx, `SELECT l.public_id, l.title, l.columns, l.removed_columns, e."values", e.created_at, e.updated_at, e.waiting
 		FROM entries e JOIN lists l ON l.id=e.list_id WHERE e.user_id=$1 ORDER BY e.created_at, e.id`, p.UserID)
 	if err != nil {
 		return nil, err
@@ -121,7 +121,8 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 		var cols, removed []Column
 		var vals map[string]any
 		var created, updated time.Time
-		if err := rows.Scan(&id, &title, &cols, &removed, &vals, &created, &updated); err != nil {
+		var waiting bool
+		if err := rows.Scan(&id, &title, &cols, &removed, &vals, &created, &updated, &waiting); err != nil {
 			return nil, err
 		}
 		label := map[string]string{}
@@ -138,7 +139,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			}
 			named[k] = v
 		}
-		d.Entries = append(d.Entries, map[string]any{"list_id": id, "list_title": title, "values": named, "created_at": created, "updated_at": updated})
+		d.Entries = append(d.Entries, map[string]any{"list_id": id, "list_title": title, "values": named, "created_at": created, "updated_at": updated, "waiting_list": waiting})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

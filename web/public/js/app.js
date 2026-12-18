@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=41';
-import { api, get, post, put, del, ApiError } from './api.js?v=41';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=41';
-import * as passkey from './passkey.js?v=41';
-import * as notify from './notify.js?v=41';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=42';
+import { api, get, post, put, del, ApiError } from './api.js?v=42';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=42';
+import * as passkey from './passkey.js?v=42';
+import * as notify from './notify.js?v=42';
 
-export const APP_VERSION = '41';
+export const APP_VERSION = '42';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -492,8 +492,8 @@ function entryForm(list, entry, onDone) {
     try {
       const values = readValues(inputs, list.columns);
       if (entry) await put(`/lists/${list.id}/entries/${entry.id}`, { values });
-      else await post(`/lists/${list.id}/entries`, { values });
-      announce(entry ? t('entry.saved') : t('entry.added'));
+      const r = entry ? null : await post(`/lists/${list.id}/entries`, { values });
+      announce(entry ? t('entry.saved') : r?.waiting ? t('waitlist.added', { n: r.waiting }) : t('entry.added'));
       onDone();
     } catch (e) {
       formError(err, e, list.columns);
@@ -536,23 +536,28 @@ async function showList(id, editEntry) {
   const info = h('p', { class: 'muted no-print' }, [
     listStatus(list), ' · ', t('list.by', { owner: list.owner }),
     ' · ', t('list.entries_n', { n: list.entry_count }),
-    list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '']);
+    list.settings.capacity ? [' · ', t('list.capacity', { free: Math.max(0, list.settings.capacity - list.entry_count), n: list.settings.capacity })] : '',
+    list.waiting_count ? [' · ', t('waitlist.count', { n: list.waiting_count })] : '']);
   const parts = [info];
   if (list.description) parts.push(h('p', { class: 'description' }, list.description));
   parts.push(...listActions(list));
   const reload = () => showList(id);
   const max = list.settings.per_user_max || 0;
+  const full = !!list.settings.capacity && list.entry_count >= list.settings.capacity;
+  const placed = entries.filter(e => !e.waiting), waiting = entries.filter(e => e.waiting);
   if (!state.me) {
     parts.push(h('p', { class: 'no-print' }, list.allow_guests ? t('list.guest_hint') : t('list.login_hint')), ...loginForm({ list: list.allow_guests ? id : '', next: `/l/${id}` }));
   } else if (editEntry) {
     parts.push(entryForm(list, editEntry, reload));
-  } else if (list.can_enter && (!max || list.my_entries < max) && !(list.settings.capacity && list.entry_count >= list.settings.capacity)) {
+  } else if (list.can_enter && (!max || list.my_entries < max) && (!full || list.settings.waitlist)) {
+    if (full) parts.push(h('p', { class: 'notice no-print' }, t('waitlist.full_hint')));
     parts.push(entryForm(list, null, reload));
   } else if (list.can_enter) {
     parts.push(h('p', { class: 'notice no-print' }, list.my_entries >= max && max ? t('entry.max_reached', { n: max }) : t('err.full')));
   }
-  parts.push(entriesTable(list, entries, reload));
-  if (list.settings.summary && entries.length) parts.push(summarySection(list, entries));
+  parts.push(entriesTable(list, placed, reload));
+  if (waiting.length) parts.push(waitlistSection(list, waiting, reload));
+  if (list.settings.summary && placed.length) parts.push(summarySection(list, placed));
   if (missing && missing.length) {
     parts.push(h('section', { class: 'no-print' }, h('h2', {}, t('list.missing_title')), h('ul', {}, missing.map(m => h('li', {}, t('list.missing_item', { name: m.name, email: m.email, n: m.missing }))))));
   }
@@ -674,6 +679,20 @@ function confirmDialog(title, text, okLabel, action) {
   const dlg = dialog(title, [h('p', {}, text), err], [
     h('button', { class: 'btn danger', onclick: async () => { try { await action(); dlg.close(); } catch (e) { formError(err, e); } } }, okLabel),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+}
+
+// the waiting list under the entries: in order, each with its place; it moves up by itself
+function waitlistSection(list, waiting, reload) {
+  const showWho = list.can_read || list.entries_public;
+  const who = (e) => e.hidden ? t('anon.someone') : e.deleted ? t('entries.deleted_person') : e.name || (list.can_read && e.email) || t('entries.no_name');
+  return h('section', { class: 'waitlist' }, h('h2', {}, t('waitlist.title')),
+    h('p', { class: 'help' }, t('waitlist.help')),
+    h('ol', { class: 'cards entries', role: 'list' }, waiting.map(e => h('li', {},
+      h('h3', {}, t('waitlist.place', { n: e.waiting }), ': ', showWho ? who(e) : t('waitlist.yours')),
+      h('dl', {}, list.columns.map(c => [h('dt', {}, c.label), h('dd', {}, valueText(c, e.values[c.id]) || '–')])),
+      (e.mine && list.can_enter) || list.can_edit_all ? h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small', 'aria-label': t('waitlist.edit_n', { n: e.waiting }), onclick: () => showList(list.id, e) }, t('edit')),
+        h('button', { class: 'btn small danger', 'aria-label': t('waitlist.delete_n', { n: e.waiting }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : null))));
 }
 
 function deleteEntry(list, e, reload) {
