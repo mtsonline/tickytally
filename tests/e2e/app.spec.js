@@ -63,7 +63,7 @@ test('a login link works once and only after the click on the page', async ({ pa
   await page.goto('/#/login/' + token);
   await checkA11y(page, 'confirm login');
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
   // after a mail-link login a passkey is offered once per device
   const offer = page.getByRole('dialog', { name: 'Passkey für dieses Gerät speichern?' });
   await expect(offer).toBeVisible();
@@ -78,7 +78,7 @@ test('a login link works once and only after the click on the page', async ({ pa
   await push.getByRole('button', { name: 'Nein, danke' }).click();
   await expect(push).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page.getByRole('dialog')).toHaveCount(0); // never asked again
   await menu(page, 'Abmelden', 'button');
@@ -178,7 +178,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await menu(page, 'Abmelden', 'button');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
   await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
 });
 
 test('admin creates a group and a user', async ({ page }) => {
@@ -190,7 +190,15 @@ test('admin creates a group and a user', async ({ page }) => {
   await page.keyboard.press('Control+m');
   await expect(page.getByRole('dialog', { name: 'Tickytally' })).toBeVisible();
   await expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('link', { name: 'Listen' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Übersicht' })).toBeFocused();
+  // "Neue Liste" opens the list types in alphabetical order
+  const newList = page.getByRole('button', { name: 'Neue Liste' });
+  await expect(newList).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('link', { name: 'Neue Anmeldeliste' })).toBeHidden();
+  await newList.click();
+  await expect(newList).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#nav-new a')).toHaveText(['Abstimmung', 'Anmeldeliste', 'Checkliste', 'Terminfindung', 'Umfrage (einfach)', 'Umfrage (komplex)']);
+  await expect(page.getByRole('link', { name: 'Neue Anmeldeliste' })).toBeVisible();
   await checkA11y(page, 'menu');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Tickytally' })).toBeHidden();
@@ -355,6 +363,7 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
 
 test('guest signs up on a public list without account', async ({ page, browser }) => {
   await loginByMail(page, 'admin@example.com');
+  await menu(page, 'Listen');
   await page.getByRole('link', { name: 'Sommerfest' }).click();
   const url = page.url();
   const guest = await (await browser.newContext({ locale: 'de-AT' })).newPage();
@@ -402,7 +411,7 @@ test('guest signs up on a public list without account', async ({ page, browser }
 test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await loginByMail(page, 'bea@example.com'); // per address only 5 links per hour (also in tests)
-  for (const name of ['Sommerfest', 'Neue Anmeldeliste', 'Profil', 'Listen']) {
+  for (const name of ['Listen', 'Sommerfest', 'Neue Anmeldeliste', 'Profil', 'Übersicht']) {
     if (name === 'Sommerfest') await page.getByRole('link', { name }).first().click();
     else await menu(page, name);
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
@@ -688,7 +697,9 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await menu(page, 'Listen');
   await expect(page.getByText(/0 von 2 erledigt/)).toBeVisible();
-  // start page: points assigned to me are open for me
+  await expect(page.locator('section.todo')).toHaveCount(0); // open points are on the overview
+  // overview: points assigned to me are open for me
+  await menu(page, 'Übersicht');
   const todo = page.locator('section.todo');
   await expect(todo.getByRole('heading', { level: 2, name: /Für dich offen/ })).toBeVisible();
   await expect(todo.getByRole('link', { name: 'Aufbau' })).toBeVisible();
