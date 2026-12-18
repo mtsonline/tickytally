@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -204,6 +205,11 @@ func checkSettingDef(s Setting) error {
 		if !ok || !s.hasOption(d) {
 			return fmt.Errorf("setting %s: default must be one of the options", s.Key)
 		}
+	case "text":
+		d, ok := s.Default.(string)
+		if !ok || s.Max == nil || *s.Max < 1 || utf8.RuneCountInString(d) > *s.Max {
+			return fmt.Errorf("setting %s: text needs max and a default string not longer than max", s.Key)
+		}
 	}
 	if s.Type != "choice" && len(s.Options) > 0 {
 		return fmt.Errorf("setting %s: options only for choice", s.Key)
@@ -306,6 +312,16 @@ func Settings(def ListTypeDef, in map[string]any) (map[string]any, error) {
 		case "choice":
 			c, ok := v.(string)
 			if !ok || !s.hasOption(c) {
+				return nil, fmt.Errorf("%s", s.Key)
+			}
+			out[s.Key] = c
+		case "text": // free text, e.g. the thank-you text of a questionnaire
+			c, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s", s.Key)
+			}
+			c = strings.TrimSpace(strings.ReplaceAll(c, "\r\n", "\n"))
+			if !utf8.ValidString(c) || utf8.RuneCountInString(c) > *s.Max {
 				return nil, fmt.Errorf("%s", s.Key)
 			}
 			out[s.Key] = c

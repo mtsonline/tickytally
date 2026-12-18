@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mtsonline/tickytally/internal/auth"
@@ -28,6 +29,7 @@ func TestInvalidManifests(t *testing.T) {
 		"default list perm":     `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["core"],"permissions":[{"key":"x.y","scope":"list","default":true,"label":{"de":"a","en":"a"}}]}`,
 		"list create_perm":      `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","scope":"list","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create"}]}`,
 		"bad version":           `{"id":"x","name":{"de":"x","en":"x"},"version":"1","kinds":["core"]}`,
+		"text without max":      `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"text","default":"","label":{"de":"a","en":"a"}}]}]}`,
 		"choice default":        `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"choice","options":[{"value":"a","label":{"de":"a","en":"a"}},{"value":"b","label":{"de":"b","en":"b"}}],"default":"c","label":{"de":"a","en":"a"}}]}]}`,
 		"options on boolean":    `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"boolean","options":[{"value":"a","label":{"de":"a","en":"a"}},{"value":"b","label":{"de":"b","en":"b"}}],"default":true,"label":{"de":"a","en":"a"}}]}]}`,
 		"setting twice":         `{"id":"x","name":{"de":"x","en":"x"},"version":"1.0.0","kinds":["list_type"],"permissions":[{"key":"x.create","label":{"de":"a","en":"a"}}],"list_types":[{"id":"t","label":{"de":"a","en":"a"},"create_perm":"x.create","settings":[{"key":"v","type":"boolean","default":true,"label":{"de":"a","en":"a"}},{"key":"v","type":"boolean","default":true,"label":{"de":"a","en":"a"}}]}]}`,
@@ -66,6 +68,19 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("%v %v", s, err)
 	}
 	for _, in := range []map[string]any{{"per_user_max": 0.0}, {"per_user_max": 1.5}, {"per_user_max": "3"}, {"other": 1.0}} {
+		if _, err := plugin.Settings(def, in); err == nil {
+			t.Errorf("accepted %v", in)
+		}
+	}
+}
+
+func TestTextSetting(t *testing.T) {
+	def, _, _ := plugin.Type("survey_complex")
+	s, err := plugin.Settings(def, map[string]any{"thanks": "  Danke fürs Mitmachen!\r\nBis bald  "})
+	if err != nil || s["thanks"] != "Danke fürs Mitmachen!\nBis bald" || s["one_per_page"] != false || s["auto_advance"] != true {
+		t.Fatalf("%v %v", s, err)
+	}
+	for _, in := range []map[string]any{{"thanks": 3.0}, {"thanks": strings.Repeat("ä", 1001)}} {
 		if _, err := plugin.Settings(def, in); err == nil {
 			t.Errorf("accepted %v", in)
 		}

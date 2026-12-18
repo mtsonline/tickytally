@@ -250,6 +250,46 @@
               }
             }
           ]
+        },
+        {
+          "key": "one_per_page",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Jede Frage auf eigener Seite",
+            "en": "Each question on its own page"
+          },
+          "help": {
+            "de": "Sonst trennt nur „Neue Seite“ die Seiten. Oben steht immer „Seite x von y“.",
+            "en": "Otherwise only \"New page\" separates the pages. \"Page x of y\" is always shown at the top."
+          }
+        },
+        {
+          "key": "auto_advance",
+          "type": "boolean",
+          "default": true,
+          "label": {
+            "de": "Nach einer Antwort automatisch weiter",
+            "en": "Go on automatically after an answer"
+          },
+          "help": {
+            "de": "Nur auf Seiten mit einer einzigen Frage mit einer Antwort (Auswahl, Ja/Nein, Skala) und nur nach Tippen oder Klicken, nie bei Bedienung mit der Tastatur.",
+            "en": "Only on pages with a single question with one answer (choice, yes/no, scale) and only after a tap or click, never when using the keyboard."
+          }
+        },
+        {
+          "key": "thanks",
+          "type": "text",
+          "max": 1000,
+          "default": "",
+          "label": {
+            "de": "Dankestext am Ende",
+            "en": "Thank-you text at the end"
+          },
+          "help": {
+            "de": "Erscheint nach „Fertig“. Leer: ein kurzer Standardtext.",
+            "en": "Shown after \"Done\". Empty: a short default text."
+          }
         }
       ]
     }
