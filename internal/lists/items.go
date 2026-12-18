@@ -76,6 +76,12 @@ type Item struct {
 	MayCheck    bool           `json:"may_check"`
 	Own         bool           `json:"own"` // date finding: the caller proposed it (may change and delete it)
 	Comments    []Comment      `json:"comments"`
+	// questionnaire (complex survey)
+	Kind     string          `json:"kind"`               // choice, choices, yesno, scale, number, date, text, textarea, section, page
+	Required bool            `json:"required"`           // must be answered before going on
+	Config   *QuestionConfig `json:"config,omitempty"`   // scale and number limits
+	MyValue  string          `json:"my_value,omitempty"` // own free answer
+	Values   []Response      `json:"values,omitempty"`   // free answers (names as for checks)
 }
 
 // ItemsView is a checklist with its points and the progress.
@@ -115,6 +121,10 @@ type ItemInput struct {
 	Capacity    int          `json:"capacity"`  // date finding, survey: places (0 = unlimited)
 	Assignees   []string     `json:"assignees"` // e-mail addresses of existing accounts
 	Answers     []DateAnswer `json:"answers"`   // complex survey: answer options of the point (nil keeps them)
+	// questionnaire (complex survey)
+	Kind     string          `json:"kind"`
+	Required bool            `json:"required"`
+	Config   *QuestionConfig `json:"config"`
 }
 
 // anonymity of a list: anonymous (names only for managers) and secret
@@ -200,17 +210,24 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if def.Dates() {
 		order = "starts_at, id"
 	}
-	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity, answers FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
+	rows, err := q.Query(ctx, `SELECT id, title, description, due_at, starts_at, ends_at, chosen, coalesce(created_by, 0), capacity, answers,
+		kind, required, config FROM list_items WHERE list_id=$1 ORDER BY `+order, l.ID)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
 		it := Item{Assignees: []Person{}, Checkers: []Person{}, Comments: []Comment{}}
 		var by int64
-		var answers []byte
-		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity, &answers)
+		var answers, config []byte
+		err := r.Scan(&it.ID, &it.Title, &it.Description, &it.DueAt, &it.StartsAt, &it.EndsAt, &it.Chosen, &by, &it.Capacity, &answers,
+			&it.Kind, &it.Required, &config)
 		it.Own = me != 0 && by == me
-		if err == nil && def.ItemAnswers {
+		if err == nil && len(config) > 0 {
+			err = json.Unmarshal(config, &it.Config)
+		}
+		if err == nil && def.ItemAnswers && it.Kind == "yesno" {
+			it.Answers = slices.Clone(yesNoAnswers)
+		} else if err == nil && def.ItemAnswers && choiceKind(it.Kind) {
 			if len(answers) > 0 {
 				err = json.Unmarshal(answers, &it.Answers) // a fresh slice: defaultAnswers stays untouched
 			} else {
@@ -359,6 +376,40 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if def.ItemAnswers { // free answers of a questionnaire
+		rows, err = q.Query(ctx, `SELECT r.item_id, u.id, u.name, u.email, u.kind, r.at, r.value FROM item_responses r JOIN list_items i ON i.id=r.item_id
+			JOIN users u ON u.id=r.user_id WHERE i.list_id=$1 ORDER BY r.at, r.item_id`, l.ID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var item, id int64
+			var name, email, kind, value string
+			var at time.Time
+			if err := rows.Scan(&item, &id, &name, &email, &kind, &at, &value); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			it := idx[item]
+			if it == nil || !valueKind(it.Kind) {
+				continue
+			}
+			if id == me {
+				it.MyValue = value
+			} else if v.ResultsHidden {
+				continue // only the own answer until the end
+			}
+			who := Person{Hidden: true}
+			if names || id == me {
+				who = person(id, name, email, kind, &at)
+			}
+			it.Values = append(it.Values, Response{Who: who, Value: value})
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	if poll {
 		best, voters := 0, map[int64]bool{}
 		rows, err := q.Query(ctx, `SELECT DISTINCT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1`, l.ID)
@@ -431,7 +482,7 @@ func (s *Service) itemsView(ctx context.Context, q db.Querier, p *auth.Principal
 				it.Checkers = mine
 			}
 			it.ForMe = true
-			it.MayCheck = l.CanEnter && !chosen // answers are closed once the date is fixed
+			it.MayCheck = l.CanEnter && !chosen && it.Kind != "section" && it.Kind != "page" // answers are closed once the date is fixed
 			it.Done = it.Chosen
 			it.Own = it.Own && !chosen && othersPropose(l) && l.CanEnter
 		}
@@ -491,9 +542,12 @@ func (s *Service) manageItems(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 }
 
 func cleanItem(in *ItemInput, def plugin.ListTypeDef) error {
+	if err := cleanQuestion(in, def); err != nil {
+		return err
+	}
 	in.Title = strings.TrimSpace(in.Title)
 	in.Description = strings.TrimSpace(in.Description)
-	if (in.Title == "" && !def.Dates()) || len([]rune(in.Title)) > 200 {
+	if (in.Title == "" && !def.Dates() && in.Kind != "page") || len([]rune(in.Title)) > 200 {
 		return apperr.BadRequest("err.item_title")
 	}
 	if def.Dates() && (in.StartsAt == nil || (in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt))) {
@@ -618,21 +672,37 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return apperr.Conflict("err.too_many_items")
 			}
 			action = "item.create"
-			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by, capacity)
-				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0), $8) RETURNING id`,
-				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p), in.Capacity).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO list_items (list_id, pos, title, description, due_at, starts_at, ends_at, created_by, capacity, kind, required, config)
+				VALUES ($1, coalesce((SELECT max(pos)+1 FROM list_items WHERE list_id=$1), 0), $2, $3, $4, $5, $6, nullif($7, 0), $8, $9, $10, $11) RETURNING id`,
+				l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, uid(p), in.Capacity, in.Kind, in.Required, configJSON(in.Config)).Scan(&id)
 		} else {
-			var tag interface{ RowsAffected() int64 }
-			tag, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, capacity=$8, updated_at=now() WHERE id=$1 AND list_id=$2`,
-				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, in.Capacity)
-			if err == nil && tag.RowsAffected() == 0 {
+			var kind string
+			err = tx.QueryRow(ctx, `SELECT kind FROM list_items WHERE id=$1 AND list_id=$2 FOR UPDATE`, id, l.ID).Scan(&kind)
+			if errors.Is(err, pgx.ErrNoRows) {
 				return apperr.NotFound("err.not_found")
 			}
+			if err != nil {
+				return err
+			}
+			ok, err := kindChangeAllowed(ctx, tx, id, kind, in.Kind)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return apperr.Conflict("err.question_kind_used")
+			}
+			_, err = tx.Exec(ctx, `UPDATE list_items SET title=$3, description=$4, due_at=$5, starts_at=$6, ends_at=$7, capacity=$8,
+				kind=$9, required=$10, config=$11, updated_at=now() WHERE id=$1 AND list_id=$2`,
+				id, l.ID, in.Title, in.Description, in.DueAt, in.StartsAt, in.EndsAt, in.Capacity, in.Kind, in.Required, configJSON(in.Config))
 		}
 		if err != nil {
 			return err
 		}
-		if def.ItemAnswers && in.Answers != nil { // complex survey: the point's own answer options
+		if def.ItemAnswers && (!choiceKind(in.Kind) || in.Kind == "yesno") { // no own answer options
+			if _, err := tx.Exec(ctx, `UPDATE list_items SET answers=NULL WHERE id=$1`, id); err != nil {
+				return err
+			}
+		} else if def.ItemAnswers && in.Answers != nil { // complex survey: the point's own answer options
 			var raw []byte
 			if err := tx.QueryRow(ctx, `SELECT answers FROM list_items WHERE id=$1`, id).Scan(&raw); err != nil {
 				return err

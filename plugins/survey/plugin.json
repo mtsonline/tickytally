@@ -183,19 +183,6 @@
           }
         },
         {
-          "key": "multiple_answers",
-          "type": "boolean",
-          "default": false,
-          "label": {
-            "de": "Mehrfachauswahl",
-            "en": "Several answers"
-          },
-          "help": {
-            "de": "Pro Punkt können mehrere Antworten gewählt werden (Kontrollkästchen statt Auswahl).",
-            "en": "Several answers can be picked per point (checkboxes instead of a choice)."
-          }
-        },
-        {
           "key": "anonymous",
           "type": "boolean",
           "default": false,

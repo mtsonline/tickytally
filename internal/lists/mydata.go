@@ -27,6 +27,7 @@ type MyData struct {
 	Entries    []map[string]any `json:"entries"`
 	Reviews    []map[string]any `json:"reviews"`
 	Checks     []map[string]any `json:"checks"`     // own checks in checklists
+	Responses  []map[string]any `json:"responses"`  // own free answers in questionnaires
 	Comments   []map[string]any `json:"comments"`   // own comments in checklists
 	Assigned   []map[string]any `json:"assigned"`   // points assigned to the caller
 	Proposed   []map[string]any `json:"proposed"`   // dates the caller proposed in others' date findings
@@ -90,6 +91,8 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			WHERE r.user_id=$1 ORDER BY r.requested_at`},
 		{&d.Checks, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS item, m.at FROM item_marks m
 			JOIN list_items i ON i.id=m.item_id JOIN lists l ON l.id=i.list_id WHERE m.user_id=$1 ORDER BY m.at`},
+		{&d.Responses, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS question, r.value, r.at FROM item_responses r
+			JOIN list_items i ON i.id=r.item_id JOIN lists l ON l.id=i.list_id WHERE r.user_id=$1 ORDER BY r.at`},
 		{&d.Comments, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS item, c.body, c.created_at FROM item_comments c
 			JOIN list_items i ON i.id=c.item_id JOIN lists l ON l.id=i.list_id WHERE c.user_id=$1 ORDER BY c.created_at`},
 		{&d.Assigned, `SELECT l.public_id AS list_id, l.title AS list_title, i.title AS item FROM item_assignees a

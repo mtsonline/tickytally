@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -136,6 +137,10 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 		"de": {"Punkt", "Beschreibung", "Fällig", "Zugewiesen", "Erledigt", "Abgehakt von", "Kommentare"},
 		"en": {"Point", "Description", "Due", "Assigned", "Done", "Checked by", "Comments"},
 	}[lang]
+	def, _ := itemDef(l)
+	if def.ItemAnswers {
+		head = append(head, map[string]string{"de": "Antworten", "en": "Answers"}[lang])
+	}
 	if err := cw.Write(head); err != nil {
 		return err
 	}
@@ -163,10 +168,52 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 		}
 		row := []string{csvCell(it.Title), csvCell(it.Description), due, csvCell(who(it.Assignees, false)),
 			cellText(Column{}, it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
+		if def.ItemAnswers {
+			row = append(row, csvCell(answersText(l, &it, lang, func(x Person) string { return who([]Person{x}, false) })))
+		}
 		if err := cw.Write(row); err != nil {
 			return err
 		}
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// answersText sums up the answers to a question of a questionnaire:
+// per answer option the count and, if visible, the names; free answers with
+// the name if visible.
+func answersText(l *List, it *Item, lang string, name func(Person) string) string {
+	builtin := map[string]map[string]string{"de": {"yes": "Ja", "maybe": "Vielleicht", "no": "Nein"}, "en": {"yes": "Yes", "maybe": "Maybe", "no": "No"}}[lang]
+	var parts []string
+	if valueKind(it.Kind) {
+		for _, r := range it.Values {
+			if r.Who.Hidden {
+				parts = append(parts, r.Value)
+			} else {
+				parts = append(parts, name(r.Who)+": "+r.Value)
+			}
+		}
+		return strings.Join(parts, "; ")
+	}
+	if !choiceKind(it.Kind) {
+		return ""
+	}
+	for _, a := range itemAnswers(l, it) {
+		label := a.Label
+		if label == "" {
+			label = builtin[a.ID]
+		}
+		var who []string
+		for _, c := range it.Checkers {
+			if slices.Contains(c.Answers, a.ID) {
+				who = append(who, name(c))
+			}
+		}
+		part := label + ": " + strconv.Itoa(it.Counts[a.ID])
+		if len(who) > 0 {
+			part += " (" + strings.Join(who, ", ") + ")"
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
 }

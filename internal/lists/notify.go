@@ -74,7 +74,8 @@ func (s *Service) sendOneReminder(ctx context.Context) (int, error) {
 		counts := `SELECT user_id, count(*) n FROM entries WHERE list_id=$1 GROUP BY user_id`
 		if model != "entries" { // checklists, date finding, polls: own checks, answers or votes
 			need = 1
-			counts = `SELECT m.user_id, count(*) n FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1 GROUP BY m.user_id`
+			counts = `SELECT x.user_id, count(*) n FROM (SELECT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
+				UNION ALL SELECT r.user_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1) x GROUP BY x.user_id`
 		}
 		rows, err := tx.Query(ctx, `WITH counts AS (`+counts+`),
 			people AS (
@@ -356,7 +357,8 @@ func (s *Service) RemindNow(ctx context.Context, p *auth.Principal, pid string) 
 		}
 		reacted := `(SELECT count(*) FROM entries e WHERE e.list_id=$1 AND e.user_id=u.id) >= $3`
 		if model != "entries" {
-			reacted = `EXISTS (SELECT 1 FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1 AND m.user_id=u.id) AND $3 > 0`
+			reacted = `(EXISTS (SELECT 1 FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1 AND m.user_id=u.id)
+				OR EXISTS (SELECT 1 FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1 AND r.user_id=u.id)) AND $3 > 0`
 		}
 		rows, err := tx.Query(ctx, `WITH people AS (
 			  SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
@@ -569,6 +571,7 @@ func (s *Service) notifyClosesChanged(ctx context.Context, tx pgx.Tx, p *auth.Pr
 		  UNION SELECT ug.user_id FROM role_members m JOIN user_groups ug ON ug.group_id=m.group_id WHERE m.list_id=$1
 		  UNION SELECT user_id FROM entries WHERE list_id=$1 AND user_id IS NOT NULL
 		  UNION SELECT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
+		  UNION SELECT r.user_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1
 		  UNION SELECT owner_id FROM lists WHERE id=$1)
 		SELECT u.email, u.lang FROM people pp JOIN users u ON u.id=pp.user_id
 		WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id <> $3 ORDER BY u.id`, l.ID, l.Visibility, p.UserID)

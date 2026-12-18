@@ -927,9 +927,10 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByLabel('Titel').fill('Ausflug');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Ausflug' })).toBeVisible();
-  await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
-  const cd = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
-  await cd.getByRole('textbox', { name: 'Punkt', exact: true }).fill('Ziel');
+  await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+  const cd = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+  await expect(cd.getByLabel('Art', { exact: true })).toHaveValue('choice');
+  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Ziel');
   await cd.getByRole('button', { name: 'Löschen Nein' }).click();
   for (const [old, name, counts] of [['Ja', 'Berg', true], ['Vielleicht', 'See', true]]) {
     await cd.getByRole('button', { name: `Bearbeiten ${old}` }).click();
@@ -946,6 +947,35 @@ test('entries: search, sort and card view', async ({ page }) => {
   const goal = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'Ziel' }) });
   await goal.getByRole('radio', { name: 'See' }).check();
   await expect(goal.getByText('Berg 0 · See 1')).toBeVisible();
+  // questionnaire: other kinds of questions, saved right away
+  await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+  await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Skala' });
+  await expect(cd.getByRole('group', { name: 'Skala' })).toBeVisible();
+  await expect(cd.getByRole('heading', { name: 'Antwortmöglichkeiten' })).toBeHidden();
+  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Wie schön?');
+  await cd.getByLabel('Beschriftung des niedrigsten Werts').fill('gar nicht');
+  await cd.getByLabel('Beschriftung des höchsten Werts').fill('sehr');
+  await cd.getByLabel('Pflichtfrage').check();
+  await checkA11y(page, 'question dialog scale');
+  await cd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(cd).toBeHidden();
+  await page.getByRole('button', { name: 'Frage hinzufügen' }).click();
+  await cd.getByLabel('Art', { exact: true }).selectOption({ label: 'Text (lang)' });
+  await cd.getByRole('textbox', { name: 'Frage', exact: true }).fill('Anmerkungen');
+  await cd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(cd).toBeHidden();
+  const nice = page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: /Wie schön\?/ }) });
+  await expect(nice.getByRole('heading', { level: 2 })).toHaveText('Wie schön? * (Pflichtfrage)');
+  await expect(nice.getByText('1 = gar nicht, 5 = sehr')).toBeVisible();
+  await nice.getByRole('radio', { name: '4' }).check();
+  await expect(page.locator('#live')).toContainText('Antwort zu „Wie schön?“ gespeichert.');
+  const notes = page.getByRole('textbox', { name: 'Deine Antwort' });
+  await notes.fill('Gerne wieder!');
+  await notes.blur();
+  await expect(page.locator('#live')).toContainText('Antwort zu „Anmerkungen“ gespeichert.');
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Deine Antwort' })).toHaveValue('Gerne wieder!');
+  await expect(nice.getByText('1 Antwort · Durchschnitt 4,0 · 1: 0 · 2: 0 · 3: 0 · 4: 1 · 5: 0')).toBeVisible();
   await checkA11y(page, 'complex survey');
   // chart view: bars with the numbers as text; the most given answer is named
   await page.getByRole('radio', { name: 'Diagramm' }).check();

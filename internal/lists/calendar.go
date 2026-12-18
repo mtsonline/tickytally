@@ -23,6 +23,7 @@ func (s *Service) Calendar(ctx context.Context, p *auth.Principal) (string, erro
 		  OR EXISTS (SELECT 1 FROM entries e WHERE e.list_id=l.id AND e.user_id=$1)
 		  OR EXISTS (SELECT 1 FROM list_invitees i WHERE i.list_id=l.id AND i.user_id=$1)
 		  OR EXISTS (SELECT 1 FROM list_items i JOIN item_marks m ON m.item_id=i.id WHERE i.list_id=l.id AND m.user_id=$1)
+		  OR EXISTS (SELECT 1 FROM list_items i JOIN item_responses r ON r.item_id=i.id WHERE i.list_id=l.id AND r.user_id=$1)
 		  OR EXISTS (SELECT 1 FROM list_items i JOIN item_assignees a ON a.item_id=i.id WHERE i.list_id=l.id AND a.user_id=$1))
 		ORDER BY l.id LIMIT 1000`, p.UserID, p.Groups)
 	if err != nil {

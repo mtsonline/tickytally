@@ -3146,6 +3146,57 @@
      }
     }
    }
+  },
+  "/lists/{id}/items/{iid}/response": {
+   "put": {
+    "operationId": "respondItem",
+    "summary": "Questionnaire: set the own answer to a scale, number, date or text question (empty removes it). Scale: whole number within min and max; number within the limits; date YYYY-MM-DD; short text up to 500 characters in one line, long text up to 5000.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "iid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "value"
+        ],
+        "properties": {
+         "value": {
+          "type": "string",
+          "maxLength": 5000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -4565,6 +4616,46 @@
        }
       },
       "description": "Complex survey: answer options of the point"
+     },
+     "kind": {
+      "enum": [
+       "choice",
+       "choices",
+       "yesno",
+       "scale",
+       "number",
+       "date",
+       "text",
+       "textarea",
+       "section",
+       "page"
+      ],
+      "description": "Questionnaire (complex survey): kind of question; other lists: choice"
+     },
+     "required": {
+      "type": "boolean"
+     },
+     "config": {
+      "$ref": "#/components/schemas/QuestionConfig"
+     },
+     "my_value": {
+      "type": "string",
+      "description": "Own free answer (scale, number, date, text)"
+     },
+     "values": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "who": {
+         "$ref": "#/components/schemas/Person"
+        },
+        "value": {
+         "type": "string"
+        }
+       }
+      },
+      "description": "Free answers; names as for checks, otherwise hidden"
      }
     }
    },
@@ -4638,6 +4729,28 @@
        }
       },
       "description": "Complex survey: answer options of the point (null keeps them; default yes, maybe, no)"
+     },
+     "kind": {
+      "enum": [
+       "choice",
+       "choices",
+       "yesno",
+       "scale",
+       "number",
+       "date",
+       "text",
+       "textarea",
+       "section",
+       "page"
+      ],
+      "default": "choice",
+      "description": "Questionnaire only; section and page take no answers, page needs no title. The kind of a question with answers can only change between choice and choices."
+     },
+     "required": {
+      "type": "boolean"
+     },
+     "config": {
+      "$ref": "#/components/schemas/QuestionConfig"
      }
     },
     "description": "Checklists need a title; date findings need starts_at (title optional)."
@@ -4837,6 +4950,26 @@
        "null"
       ],
       "format": "date-time"
+     }
+    }
+   },
+   "QuestionConfig": {
+    "type": "object",
+    "description": "Scale: min 0 or 1, max 2 to 10, labels low and high; number: optional min and max",
+    "properties": {
+     "min": {
+      "type": "number"
+     },
+     "max": {
+      "type": "number"
+     },
+     "low": {
+      "type": "string",
+      "maxLength": 50
+     },
+     "high": {
+      "type": "string",
+      "maxLength": 50
      }
     }
    }
