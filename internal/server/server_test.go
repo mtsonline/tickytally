@@ -916,6 +916,7 @@ func TestDeleteSelf(t *testing.T) {
 	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
 	u := e.client()
 	u.login("anna@example.com")
+	u.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": "Europe/Berlin"}, nil, 200)
 	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna A.", l.Columns[1].ID: "anna@example.com", l.Columns[2].ID: "Fisch"}}, nil, 201)
 	var own struct{ ID string }
 	u.must("POST", "/lists", signupList(nil), &own, 201)
@@ -939,7 +940,7 @@ func TestDeleteSelf(t *testing.T) {
 		t.Fatalf("not anonymised: %+v", en)
 	}
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND name<>'')`).Scan(&n); err != nil || n != 0 {
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND (name<>'' OR time_zone<>''))`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("user data left: %d %v", n, err)
 	}
 	// the address is free again: a new login creates a new, empty account
