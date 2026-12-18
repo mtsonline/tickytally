@@ -44,6 +44,7 @@ type MemberInput struct {
 	RoleID  int64  `json:"role_id"`
 	Email   string `json:"email"`
 	GroupID int64  `json:"group_id"`
+	Notify  *bool  `json:"notify"` // tell the person or the group members (default true)
 }
 
 // covers reports that the caller holds every permission in perms here:
@@ -227,6 +228,18 @@ func (s *Service) AddMember(ctx context.Context, p *auth.Principal, pid string, 
 				return apperr.BadRequest("err.groups")
 			}
 			return err
+		}
+		if notifyOn(in.Notify) {
+			var users, groups []int64
+			if uid != nil {
+				users = []int64{*uid}
+			}
+			if gid != nil {
+				groups = []int64{*gid}
+			}
+			if err := s.notifyAddedByID(ctx, tx, p, l.ID, users, groups); err != nil {
+				return err
+			}
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.member_add", "role_member", id, nil, map[string]any{"list": l.ID, "role": in.RoleID, "user": uid, "group": gid})
 	})

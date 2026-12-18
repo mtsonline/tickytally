@@ -13,15 +13,16 @@ import (
 )
 
 type User struct {
-	ID       int64     `json:"id"`
-	Email    string    `json:"email"`
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"`
-	Lang     string    `json:"lang"`
-	Disabled bool      `json:"disabled"`
-	Groups   []int64   `json:"groups"`
-	Roles    []int64   `json:"roles"` // global roles given directly
-	Created  time.Time `json:"created_at"`
+	ID        int64     `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Lang      string    `json:"lang"`
+	Disabled  bool      `json:"disabled"`
+	Groups    []int64   `json:"groups"`
+	Roles     []int64   `json:"roles"` // global roles given directly
+	Created   time.Time `json:"created_at"`
+	Confirmed bool      `json:"confirmed"` // has logged in at least once
 }
 
 type Group struct {
@@ -47,14 +48,14 @@ func (s *Service) Users(ctx context.Context, p *Principal) ([]User, error) {
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT u.id, u.email, u.name, u.kind, u.lang, u.disabled_at IS NOT NULL,
 		coalesce(array(SELECT group_id FROM user_groups g WHERE g.user_id=u.id ORDER BY 1), '{}'),
-		coalesce(array(SELECT role_id FROM role_members m WHERE m.user_id=u.id AND m.list_id IS NULL ORDER BY 1), '{}'), u.created_at
+		coalesce(array(SELECT role_id FROM role_members m WHERE m.user_id=u.id AND m.list_id IS NULL ORDER BY 1), '{}'), u.created_at, u.confirmed_at IS NOT NULL
 		FROM users u ORDER BY u.email LIMIT 5000`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
-		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Roles, &u.Created)
+		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Roles, &u.Created, &u.Confirmed)
 		return u, err
 	})
 }
@@ -96,6 +97,7 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 	}
 	in.Lang = cleanLang(in.Lang)
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		created := false
 		if id == 0 {
 			email, err := NormEmail(in.Email)
 			if err != nil {
@@ -107,6 +109,7 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 				}
 				return err
 			}
+			created = true
 		} else {
 			tag, err := tx.Exec(ctx, `UPDATE users SET name=$2, lang=$3, kind='user', disabled_at = CASE WHEN $4 THEN coalesce(disabled_at, now()) END WHERE id=$1 AND kind <> 'deleted'`,
 				id, in.Name, in.Lang, in.Disabled)
@@ -143,6 +146,11 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 		}
 		if !hasAdmin(ctx, tx) {
 			return apperr.Conflict("err.last_admin")
+		}
+		if created && !in.Disabled {
+			if err := s.sendWelcome(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		return audit.Log(ctx, tx, p.UserID, "user.save", "user", id, nil, in)
 	})

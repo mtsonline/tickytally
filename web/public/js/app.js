@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=35';
-import { api, get, post, put, del, ApiError } from './api.js?v=35';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=35';
-import * as passkey from './passkey.js?v=35';
-import * as notify from './notify.js?v=35';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=36';
+import { api, get, post, put, del, ApiError } from './api.js?v=36';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=36';
+import * as passkey from './passkey.js?v=36';
+import * as notify from './notify.js?v=36';
 
-export const APP_VERSION = '35';
+export const APP_VERSION = '36';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -1464,11 +1464,12 @@ async function listRoles(id) {
   [whoPerson, whoGroup].forEach(r => r.addEventListener('change', sync));
   if (!groups.length) whoGroup.disabled = true;
   sync();
+  const addNotify = h('input', { type: 'checkbox', checked: true });
   const addErr = errBox();
   const addForm = h('form', { class: 'card', novalidate: true, onsubmit: async (ev) => {
     ev.preventDefault();
     setFieldError(email, '');
-    const body = { role_id: Number(roleSel.value) };
+    const body = { role_id: Number(roleSel.value), notify: addNotify.checked };
     if (whoPerson.checked) {
       if (!email.value.trim()) { setFieldError(email, t('err.email')); return email.focus(); }
       body.email = email.value.trim();
@@ -1476,7 +1477,8 @@ async function listRoles(id) {
     try { await post(`/lists/${id}/members`, body); announce(t('roles.added')); reload(); } catch (e) { formError(addErr, e); }
   } }, h('h2', {}, t('roles.add')), field(t('roles.role'), roleSel),
   h('fieldset', {}, h('legend', {}, t('roles.who')), field(t('roles.person'), whoPerson), field(t('roles.a_group'), whoGroup)),
-  emailField, groupField, addErr, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('roles.add_button'))));
+  emailField, groupField, field(t('notify.people'), addNotify, { help: t('notify.people_help') }),
+  addErr, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('roles.add_button'))));
 
   // own roles of this list
   const own = v.roles.filter(r => r.own);
@@ -1583,8 +1585,10 @@ async function editList(id, type) {
   const vis = ['public', 'authenticated', 'groups'].map(v => h('input', { type: 'radio', name: visName, value: v, checked: (list?.visibility || 'authenticated') === v }));
   const groupFilter = h('input', { type: 'search', autocomplete: 'off' });
   const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: list?.group_ids?.includes(g.id) }));
+  const groupNotify = h('input', { type: 'checkbox', checked: true });
   const groupFs = h('fieldset', { class: 'card' }, h('legend', {}, t('vis.groups_choose')),
-    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
+    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i]))),
+      field(t('notify.people'), groupNotify, { help: t('notify.groups_help') })] : h('p', { class: 'muted' }, t('vis.no_groups')));
   groupFilter.addEventListener('input', () => {
     const q = groupFilter.value.trim().toLowerCase();
     groups.forEach((g, i) => { groupBoxes[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
@@ -1684,7 +1688,7 @@ async function editList(id, type) {
     const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined, multiple: c.type === 'select' ? !!c.multiple : undefined })),
       settings, visibility: vis.find(r => r.checked).value, group_ids: [...groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
         ...(list?.group_ids || []).filter(id => !groups.some(g => g.id === id))], // private groups of others stay
-      allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
+      allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked, notify: groupNotify.checked,
       publish_at: fromLocalInput(publishAt.value), closes_at: fromLocalInput(closesAt.value),
       reminders: remRows.filter(r => r.num.value !== '').map(r => Math.round(Number(r.num.value) * Number(r.sel.value))),
       answers: answersEd ? answersEd.collect() : undefined };
@@ -1985,6 +1989,7 @@ async function adminView() {
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
 
+  const welcomeOpen = (u) => u.kind === 'user' && !u.confirmed && !u.disabled;
   const userDialog = (u) => {
     const email = h('input', { type: 'email', value: u?.email || '', disabled: !!u, autocomplete: 'off' });
     const name = h('input', { type: 'text', value: u?.name || '' });
@@ -1995,14 +2000,14 @@ async function adminView() {
     const pb = roleBoxes(u?.roles);
     const err = errBox();
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
-      field(t('login.email'), email, { required: true }), field(t('profile.name'), name), field(t('profile.lang'), lng),
+      field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
       shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.map((g, i) => field(g.name, gb[i]))) : null,
       roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
           groups: gb.filter(b => b.checked).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
-        try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
+        try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(u ? t('saved') : t('admin.welcome_sent', { email: body.email })); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
 
@@ -2024,9 +2029,13 @@ async function adminView() {
   const uTable = h('table', { 'aria-labelledby': uCap },
     h('thead', {}, h('tr', {}, [t('login.email'), t('profile.name'), t('admin.kind'), t('admin.groups'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, users.map(u => h('tr', { dataset: { q: (u.email + ' ' + u.name).toLowerCase() } },
-      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.kind === 'deleted' ? t('admin.kind.deleted') : u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind)),
+      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.kind === 'deleted' ? t('admin.kind.deleted') : u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind),
+        welcomeOpen(u) ? [h('br'), h('span', { class: 'muted' }, t('admin.unconfirmed'))] : null),
       h('td', {}, u.groups.map(id => groups.find(g => g.id === id)?.name).filter(Boolean).join(', ')),
-      h('td', {}, h('button', { class: 'btn small', onclick: () => userDialog(u) }, t('edit'), h('span', { class: 'sr-only' }, ` ${u.email}`)))))));
+      h('td', {}, h('div', { class: 'row-actions' }, h('button', { class: 'btn small', onclick: () => userDialog(u) }, t('edit'), h('span', { class: 'sr-only' }, ` ${u.email}`)),
+        welcomeOpen(u) ? h('button', { class: 'btn small', onclick: async (ev) => {
+          try { await post(`/users/${u.id}/welcome`); announce(t('admin.welcome_sent', { email: u.email })); } catch (e) { announce(errText(e)); ev.target.focus(); }
+        } }, t('admin.welcome_again'), h('span', { class: 'sr-only' }, ` ${u.email}`)) : null))))));
   uFilter.addEventListener('input', () => {
     const q = uFilter.value.trim().toLowerCase(); let n = 0;
     for (const tr of uTable.tBodies[0].rows) { const s = tr.dataset.q.includes(q); tr.hidden = !s; n += s; }

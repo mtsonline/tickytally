@@ -182,16 +182,41 @@ func icsText(name, v string) string {
 }
 
 func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end *time.Time) string {
-	const f = "20060102T150405Z"
-	host := strings.TrimPrefix(strings.TrimPrefix(s.BaseURL, "https://"), "http://")
-	host, _, _ = strings.Cut(host, "/")
 	summary := l.Title
 	if title != "" {
 		summary += " – " + title
 	}
+	return s.icsEvent(l, fmt.Sprint(id), summary, start, end)
+}
+
+// deadlineICS is the calendar file for the closing time of a list.
+func (s *Service) deadlineICS(l *List, lang string) string {
+	if l.ClosesAt == nil {
+		return ""
+	}
+	prefix := map[string]string{"de": "Schluss: ", "en": "Closes: "}[langOf(lang)]
+	return s.icsEvent(l, "closes", prefix+l.Title, *l.ClosesAt, nil)
+}
+
+// icsEvent builds a calendar file with one event. The UID stays the same
+// for the same list and event, and SEQUENCE grows (minutes since 1970), so calendars replace an
+// earlier version instead of adding a second event.
+func (s *Service) icsEvent(l *List, key, summary string, start time.Time, end *time.Time) string {
+	host := strings.TrimPrefix(strings.TrimPrefix(s.BaseURL, "https://"), "http://")
+	host, _, _ = strings.Cut(host, "/")
+	now := time.Now().UTC()
 	var b strings.Builder
-	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tickytally//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nBEGIN:VEVENT\r\n")
-	fmt.Fprintf(&b, "UID:%s-%d@%s\r\nDTSTAMP:%s\r\nDTSTART:%s\r\n", l.PublicID, id, host, time.Now().UTC().Format(f), start.UTC().Format(f))
+	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tickytally//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n")
+	b.WriteString(s.vevent(l, key, summary, start, end, now, host))
+	b.WriteString("END:VCALENDAR\r\n")
+	return b.String()
+}
+
+func (s *Service) vevent(l *List, key, summary string, start time.Time, end *time.Time, now time.Time, host string) string {
+	const f = "20060102T150405Z"
+	var b strings.Builder
+	b.WriteString("BEGIN:VEVENT\r\n")
+	fmt.Fprintf(&b, "UID:%s-%s@%s\r\nDTSTAMP:%s\r\nSEQUENCE:%d\r\nDTSTART:%s\r\n", l.PublicID, key, host, now.Format(f), now.Unix()/60, start.UTC().Format(f))
 	if end != nil {
 		fmt.Fprintf(&b, "DTEND:%s\r\n", end.UTC().Format(f))
 	}
@@ -200,7 +225,7 @@ func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end
 		b.WriteString(icsText("DESCRIPTION", l.Description))
 	}
 	b.WriteString(icsText("URL", s.BaseURL+"/#/l/"+l.PublicID))
-	b.WriteString("END:VEVENT\r\nEND:VCALENDAR\r\n")
+	b.WriteString("END:VEVENT\r\n")
 	return b.String()
 }
 

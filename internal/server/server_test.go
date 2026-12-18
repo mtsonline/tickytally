@@ -2541,3 +2541,127 @@ func TestMultipleChoice(t *testing.T) {
 	a.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"columns": cols, "settings": map[string]any{"per_user_max": 10}}), nil, 200)
 	add([]string{}, 400)
 }
+
+func TestWelcomeMail(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	ctx := context.Background()
+	var created struct{ ID int64 }
+	a.must("POST", "/users", map[string]any{"email": "neu@example.com", "name": "Neu"}, &created, 200)
+	first := e.lastLink("neu@example.com")
+	mails := e.mailsTo("neu@example.com")
+	if first == "" || len(mails) != 1 || !strings.Contains(mails[0], "Hallo Neu,") || !strings.Contains(mails[0], "neu@example.com") {
+		t.Fatalf("welcome mail: %q", mails)
+	}
+	var exp time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT expires_at FROM login_links WHERE email='neu@example.com' AND welcome`).Scan(&exp); err != nil || time.Until(exp) < 6*24*time.Hour {
+		t.Fatalf("welcome link expiry: %v %v", exp, err)
+	}
+	confirmed := func() bool {
+		var users []auth.User
+		a.must("GET", "/users", nil, &users, 200)
+		for _, u := range users {
+			if u.ID == created.ID {
+				return u.Confirmed
+			}
+		}
+		t.Fatal("user missing")
+		return false
+	}
+	if confirmed() {
+		t.Fatal("new account counts as confirmed")
+	}
+	// sending again replaces the link
+	a.must("POST", fmt.Sprintf("/users/%d/welcome", created.ID), nil, nil, 200)
+	second := e.lastLink("neu@example.com")
+	if second == "" || second == first {
+		t.Fatal("no new welcome link")
+	}
+	u := e.client()
+	u.must("POST", "/auth/link/consume", map[string]string{"token": first}, nil, 400)
+	u.must("POST", "/auth/link/consume", map[string]string{"token": second}, nil, 200)
+	u.must("POST", "/auth/link/consume", map[string]string{"token": second}, nil, 400)
+	if !confirmed() {
+		t.Fatal("not confirmed after login")
+	}
+	a.must("POST", fmt.Sprintf("/users/%d/welcome", created.ID), nil, nil, 409)
+	u.must("POST", fmt.Sprintf("/users/%d/welcome", created.ID), nil, nil, 403)
+	a.must("POST", "/users/999999/welcome", nil, nil, 404)
+	// at most 5 links an hour
+	a.must("POST", "/users", map[string]any{"email": "viel@example.com"}, &created, 200)
+	for range 4 {
+		a.must("POST", fmt.Sprintf("/users/%d/welcome", created.ID), nil, nil, 200)
+	}
+	a.must("POST", fmt.Sprintf("/users/%d/welcome", created.ID), nil, nil, 429)
+	// cleanup keeps welcome links until they expire
+	if _, err := e.pool.Exec(ctx, `UPDATE login_links SET created_at = now() - interval '3 days' WHERE email='viel@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.auth.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM login_links WHERE email='viel@example.com' AND expires_at > now()`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("valid welcome links after cleanup: %d %v", n, err)
+	}
+}
+
+func TestListAddedNotice(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	ctx := context.Background()
+	var team struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &team, 200)
+	owner, anna, bert := e.client(), e.client(), e.client()
+	owner.login("owner@example.com")
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	for _, x := range users {
+		if x.Email == "anna@example.com" || x.Email == "owner@example.com" {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": []int64{team.ID}}, nil, 200)
+		}
+	}
+	count := func(to string) (n int) {
+		t.Helper()
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE to_addr=$1 AND subject='Neue Liste für dich: Ausflug'`, to).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	closes := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	var created struct{ ID string }
+	owner.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": closes}), &created, 201)
+	if count("anna@example.com") != 1 || count("owner@example.com") != 0 || count("bert@example.com") != 0 {
+		t.Fatal("group members not told about the new list")
+	}
+	var ics string
+	if err := e.pool.QueryRow(ctx, `SELECT ics FROM mail_outbox WHERE to_addr='anna@example.com' AND subject='Neue Liste für dich: Ausflug'`).Scan(&ics); err != nil ||
+		!strings.Contains(ics, "DTSTART:"+closes.Format("20060102T150405Z")) || !strings.Contains(ics, "UID:"+created.ID+"-closes@") {
+		t.Fatalf("deadline calendar file: %q %v", ics, err)
+	}
+	// saving again: the group is not new, nobody hears again
+	owner.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": closes}), nil, 200)
+	if count("anna@example.com") != 1 {
+		t.Fatal("told twice")
+	}
+	var roles []auth.Role
+	a.must("GET", "/roles", nil, &roles, 200)
+	var view int64
+	for _, r := range roles {
+		if r.Builtin == "view" {
+			view = r.ID
+		}
+	}
+	owner.must("POST", "/lists/"+created.ID+"/members", map[string]any{"role_id": view, "email": "bert@example.com", "notify": false}, nil, 201)
+	if count("bert@example.com") != 0 {
+		t.Fatal("notify false still sent")
+	}
+	cara := e.client()
+	cara.login("cara@example.com")
+	owner.must("POST", "/lists/"+created.ID+"/members", map[string]any{"role_id": view, "email": "cara@example.com"}, nil, 201)
+	if count("cara@example.com") != 1 {
+		t.Fatal("person not told")
+	}
+}
