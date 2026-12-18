@@ -1028,6 +1028,31 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(multi.getByRole('checkbox', { name: /^Vielleicht / })).toBeChecked();
   await checkA11y(page, 'several answers');
 
+  // whole days without time, also several in a row
+  await menu(page, 'Neue Terminfindung');
+  await page.getByLabel('Titel').fill('Wandertag');
+  await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
+  const wd = page.getByRole('dialog', { name: 'Termin vorschlagen' });
+  await wd.getByLabel('Ganzer Tag (ohne Uhrzeit)').check();
+  await wd.getByLabel(/^Tag/).fill('2030-07-11');
+  await wd.getByLabel('Letzter Tag (optional)').fill('2030-07-12');
+  await checkA11y(page, 'whole day dialog');
+  await wd.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('.pending-dates li')).toContainText(/^\S+ 11\. Juli 2030 bis \S+ 12\. Juli 2030/);
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const hike = page.getByRole('heading', { level: 2, name: /11\. Juli 2030 bis .*12\. Juli 2030/ });
+  await expect(hike).toBeVisible();
+  await expect(hike).not.toContainText(':');
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await page.locator('.pending-dates').getByRole('button', { name: /^Bearbeiten/ }).click();
+  const wd2 = page.getByRole('dialog', { name: 'Terminvorschlag bearbeiten' });
+  await expect(wd2.getByLabel('Ganzer Tag (ohne Uhrzeit)')).toBeChecked();
+  await expect(wd2.getByLabel(/^Tag/)).toHaveValue('2030-07-11');
+  await wd2.getByLabel('Letzter Tag (optional)').fill('');
+  await wd2.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name: /^\S+ 11\. Juli 2030$/ })).toBeVisible();
+
   // simple survey: points with the same answers; the first point while creating
   await menu(page, 'Neue Umfrage (einfach)');
   await page.getByLabel('Titel').fill('Sommerfest');

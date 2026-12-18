@@ -39,6 +39,13 @@ const zoneOpt = () => (zone && zone !== deviceZone() ? { timeZone: zone, timeZon
 
 export const fmtDate = (s) => new Date(s).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium', timeStyle: 'short', ...zoneOpt() });
 
+/** A whole day (date finding without time): the calendar day as stored (UTC), the same in every zone. */
+export const fmtDay = (s) => new Date(s).toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** ISO day at 00:00 UTC <-> value of <input type=date>. */
+export const toDayInput = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : '');
+export const fromDayInput = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : null);
+
 /** Wall time of a moment in the chosen zone, as milliseconds of the same wall time in UTC. */
 function wallMs(ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })

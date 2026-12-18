@@ -100,7 +100,8 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		var title string
 		var start time.Time
 		var end *time.Time
-		err = tx.QueryRow(ctx, `UPDATE list_items SET chosen=true WHERE id=$1 AND list_id=$2 RETURNING title, starts_at, ends_at`, id, l.ID).Scan(&title, &start, &end)
+		var allDay bool
+		err = tx.QueryRow(ctx, `UPDATE list_items SET chosen=true WHERE id=$1 AND list_id=$2 RETURNING title, starts_at, ends_at, all_day`, id, l.ID).Scan(&title, &start, &end, &allDay)
 		if err == pgx.ErrNoRows {
 			return apperr.NotFound("err.not_found")
 		}
@@ -110,7 +111,7 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		if err := audit.Log(ctx, tx, p.UserID, "date.choose", "item", id, nil, map[string]any{"list": l.ID, "starts_at": start}); err != nil {
 			return err
 		}
-		ics := s.eventICS(l, id, title, start, end)
+		ics := s.eventICS(l, id, title, start, end, allDay)
 		rows, err := tx.Query(ctx, `SELECT DISTINCT u.email, u.lang, u.time_zone FROM item_marks m JOIN list_items i ON i.id=m.item_id JOIN users u ON u.id=m.user_id
 			WHERE i.list_id=$1 AND u.kind <> 'deleted' AND u.disabled_at IS NULL ORDER BY u.email`, l.ID)
 		if err != nil {
@@ -128,7 +129,7 @@ func (s *Service) Choose(ctx context.Context, p *auth.Principal, pid string, id 
 		link := s.BaseURL + "/#/l/" + l.PublicID
 		for _, r := range to {
 			subj, body, err := mailtpl.Render(ctx, tx, "date_fixed", r.lang, r.email, map[string]string{
-				"title": l.Title, "when": fmtTime(start, r.lang, r.tz) + suffix(title), "link": link})
+				"title": l.Title, "when": mailtpl.FmtWhen(start, end, allDay, r.lang, r.tz) + suffix(title), "link": link})
 			if err != nil {
 				return err
 			}
@@ -157,14 +158,15 @@ func (s *Service) EventICS(ctx context.Context, p *auth.Principal, pid string) (
 	var title string
 	var start time.Time
 	var end *time.Time
-	err = s.Pool.QueryRow(ctx, `SELECT id, title, starts_at, ends_at FROM list_items WHERE list_id=$1 AND chosen`, l.ID).Scan(&id, &title, &start, &end)
+	var allDay bool
+	err = s.Pool.QueryRow(ctx, `SELECT id, title, starts_at, ends_at, all_day FROM list_items WHERE list_id=$1 AND chosen`, l.ID).Scan(&id, &title, &start, &end, &allDay)
 	if err == pgx.ErrNoRows {
 		return "", apperr.NotFound("err.not_found")
 	}
 	if err != nil {
 		return "", err
 	}
-	return s.eventICS(l, id, title, start, end), nil
+	return s.eventICS(l, id, title, start, end, allDay), nil
 }
 
 // icsText escapes a TEXT value (RFC 5545 3.3.11) and folds long lines.
@@ -184,12 +186,12 @@ func icsText(name, v string) string {
 	return b.String()
 }
 
-func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end *time.Time) string {
+func (s *Service) eventICS(l *List, id int64, title string, start time.Time, end *time.Time, allDay bool) string {
 	summary := l.Title
 	if title != "" {
 		summary += " – " + title
 	}
-	return s.icsEvent(l, fmt.Sprint(id), summary, start, end)
+	return s.icsEvent(l, fmt.Sprint(id), summary, start, end, allDay)
 }
 
 // deadlineICS is the calendar file for the closing time of a list.
@@ -198,18 +200,18 @@ func (s *Service) deadlineICS(l *List, lang string) string {
 		return ""
 	}
 	prefix := map[string]string{"de": "Schluss: ", "en": "Closes: "}[langOf(lang)]
-	return s.icsEvent(l, "closes", prefix+l.Title, *l.ClosesAt, nil)
+	return s.icsEvent(l, "closes", prefix+l.Title, *l.ClosesAt, nil, false)
 }
 
 // icsEvent builds a calendar file with one event. The UID stays the same
 // for the same list and event, and SEQUENCE grows (minutes since 1970), so calendars replace an
 // earlier version instead of adding a second event.
-func (s *Service) icsEvent(l *List, key, summary string, start time.Time, end *time.Time) string {
+func (s *Service) icsEvent(l *List, key, summary string, start time.Time, end *time.Time, allDay bool) string {
 	host := s.icsHost()
 	now := time.Now().UTC()
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tickytally//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n")
-	b.WriteString(s.vevent(l, key, summary, start, end, now, host))
+	b.WriteString(s.vevent(l, key, summary, start, end, allDay, now, host))
 	b.WriteString("END:VCALENDAR\r\n")
 	return b.String()
 }
@@ -221,13 +223,24 @@ func (s *Service) icsHost() string {
 	return host
 }
 
-func (s *Service) vevent(l *List, key, summary string, start time.Time, end *time.Time, now time.Time, host string) string {
+// vevent is one event; a whole day (allDay, end = last day) uses DATE values with the
+// end the day after (exclusive, RFC 5545 3.6.1).
+func (s *Service) vevent(l *List, key, summary string, start time.Time, end *time.Time, allDay bool, now time.Time, host string) string {
 	const f = "20060102T150405Z"
 	var b strings.Builder
 	b.WriteString("BEGIN:VEVENT\r\n")
-	fmt.Fprintf(&b, "UID:%s-%s@%s\r\nDTSTAMP:%s\r\nSEQUENCE:%d\r\nDTSTART:%s\r\n", l.PublicID, key, host, now.Format(f), now.Unix()/60, start.UTC().Format(f))
-	if end != nil {
-		fmt.Fprintf(&b, "DTEND:%s\r\n", end.UTC().Format(f))
+	fmt.Fprintf(&b, "UID:%s-%s@%s\r\nDTSTAMP:%s\r\nSEQUENCE:%d\r\n", l.PublicID, key, host, now.Format(f), now.Unix()/60)
+	if allDay {
+		last := start
+		if end != nil {
+			last = *end
+		}
+		fmt.Fprintf(&b, "DTSTART;VALUE=DATE:%s\r\nDTEND;VALUE=DATE:%s\r\n", start.UTC().Format("20060102"), last.UTC().AddDate(0, 0, 1).Format("20060102"))
+	} else {
+		fmt.Fprintf(&b, "DTSTART:%s\r\n", start.UTC().Format(f))
+		if end != nil {
+			fmt.Fprintf(&b, "DTEND:%s\r\n", end.UTC().Format(f))
+		}
 	}
 	b.WriteString(icsText("SUMMARY", summary))
 	if l.Description != "" {

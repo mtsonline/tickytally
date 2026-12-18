@@ -61,7 +61,7 @@ func (s *Service) Calendar(ctx context.Context, p *auth.Principal) (string, erro
 		}
 		if l.ClosesAt != nil && !l.Closed && l.ClosesAt.After(since) {
 			prefix := map[string]string{"de": "Schluss: ", "en": "Closes: "}[lang]
-			b.WriteString(s.vevent(l, "closes", prefix+l.Title, *l.ClosesAt, nil, now, host))
+			b.WriteString(s.vevent(l, "closes", prefix+l.Title, *l.ClosesAt, nil, false, now, host))
 		}
 		ev, err := s.chosenEvent(ctx, l, since, now, host)
 		if err != nil {
@@ -82,7 +82,7 @@ func (s *Service) Calendar(ctx context.Context, p *auth.Principal) (string, erro
 				return "", err
 			}
 			prefix := map[string]string{"de": "Fällig: ", "en": "Due: "}[lang]
-			b.WriteString(s.vevent(l, fmt.Sprintf("due-%d", id), prefix+title+" ("+l.Title+")", due, nil, now, host))
+			b.WriteString(s.vevent(l, fmt.Sprintf("due-%d", id), prefix+title+" ("+l.Title+")", due, nil, false, now, host))
 		}
 		irows.Close()
 		if err := irows.Err(); err != nil {
@@ -118,7 +118,7 @@ func (s *Service) ListICS(ctx context.Context, p *auth.Principal, pid string) (s
 	var b strings.Builder
 	if l.ClosesAt != nil {
 		prefix := map[string]string{"de": "Schluss: ", "en": "Closes: "}[lang]
-		b.WriteString(s.vevent(l, "closes", prefix+l.Title, *l.ClosesAt, nil, now, host))
+		b.WriteString(s.vevent(l, "closes", prefix+l.Title, *l.ClosesAt, nil, false, now, host))
 	}
 	ev, err := s.chosenEvent(ctx, l, time.Time{}, now, host)
 	if err != nil {
@@ -138,8 +138,9 @@ func (s *Service) chosenEvent(ctx context.Context, l *List, since, now time.Time
 	var title string
 	var start time.Time
 	var end *time.Time
-	err := s.Pool.QueryRow(ctx, `SELECT id, title, starts_at, ends_at FROM list_items WHERE list_id=$1 AND chosen AND starts_at > $2`, l.ID, since).
-		Scan(&id, &title, &start, &end)
+	var allDay bool
+	err := s.Pool.QueryRow(ctx, `SELECT id, title, starts_at, ends_at, all_day FROM list_items WHERE list_id=$1 AND chosen AND starts_at > $2`, l.ID, since).
+		Scan(&id, &title, &start, &end, &allDay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -150,5 +151,5 @@ func (s *Service) chosenEvent(ctx context.Context, l *List, since, now time.Time
 	if title != "" {
 		summary += " – " + title
 	}
-	return s.vevent(l, fmt.Sprint(id), summary, start, end, now, host), nil
+	return s.vevent(l, fmt.Sprint(id), summary, start, end, allDay, now, host), nil
 }

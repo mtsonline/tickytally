@@ -145,6 +145,29 @@ func FmtTime(t time.Time, lang, tz string) string {
 	return t.Format("02.01.2006, 15:04 Uhr (MST)")
 }
 
+// FmtDay formats a whole day (date finding without time): the calendar day
+// as stored in UTC, the same everywhere, so no time zone is converted.
+func FmtDay(t time.Time, lang string) string {
+	t = t.UTC()
+	if lang == "en" {
+		return t.Format("Monday, 2 January 2006")
+	}
+	return weekdayDE[t.Weekday()] + ", " + t.Format("02.01.2006")
+}
+
+var weekdayDE = [...]string{"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"}
+
+// FmtWhen formats the time of a date: a whole day (or several, end = last day) or a moment.
+func FmtWhen(start time.Time, end *time.Time, allDay bool, lang, tz string) string {
+	if !allDay {
+		return FmtTime(start, lang, tz)
+	}
+	if end == nil {
+		return FmtDay(start, lang)
+	}
+	return FmtDay(start, lang) + " – " + FmtDay(*end, lang)
+}
+
 func Get(key string) (Kind, bool) {
 	i := slices.IndexFunc(Kinds, func(k Kind) bool { return k.Key == key })
 	if i < 0 {
