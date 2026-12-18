@@ -1,5 +1,5 @@
 // Passkeys (WebAuthn): JSON options from the server ↔ browser API.
-import { post } from './api.js?v=42';
+import { post } from './api.js?v=43';
 
 const b64 = {
   dec: (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), c => c.charCodeAt(0)).buffer,

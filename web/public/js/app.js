@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=42';
-import { api, get, post, put, del, ApiError } from './api.js?v=42';
-import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=42';
-import * as passkey from './passkey.js?v=42';
-import * as notify from './notify.js?v=42';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=43';
+import { api, get, post, put, del, ApiError } from './api.js?v=43';
+import { t, tx, loadLang, lang, errText, fmtDate, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=43';
+import * as passkey from './passkey.js?v=43';
+import * as notify from './notify.js?v=43';
 
-export const APP_VERSION = '42';
+export const APP_VERSION = '43';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -182,6 +182,8 @@ const routes = [
   [/^#\/lists$/, home],
   [/^#\/login\/([\w-]+)$/, loginLink],
   [/^#\/new\/([a-z0-9_]+)$/, (type) => editList(null, type)],
+  [/^#\/new\/([a-z0-9_]+)\/copy\/([\w-]+)$/, (type, from) => editList(null, type, { copy: from })],
+  [/^#\/new\/([a-z0-9_]+)\/template\/(\d+)$/, (type, tpl) => editList(null, type, { template: tpl })],
   [/^#\/l\/([\w-]+)$/, showList],
   [/^#\/l\/([\w-]+)\/edit$/, (id) => editList(id)],
   [/^#\/l\/([\w-]+)\/roles$/, listRoles],
@@ -419,7 +421,24 @@ async function home() {
   stateSel.addEventListener('change', apply);
   page(t('home.title'), newListBox(), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
     state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
-    section(t('home.other'), other, t('home.other_empty')));
+    section(t('home.other'), other, t('home.other_empty')),
+    await templatesSection());
+}
+
+/** Own templates on the Lists page: start a new list from one, or delete it. */
+async function templatesSection() {
+  if (!creatableTypes().length) return null;
+  const tpls = (await get('/templates')).filter(x => canCreate(x.type));
+  if (!tpls.length) return null;
+  const typeName = (type) => tx(state.site.list_types.find(x => x.id === type)?.label);
+  return h('section', { class: 'templates no-print' }, h('h2', {}, t('template.title'), ' ', h('span', { class: 'muted' }, `(${tpls.length})`)),
+    h('p', { class: 'help' }, t('template.list_help')),
+    h('ul', { class: 'plain' }, tpls.map(x => h('li', {}, h('span', {}, x.name, h('span', { class: 'muted' }, ` (${typeName(x.type)})`)), ' ',
+      h('a', { class: 'btn small', href: `#/new/${x.type}/template/${x.id}` }, t('template.use'), h('span', { class: 'sr-only' }, ` (${x.name})`)), ' ',
+      h('button', { type: 'button', class: 'btn small danger', onclick: () =>
+        confirmDialog(t('template.delete_title'), t('template.delete_text', { name: x.name }), t('delete'), async () => {
+          await del(`/templates/${x.id}`); announce(t('template.deleted', { name: x.name })); home();
+        }) }, t('delete'), h('span', { class: 'sr-only' }, ` (${x.name})`))))));
 }
 
 // ------------------------------------------------------------ list view
@@ -511,6 +530,53 @@ function entryForm(list, entry, onDone) {
 const isItems = (type) => ['items', 'dates', 'poll', 'survey'].includes(state.site.list_types.find(x => x.id === type)?.model);
 
 // buttons above a list (both list models)
+const canCreate = (type) => creatableTypes().some(lt => lt.id === type);
+
+/** What a new list takes over from an existing one: settings, columns and points,
+ *  never entries, answers, people or the invitation link. Times only for a copy and only in the future. */
+async function listSnapshot(id, withTimes) {
+  const l = await get(`/lists/${id}`);
+  const lt = state.site.list_types.find(x => x.id === l.type);
+  const future = (s) => (withTimes && s && Date.parse(s) > Date.now() ? s : null);
+  const snap = { type: l.type, title: l.title, description: l.description || '',
+    columns: (l.columns || []).map(c => ({ ...c, id: '' })), settings: { ...l.settings }, visibility: l.visibility,
+    group_ids: l.group_ids || [], allow_guests: !!l.allow_guests, entries_public: !!l.entries_public,
+    publish_at: future(l.publish_at), closes_at: future(l.closes_at), reminders: l.reminders || [], answers: l.answers || null, items: [] };
+  if (['dates', 'items', 'survey', 'poll'].includes(lt?.model)) {
+    const v = await get(`/lists/${id}/items`);
+    snap.items = v.items.map(it => {
+      const b = { title: it.title || '', description: it.description || '' };
+      if (it.starts_at) { b.starts_at = it.starts_at; b.ends_at = it.ends_at || null; }
+      if (it.due_at) b.due_at = it.due_at;
+      if (it.capacity) b.capacity = it.capacity;
+      if (lt.item_answers) {
+        b.kind = it.kind || 'choice'; b.required = !!it.required;
+        if (it.config && Object.keys(it.config).length) b.config = it.config;
+        if (['choice', 'choices'].includes(b.kind) && it.answers?.length) b.answers = it.answers.map(a => ({ ...a }));
+      }
+      return b;
+    });
+  }
+  return snap;
+}
+
+/** Keeps a list as an own template (name, then saved; the list itself stays as it is). */
+function templateDialog(list) {
+  const name = h('input', { type: 'text', maxlength: '200', value: list.title, autocomplete: 'off' });
+  const err = errBox();
+  const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    setFieldError(name, name.value.trim() ? '' : t('err.name'));
+    if (!name.value.trim()) return name.focus();
+    try {
+      await post('/templates', { name: name.value, type: list.type, data: await listSnapshot(list.id, false) });
+      dlg.close(); announce(t('template.saved', { name: name.value.trim() }));
+    } catch (e) { formError(err, e); }
+  } }, t('save'));
+  const dlg = dialog(t('template.save'), [h('p', { class: 'help' }, t('template.help')), field(t('template.name'), name, { required: true }), err],
+    [save, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, t('cancel'))]);
+  name.select();
+}
+
 function listActions(list) {
   const id = list.id;
   const printHelp = h('p', { class: 'help no-print', id: uid('help') }, t('print.help'));
@@ -519,6 +585,8 @@ function listActions(list) {
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/edit` }, t('list.edit')) : null,
     list.can_roles ? h('a', { class: 'btn', href: `#/l/${id}/roles` }, t('roles.manage')) : null,
     list.can_manage ? h('a', { class: 'btn', href: `#/l/${id}/qr` }, t('qr.button')) : null,
+    list.can_manage && canCreate(list.type) ? h('a', { class: 'btn', href: `#/new/${list.type}/copy/${id}` }, t('copy.button')) : null,
+    list.can_manage && canCreate(list.type) ? h('button', { class: 'btn', onclick: () => templateDialog(list) }, t('template.save')) : null,
     list.can_manage && !list.closed && !list.expired && state.site.list_types.find(x => x.id === list.type)?.model !== 'items'
       ? h('button', { class: 'btn', onclick: () => confirmDialog(t('remind.title'), t('remind.text'), t('remind.button'), async () => {
         const r = await post(`/lists/${id}/remind`);
@@ -1888,19 +1956,27 @@ async function listRoles(id) {
 
 // ------------------------------------------------------------ list editor
 
-async function editList(id, type) {
+async function editList(id, type, from) {
   if (!state.me) return loginView();
   let list = null;
   if (id) list = await get(`/lists/${id}`);
   const lt = state.site.list_types.find(x => x.id === (list ? list.type : type));
   if (!lt) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
+  // a new list from a copy or a template: the form starts filled; nothing is saved before "Save"
+  let src = list, srcNote = null;
+  if (!id && from) {
+    const snap = from.copy ? await listSnapshot(from.copy, true) : (await get(`/templates/${from.template}`)).data;
+    if (snap?.type !== lt.id) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
+    src = snap;
+    srcNote = h('p', { class: 'notice' }, from.copy ? t('copy.notice') : t('template.notice'));
+  }
   const groups = await get('/groups');
-  const title = h('input', { type: 'text', maxlength: '200', value: list?.title || '' });
-  const desc = h('textarea', { rows: '4', maxlength: '5000' }, list?.description || '');
+  const title = h('input', { type: 'text', maxlength: '200', value: from?.copy ? t('copy.title', { title: src.title }) : src?.title || '' });
+  const desc = h('textarea', { rows: '4', maxlength: '5000' }, src?.description || '');
   const err = errBox();
 
   // columns
-  let cols = list ? structuredClone(list.columns) : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
+  let cols = src?.columns?.length ? structuredClone(src.columns) : [{ id: '', label: t('col.default_name'), type: 'text', required: true }];
   const colBox = h('div', { class: 'columns' });
   // removed columns keep their values and can come back
   const removed = structuredClone(list?.removed_columns || []);
@@ -1948,7 +2024,7 @@ async function editList(id, type) {
 
   // type settings from the manifest
   const settingInputs = (lt.settings || []).map(s => {
-    let v = list ? list.settings[s.key] : s.default;
+    let v = src ? src.settings?.[s.key] : s.default;
     if (s.key === 'default_view' && list && v === undefined) v = list.settings.table_view ? 'table' : s.default; // lists from before default_view
     if (v === undefined) v = s.default; // a setting newer than the list
     const el = s.type === 'boolean' ? h('input', { type: 'checkbox', checked: !!v })
@@ -1961,9 +2037,9 @@ async function editList(id, type) {
 
   // visibility
   const visName = uid('vis');
-  const vis = ['public', 'authenticated', 'groups'].map(v => h('input', { type: 'radio', name: visName, value: v, checked: (list?.visibility || 'authenticated') === v }));
+  const vis = ['public', 'authenticated', 'groups'].map(v => h('input', { type: 'radio', name: visName, value: v, checked: (src?.visibility || 'authenticated') === v }));
   const groupFilter = h('input', { type: 'search', autocomplete: 'off' });
-  const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: list?.group_ids?.includes(g.id) }));
+  const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: src?.group_ids?.includes(g.id) }));
   const groupNotify = h('input', { type: 'checkbox', checked: true });
   const groupFs = h('fieldset', { class: 'card' }, h('legend', {}, t('vis.groups_choose')),
     groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
@@ -1971,15 +2047,15 @@ async function editList(id, type) {
     const q = groupFilter.value.trim().toLowerCase();
     groups.forEach((g, i) => { groupBoxes[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
   });
-  const guests = h('input', { type: 'checkbox', checked: !!list?.allow_guests });
-  const pub = h('input', { type: 'checkbox', checked: !!list?.entries_public });
+  const guests = h('input', { type: 'checkbox', checked: !!src?.allow_guests });
+  const pub = h('input', { type: 'checkbox', checked: !!src?.entries_public });
   const closed = h('input', { type: 'checkbox', checked: !!list?.closed });
   // schedule: dates in local time, reminders as number + unit
-  const publishAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.publish_at) });
-  const closesAt = h('input', { type: 'datetime-local', value: toLocalInput(list?.closes_at) });
+  const publishAt = h('input', { type: 'datetime-local', value: toLocalInput(src?.publish_at) });
+  const closesAt = h('input', { type: 'datetime-local', value: toLocalInput(src?.closes_at) });
   const units = [['minutes', 1], ['hours', 60], ['days', 1440]];
   const remRows = [0, 1, 2].map(i => {
-    const m = list?.reminders?.[i];
+    const m = src?.reminders?.[i];
     const [unit, f] = m ? [...units].reverse().find(([, f]) => m % f === 0) : ['hours', 60];
     const num = h('input', { type: 'number', min: '1', step: '1', inputmode: 'numeric', value: m ? String(m / f) : '' });
     const sel = h('select', {}, units.map(([u, f2]) => h('option', { value: String(f2), selected: u === unit }, t('unit.' + u))));
@@ -2023,7 +2099,7 @@ async function editList(id, type) {
   // date finding, simple survey: answer options (default yes, maybe, no), add and remove
   const ltModel = state.site.list_types.find(x => x.id === lt.id);
   const answersEd = ['dates', 'survey'].includes(ltModel?.model) && !ltModel.item_answers
-    ? answersEditor(list?.answers, 'h2', t(ltModel.model === 'dates' ? 'answers.help' : 'survey.answers_help')) : null;
+    ? answersEditor(src?.answers, 'h2', t(ltModel.model === 'dates' ? 'answers.help' : 'survey.answers_help')) : null;
   const answersBox = answersEd?.box || null;
   // less important, optional settings: folded away so the form stays clear
   const more = h('details', { class: 'more-settings' }, h('summary', {}, t('edit.more')), answersBox,
@@ -2034,7 +2110,7 @@ async function editList(id, type) {
     h('section', {}, h('h2', {}, t('edit.schedule')),
       field(t('schedule.publish_at'), publishAt, { help: t('schedule.publish_at_help') }), remFs));
   // new date finding: the first proposed dates right away (saved together with the list)
-  const pending = [];
+  const pending = (src?.items || []).map(b => structuredClone(b)); // from a copy or template
   let datesBox = null;
   const model = state.site.list_types.find(x => x.id === lt.id)?.model;
   if (!id && ['dates', 'items', 'survey', 'poll'].includes(model)) {
@@ -2055,6 +2131,7 @@ async function editList(id, type) {
           pending.splice(i, 1); draw(); announce(t('dates.removed', { date: textOf(b) })); addBtn.focus();
         } }, t('delete'), h('span', { class: 'sr-only' }, ` ${textOf(b)}`)))));
     };
+    draw();
     datesBox = h('section', {}, h('h2', {}, t(pre + '.list')), h('p', { class: 'help' }, t(pre + '.new_help')), none, ul, addBtn);
   }
   const form = h('form', { novalidate: true, onsubmit: async (ev) => {
@@ -2091,7 +2168,7 @@ async function editList(id, type) {
   more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
-  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), formBar(form, id ? `#/l/${id}` : '#/lists'), form);
+  page(id ? t('edit.title_edit', { title: list.title }) : t('edit.title_new', { type: tx(lt.label) }), srcNote, formBar(form, id ? `#/l/${id}` : '#/lists'), form);
 }
 
 // ------------------------------------------------------------ invitation link

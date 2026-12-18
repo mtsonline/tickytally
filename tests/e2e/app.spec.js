@@ -829,6 +829,34 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'checklist grid');
   await page.getByRole('radio', { name: 'Liste' }).check();
   await page.getByLabel('Sortieren nach').selectOption({ label: 'Reihenfolge der Liste' });
+  // copy and template: the form of a new list starts filled; nothing is saved before "Speichern"
+  await page.getByRole('link', { name: 'Liste kopieren' }).click();
+  await expect(page.getByLabel('Titel')).toHaveValue('Einkauf (Kopie)');
+  await expect(page.locator('.pending-dates li')).toHaveCount(2);
+  await moreSettings(page);
+  await expect(page.getByLabel('Andere dürfen Punkte hinzufügen')).toBeChecked();
+  await checkA11y(page, 'copy of a list');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Einkauf (Kopie)' })).toBeVisible();
+  await expect(boxes).toHaveCount(2);
+  await page.getByRole('button', { name: 'Vorlage daraus machen' }).click();
+  const td = page.getByRole('dialog', { name: 'Vorlage daraus machen' });
+  await td.getByLabel('Name der Vorlage').fill('Wocheneinkauf');
+  await checkA11y(page, 'template dialog');
+  await td.getByRole('button', { name: 'Speichern' }).click();
+  await expect(td).toBeHidden();
+  await expect(page.locator('#live')).toContainText('Vorlage „Wocheneinkauf“ gespeichert.');
+  await menu(page, 'Listen');
+  const tpls = page.locator('section.templates');
+  await expect(tpls.getByRole('heading', { level: 2 })).toHaveText('Meine Vorlagen (1)');
+  await checkA11y(page, 'lists with templates');
+  await tpls.getByRole('link', { name: /^Neue Liste daraus \(Wocheneinkauf\)$/ }).click();
+  await expect(page.getByLabel('Titel')).toHaveValue('Einkauf (Kopie)');
+  await expect(page.locator('.pending-dates li')).toHaveCount(2);
+  await page.getByRole('link', { name: 'Abbrechen' }).first().click();
+  await tpls.getByRole('button', { name: /^Löschen \(Wocheneinkauf\)$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(tpls).toHaveCount(0);
 
   // date finding: propose, answer, fix
   await menu(page, 'Neue Terminfindung');
