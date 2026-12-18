@@ -3,6 +3,25 @@ import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings } from 
 
 test.describe.configure({ mode: 'serial' });
 
+// a click that hangs with "<body> intercepts pointer events" (seen only in CI): show what blocks the page
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus || page.isClosed()) return;
+  const state = await page.evaluate(() => ({
+    openDialogs: [...document.querySelectorAll('dialog[open]')].map(d => ({ id: d.id, cls: d.className, label: d.getAttribute('aria-labelledby'),
+      display: getComputedStyle(d).display, modal: d.matches(':modal'), text: d.textContent.slice(0, 80) })),
+    inert: [...document.querySelectorAll('[inert]')].map(e => e.tagName + '#' + e.id),
+    animations: document.getAnimations().map(a => ({ target: a.effect?.target?.tagName, state: a.playState, time: a.currentTime })),
+    pointerNone: [...document.querySelectorAll('body, body > *, main, main > *')].filter(e => getComputedStyle(e).pointerEvents === 'none').map(e => e.tagName + '.' + e.className),
+    centerHit: document.elementsFromPoint(innerWidth / 2, innerHeight / 2).slice(0, 4).map(e => e.tagName + '.' + e.className),
+    scroll: [scrollX, scrollY, innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.scrollHeight],
+    main: (() => { const m = document.querySelector('main'), r = m.getBoundingClientRect(), cs = getComputedStyle(m); return [r.x, r.y, r.width, r.height, cs.transform, cs.visibility, cs.display, cs.contentVisibility]; })(),
+    buttons: [...document.querySelectorAll('main button')].slice(-3).map(b => { const r = b.getBoundingClientRect(); return [b.textContent, r.x, r.y, r.width, r.height, document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).slice(0, 3).map(e => e.tagName + '.' + e.className)]; }),
+    active: document.activeElement?.tagName + '.' + document.activeElement?.className,
+  })).catch(e => String(e));
+  console.log('PAGE STATE AFTER FAILURE', JSON.stringify(state));
+  if (!process.env.CI) await page.screenshot({ path: 'test-results/page-after-failure.png' });
+});
+
 test('login view is accessible, also in dark mode and English', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();

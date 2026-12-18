@@ -6,7 +6,7 @@ export default defineConfig({
   workers: 1, // one shared server and database
   timeout: 60_000,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: 'http://localhost:8091',
     actionTimeout: 20_000, // a stuck click names itself instead of eating the whole test time
