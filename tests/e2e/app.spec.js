@@ -3,6 +3,33 @@ import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings } from 
 
 test.describe.configure({ mode: 'serial' });
 
+// if a test fails: show what may block the page (open dialogs, inert content, animations, hit tests)
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus || page.isClosed()) return;
+  const state = await page.evaluate(() => ({
+    openDialogs: [...document.querySelectorAll('dialog[open]')].map(d => ({ id: d.id, cls: d.className, label: d.getAttribute('aria-labelledby'),
+      display: getComputedStyle(d).display, modal: d.matches(':modal'), text: d.textContent.slice(0, 80) })),
+    inert: [...document.querySelectorAll('[inert]')].map(e => e.tagName + '#' + e.id),
+    animations: document.getAnimations().map(a => ({ target: a.effect?.target?.tagName, state: a.playState, time: a.currentTime })),
+    pointerNone: [...document.querySelectorAll('body, body > *, main, main > *')].filter(e => getComputedStyle(e).pointerEvents === 'none').map(e => e.tagName + '.' + e.className),
+    centerHit: document.elementsFromPoint(innerWidth / 2, innerHeight / 2).slice(0, 4).map(e => e.tagName + '.' + e.className),
+    scroll: [scrollX, scrollY, innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.scrollHeight],
+    main: (() => { const m = document.querySelector('main'), r = m.getBoundingClientRect(), cs = getComputedStyle(m); return [r.x, r.y, r.width, r.height, cs.transform, cs.visibility, cs.display, cs.contentVisibility]; })(),
+    buttons: [...document.querySelectorAll('main button')].slice(-3).map(b => { const r = b.getBoundingClientRect(); return [b.textContent, r.x, r.y, r.width, r.height, document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).slice(0, 3).map(e => e.tagName + '.' + e.className)]; }),
+    active: document.activeElement?.tagName + '.' + document.activeElement?.className,
+    modal: [...document.querySelectorAll(':modal')].map(e => e.tagName + '#' + e.id),
+    menu: (() => { const d = document.getElementById('menu'); return [d.open, d.matches(':modal'), getComputedStyle(d).display, d.getAnimations().length]; })(),
+    interactivity: [getComputedStyle(document.querySelector('main')).interactivity, getComputedStyle(document.body).interactivity],
+    topHit: document.elementsFromPoint(60, 30).slice(0, 3).map(e => e.tagName + '.' + e.className),
+    mainParent: document.querySelector('main').parentElement?.tagName, mains: document.querySelectorAll('main').length,
+    focusable: (() => { const b = document.querySelector('main button'); b?.focus(); return document.activeElement === b; })(),
+    afterReset: (() => { const d = document.createElement('dialog'); document.body.append(d); d.showModal(); d.close(); d.remove();
+      return document.elementsFromPoint(innerWidth / 2, innerHeight / 2).slice(0, 3).map(e => e.tagName + '.' + e.className); })(),
+  })).catch(e => String(e));
+  console.log('PAGE STATE AFTER FAILURE', JSON.stringify(state));
+  if (!process.env.CI) await page.screenshot({ path: 'test-results/page-after-failure.png' });
+});
+
 test('login view is accessible, also in dark mode and English', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
@@ -499,6 +526,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
   await expect(page.getByRole('button', { name: 'Name' })).toBeFocused();
   await expect(page.locator('tbody tr').first()).toContainText('Anton');
+  await expect(page.locator('tbody')).not.toContainText('bea@example.com'); // default: only the name
   await page.getByLabel('Reihenfolge', { exact: true }).selectOption('desc');
   await expect(page.locator('tbody tr').first()).toContainText('Carla');
   await page.getByLabel('Einträge durchsuchen').fill('anto');
@@ -506,6 +534,13 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByLabel('Karten').check();
   await expect(page.getByRole('heading', { level: 3 })).toHaveCount(1);
   await checkA11y(page, 'entries as cards');
+  // on a phone the label stands above its value, so the value gets the whole card width
+  await page.setViewportSize({ width: 360, height: 800 });
+  const card = page.locator('.cards.entries li').first();
+  const [dtBox, ddBox] = [await card.locator('dt').first().boundingBox(), await card.locator('dd').first().boundingBox()];
+  expect(ddBox.y).toBeGreaterThan(dtBox.y + dtBox.height - 1);
+  expect(Math.abs(ddBox.x - dtBox.x)).toBeLessThan(2);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.reload();
   await expect(page.getByLabel('Karten')).toBeChecked(); // the view stays on this device
 
@@ -540,6 +575,19 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 3, name: 'Entfernte Spalten' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Sitze').first()).toBeVisible();
+  // people shown with name and e-mail address (setting); a wide window gives the table more room
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
+  await page.getByLabel('Anzeige der Personen').selectOption({ label: 'Name und Mail-Adresse' });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  await expect(page.locator('tbody')).toContainText('bea@example.com');
+  await page.setViewportSize({ width: 1800, height: 800 });
+  await expect.poll(async () => {
+    const wrap = await page.locator('.table-wrap').first().boundingBox();
+    return wrap.x + wrap.width <= 1800 - 15; // never beyond the window edge
+  }).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole('link', { name: 'QR-Code' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'QR-Code für „Fahrgemeinschaft“' })).toBeVisible();

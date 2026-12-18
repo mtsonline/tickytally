@@ -127,6 +127,11 @@ fieldset.inline { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: flex
 .cards p { margin: .25rem 0 0; }
 
 .table-wrap { overflow-x: auto; }
+/* wide tables may use the free space to the right of the content, up to 1rem before the window edge;
+   the columns then get room by the length of their texts (automatic table layout). --vw: window width without scroll bar (app.js) */
+main .table-wrap:not(.card .table-wrap) { width: max-content; min-width: 100%; max-width: max(100%, calc(50% + var(--vw, 100vw) / 2 - 1rem)); }
+/* on narrow screens the table scrolls sideways instead of squeezing texts into one word per line */
+main .table-wrap td { min-width: 7rem; }
 table { border-collapse: collapse; width: 100%; background: var(--surface); }
 /* date finding as a table: own row highlighted, totals below */
 .dates-table th[scope=col] { min-width: 9rem; }
@@ -139,9 +144,16 @@ thead th { background: var(--surface-2); }
 th button.sort { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: .25rem 0; min-height: 44px; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: .2em; }
 .inline-fields { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .cards.entries h3 { margin: 0 0 .25rem; font-size: 1.1rem; }
-.cards.entries dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: .5rem 0; }
-.cards.entries dt { font-weight: 650; }
-.cards.entries dd { margin: 0; overflow-wrap: anywhere; }
+/* card view: the label above its value, so the value gets the whole card width; side by side only in wide cards */
+.cards.entries li { container-type: inline-size; }
+.cards.entries dl { margin: .5rem 0; }
+.cards.entries dt { font-weight: 650; margin-top: .4rem; }
+.cards.entries dt:first-child { margin-top: 0; }
+.cards.entries dd { margin: 0; overflow-wrap: break-word; }
+@container (min-width: 30rem) {
+  .cards.entries dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: .25rem .75rem; }
+  .cards.entries dt { margin-top: 0; }
+}
 .suggest-list { list-style: none; margin: .25rem 0 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); max-height: 16rem; overflow: auto; }
 .suggest-list li { padding: .5rem .75rem; min-height: 44px; display: flex; flex-wrap: wrap; gap: 0 .5rem; align-items: center; cursor: pointer; border-radius: calc(var(--radius) / 2); overflow-wrap: anywhere; }
 .suggest-list li:hover, .suggest-list li[aria-selected="true"] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -170,7 +182,8 @@ dialog h2 { margin-top: 0; }
   .description { margin: 0 0 .3cm; }
   p.print-only { font-size: 9pt; color: #333; margin: 0 0 .4cm; }
   .qr img { width: 12cm; }
-  .table-wrap { overflow: visible; border: 0; }
+  .table-wrap, main .table-wrap:not(.card .table-wrap) { overflow: visible; border: 0; width: auto; max-width: none; }
+  main .table-wrap td { min-width: 0; }
   table { font-size: 10pt; border: 1px solid #777; }
   th, td { border: 1px solid #777; padding: .15cm .25cm; }
   thead th { background: #eee; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
