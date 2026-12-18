@@ -3057,6 +3057,95 @@
      }
     }
    }
+  },
+  "/lists/{id}/calendar.ics": {
+   "get": {
+    "operationId": "listICS",
+    "summary": "Calendar file (iCalendar) of a list: its closing time and its fixed date (404 without both)",
+    "security": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "iCalendar",
+      "content": {
+       "text/calendar": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/calendar": {
+   "get": {
+    "operationId": "calendarState",
+    "summary": "Whether the caller has a personal calendar subscription link",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CalendarState"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "newCalendar",
+    "summary": "Create the personal calendar subscription link (shown once; an earlier link stops working). Calendar apps fetch it without login at /cal/<token>.ics: closing times and fixed dates of the caller's lists and due dates of points assigned to them",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteCalendar",
+    "summary": "End the personal calendar subscription link",
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -4733,6 +4822,21 @@
        "null"
       ],
       "description": "sent by browsers, not used"
+     }
+    }
+   },
+   "CalendarState": {
+    "type": "object",
+    "properties": {
+     "active": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
      }
     }
    }

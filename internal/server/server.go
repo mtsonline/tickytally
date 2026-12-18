@@ -114,6 +114,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/lists/{id}/items/{iid}/answer", s.user(s.answerItem))
 	h("POST /api/v1/lists/{id}/choose", s.user(s.chooseDate))
 	h("GET /api/v1/lists/{id}/event.ics", s.eventICS)
+	h("GET /api/v1/lists/{id}/calendar.ics", s.listICS)
+	h("GET /api/v1/calendar", s.user(s.calendarState))
+	h("POST /api/v1/calendar", s.user(s.newCalendar))
+	h("DELETE /api/v1/calendar", s.user(s.deleteCalendar))
+	h("GET /cal/{file}", s.limitedTokens(s.calendarFeed))
 	h("POST /api/v1/lists/{id}/items/{iid}/comments", s.user(s.addComment))
 	h("DELETE /api/v1/lists/{id}/comments/{cid}", s.user(s.deleteComment))
 	h("GET /api/v1/retention", s.user(s.getRetention))
@@ -1370,11 +1375,64 @@ func (s *Server) eventICS(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	return writeICS(w, ics, "termin.ics")
+}
+
+// listICS is the calendar file of a list (closing time, fixed date).
+func (s *Server) listICS(w http.ResponseWriter, r *http.Request) error {
+	ics, err := s.Lists.ListICS(r.Context(), principal(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return writeICS(w, ics, "liste.ics")
+}
+
+func writeICS(w http.ResponseWriter, ics, name string) error {
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="termin.ics"`)
+	if name != "" {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	_, err = w.Write([]byte(ics))
+	_, err := w.Write([]byte(ics))
 	return err
+}
+
+func (s *Server) calendarState(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	st, err := s.Auth.Calendar(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, st)
+}
+
+func (s *Server) newCalendar(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	u, err := s.Auth.NewCalendar(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]string{"url": u})
+}
+
+func (s *Server) deleteCalendar(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.Auth.DeleteCalendar(r.Context(), p); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// calendarFeed serves a personal calendar to calendar apps (no session:
+// the secret link is the key).
+func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) error {
+	p, err := s.Auth.FromCalendar(r.Context(), r.PathValue("file"))
+	if err != nil {
+		return err
+	}
+	ics, err := s.Lists.Calendar(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	return writeICS(w, ics, "")
 }
 
 // setInvite creates or renews (POST) or removes (DELETE) the invitation link of a list.

@@ -157,6 +157,16 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(notifyBtn).toHaveAttribute('aria-expanded', 'true'); // still open after the reload
   await page.getByLabel('Per Mail').check();
   await saveNotify();
+  // calendar subscription link: shown once in a dialog, then the section says it is active
+  await section('Kalender');
+  await page.getByRole('button', { name: 'Kalender-Link erzeugen' }).click();
+  const calDlg = page.getByRole('dialog', { name: 'Dein Kalender-Link' });
+  await expect(calDlg.getByLabel('Kalender-Link')).toHaveValue(/\/cal\/cal_[\w-]+\.ics$/);
+  await expect(calDlg.getByRole('link', { name: 'In Kalender-App abonnieren' })).toHaveAttribute('href', /^webcal:/);
+  await checkA11y(page, 'calendar link dialog');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(/Dein Kalender-Link ist aktiv/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Neuen Link erzeugen' })).toBeVisible();
   await section('Meine Daten');
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
@@ -442,6 +452,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Probenplan' })).toBeVisible();
   await expect(page.getByText(/offen bis/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'In Kalender eintragen' })).toHaveAttribute('href', /\/calendar\.ics$/);
   await page.getByLabel('Name').fill('Bea');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('cell', { name: 'Bea' }).first()).toBeVisible();

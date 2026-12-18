@@ -65,6 +65,10 @@ var Kinds = []Kind{
 		"de": {"Dir zugewiesen: {{item}}", "Hallo,\n\n{{by}} hat dir in der Liste „{{list}}“ einen Punkt zugewiesen:\n\n{{item}}\n{{due_line}}\n\n{{link}}\n"},
 		"en": {"Assigned to you: {{item}}", "Hello,\n\n{{by}} assigned you a point in the list \"{{list}}\":\n\n{{item}}\n{{due_line}}\n\n{{link}}\n"},
 	}},
+	{Key: "closes_changed", Vars: []string{"title", "closes", "link"}, Default: map[string]Text{
+		"de": {"Neue Schlusszeit: {{title}}", "Hallo,\n\ndie Liste „{{title}}“ schließt jetzt am {{closes}}.\nDie Kalenderdatei ist angehängt; ein früherer Eintrag wird damit verschoben.\n\n{{link}}\n"},
+		"en": {"New closing time: {{title}}", "Hello,\n\nthe list \"{{title}}\" now closes on {{closes}}.\nThe calendar file is attached; it moves an earlier entry.\n\n{{link}}\n"},
+	}},
 	{Key: "date_fixed", Vars: []string{"title", "when", "link"}, Default: map[string]Text{
 		"de": {"Termin festgelegt: {{title}}", "Hallo,\n\nder Termin für „{{title}}“ steht fest: {{when}}.\nDie Kalenderdatei ist angehängt.\n\n{{link}}\n"},
 		"en": {"Date fixed: {{title}}", "Hello,\n\nthe date for \"{{title}}\" has been fixed: {{when}}.\nThe calendar file is attached.\n\n{{link}}\n"},

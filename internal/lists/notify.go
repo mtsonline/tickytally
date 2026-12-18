@@ -501,16 +501,17 @@ func pollTypes() []string {
 // notifyAdded tells people that they now belong to a list: the users in
 // users and the members of the groups. The caller and inactive accounts
 // get nothing. With a closing time, its calendar file goes along.
-func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal, l *List, users, groups []int64) error {
+func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal, l *List, users, groups []int64) (map[string]bool, error) {
+	told := map[string]bool{}
 	if len(users) == 0 && len(groups) == 0 {
-		return nil
+		return told, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT u.email, u.lang FROM users u
 		WHERE u.kind='user' AND u.disabled_at IS NULL AND u.id <> $3
 		  AND (u.id = ANY($1) OR u.id IN (SELECT user_id FROM user_groups WHERE group_id = ANY($2)))
 		ORDER BY u.id`, users, groups, p.UserID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type rcpt struct{ email, lang string }
 	to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
@@ -519,7 +520,7 @@ func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 		return x, err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	by := p.Name
 	if by == "" {
@@ -539,6 +540,58 @@ func (s *Service) notifyAdded(ctx context.Context, tx pgx.Tx, p *auth.Principal,
 		}
 		subj, body, err := mailtpl.Render(ctx, tx, "list_added", lang, r.email, map[string]string{
 			"by": by, "list": l.Title, "opens_line": opens, "closes_line": closes, "link": link})
+		if err != nil {
+			return nil, err
+		}
+		if err := push.Notify(ctx, tx, r.email, subj, body, link, s.deadlineICS(l, lang)); err != nil {
+			return nil, err
+		}
+		told[r.email] = true
+	}
+	return told, nil
+}
+
+// notifyClosesChanged tells everyone who belongs to or takes part in a list
+// its new closing time, with the calendar file (the same event UID, so
+// calendars move the entry). The caller and those in told get nothing.
+func (s *Service) notifyClosesChanged(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, told map[string]bool) error {
+	l, err := scanList(tx.QueryRow(ctx, `SELECT `+listCols+` FROM lists l JOIN users u ON u.id=l.owner_id WHERE l.id=$1`, id))
+	if err != nil {
+		return err
+	}
+	if l.ClosesAt == nil || l.Closed || !time.Now().Before(*l.ClosesAt) {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `WITH people AS (
+		  SELECT ug.user_id FROM user_groups ug JOIN list_groups lg ON lg.group_id=ug.group_id WHERE lg.list_id=$1 AND $2 = 'groups'
+		  UNION SELECT user_id FROM list_invitees WHERE list_id=$1
+		  UNION SELECT m.user_id FROM role_members m WHERE m.list_id=$1 AND m.user_id IS NOT NULL
+		  UNION SELECT ug.user_id FROM role_members m JOIN user_groups ug ON ug.group_id=m.group_id WHERE m.list_id=$1
+		  UNION SELECT user_id FROM entries WHERE list_id=$1 AND user_id IS NOT NULL
+		  UNION SELECT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
+		  UNION SELECT owner_id FROM lists WHERE id=$1)
+		SELECT u.email, u.lang FROM people pp JOIN users u ON u.id=pp.user_id
+		WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id <> $3 ORDER BY u.id`, l.ID, l.Visibility, p.UserID)
+	if err != nil {
+		return err
+	}
+	type rcpt struct{ email, lang string }
+	to, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (rcpt, error) {
+		var x rcpt
+		err := r.Scan(&x.email, &x.lang)
+		return x, err
+	})
+	if err != nil {
+		return err
+	}
+	link := s.BaseURL + "/#/l/" + l.PublicID
+	for _, r := range to {
+		if told[r.email] {
+			continue // just told about the list, with the calendar file
+		}
+		lang := langOf(r.lang)
+		subj, body, err := mailtpl.Render(ctx, tx, "closes_changed", lang, r.email, map[string]string{
+			"title": l.Title, "closes": fmtTime(*l.ClosesAt, lang), "link": link})
 		if err != nil {
 			return err
 		}

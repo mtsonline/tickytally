@@ -100,7 +100,7 @@ type Input struct {
 	ClosesAt      *time.Time     `json:"closes_at"`
 	Reminders     []int          `json:"reminders"` // minutes before closes_at
 	Answers       []DateAnswer   `json:"answers"`   // date finding: answer options (null: default, on change: keep)
-	Notify        *bool          `json:"notify"`    // tell members of newly added groups (default true)
+	Notify        *bool          `json:"notify"`    // tell members of newly added groups and, on a new closing time, everyone involved (default true)
 }
 
 // notifyOn: a missing notify flag means yes.
@@ -277,7 +277,7 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in Input) (stri
 			return err
 		}
 		if notifyOn(in.Notify) {
-			if err := s.notifyAddedByID(ctx, tx, p, id, nil, added); err != nil {
+			if _, err := s.notifyAddedByID(ctx, tx, p, id, nil, added); err != nil {
 				return err
 			}
 		}
@@ -327,13 +327,13 @@ func setGroups(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, grou
 }
 
 // notifyAddedByID loads the list as it is now and calls notifyAdded.
-func (s *Service) notifyAddedByID(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, users, groups []int64) error {
+func (s *Service) notifyAddedByID(ctx context.Context, tx pgx.Tx, p *auth.Principal, id int64, users, groups []int64) (map[string]bool, error) {
 	if len(users) == 0 && len(groups) == 0 {
-		return nil
+		return map[string]bool{}, nil
 	}
 	l, err := scanList(tx.QueryRow(ctx, `SELECT `+listCols+` FROM lists l JOIN users u ON u.id=l.owner_id WHERE l.id=$1`, id))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return s.notifyAdded(ctx, tx, p, l, users, groups)
 }
@@ -599,8 +599,14 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 			return err
 		}
 		if notifyOn(in.Notify) {
-			if err := s.notifyAddedByID(ctx, tx, p, l.ID, nil, added); err != nil {
+			told, err := s.notifyAddedByID(ctx, tx, p, l.ID, nil, added)
+			if err != nil {
 				return err
+			}
+			if in.ClosesAt != nil && (l.ClosesAt == nil || !l.ClosesAt.Equal(*in.ClosesAt)) {
+				if err := s.notifyClosesChanged(ctx, tx, p, l.ID, told); err != nil {
+					return err
+				}
 			}
 		}
 		return audit.Log(ctx, tx, p.UserID, "list.update", "list", l.ID, l, in)

@@ -202,14 +202,20 @@ func (s *Service) deadlineICS(l *List, lang string) string {
 // for the same list and event, and SEQUENCE grows (minutes since 1970), so calendars replace an
 // earlier version instead of adding a second event.
 func (s *Service) icsEvent(l *List, key, summary string, start time.Time, end *time.Time) string {
-	host := strings.TrimPrefix(strings.TrimPrefix(s.BaseURL, "https://"), "http://")
-	host, _, _ = strings.Cut(host, "/")
+	host := s.icsHost()
 	now := time.Now().UTC()
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tickytally//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n")
 	b.WriteString(s.vevent(l, key, summary, start, end, now, host))
 	b.WriteString("END:VCALENDAR\r\n")
 	return b.String()
+}
+
+// icsHost is the host name of the app, the domain part of event UIDs.
+func (s *Service) icsHost() string {
+	host := strings.TrimPrefix(strings.TrimPrefix(s.BaseURL, "https://"), "http://")
+	host, _, _ = strings.Cut(host, "/")
+	return host
 }
 
 func (s *Service) vevent(l *List, key, summary string, start time.Time, end *time.Time, now time.Time, host string) string {
