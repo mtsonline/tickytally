@@ -2665,3 +2665,118 @@ func TestListAddedNotice(t *testing.T) {
 		t.Fatal("person not told")
 	}
 }
+
+func TestCalendar(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	ctx := context.Background()
+	var team struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &team, 200)
+	owner, anna := e.client(), e.client()
+	owner.login("owner@example.com")
+	anna.login("anna@example.com")
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	for _, x := range users {
+		if x.Email == "anna@example.com" {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": []int64{team.ID}}, nil, 200)
+		}
+	}
+	closes := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second)
+	var shared, other, none struct{ ID string }
+	owner.must("POST", "/lists", signupList(map[string]any{"title": "Probe", "visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": closes}), &shared, 201)
+	owner.must("POST", "/lists", signupList(map[string]any{"title": "Fremd", "closes_at": closes}), &other, 201)
+	owner.must("POST", "/lists", signupList(map[string]any{"title": "Ohne"}), &none, 201)
+
+	fetch := func(path string) (int, string) {
+		t.Helper()
+		res, err := http.Get(e.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	var st auth.CalendarState
+	anna.must("GET", "/calendar", nil, &st, 200)
+	if st.Active {
+		t.Fatal("calendar active from the start")
+	}
+	var link struct{ URL string }
+	anna.must("POST", "/calendar", nil, &link, 200)
+	_, file, ok := strings.Cut(link.URL, "/cal/")
+	if !ok || !strings.HasSuffix(file, ".ics") {
+		t.Fatalf("calendar url %q", link.URL)
+	}
+	code, ics := fetch("/cal/" + file)
+	if code != 200 || !strings.Contains(ics, "SUMMARY:Schluss: Probe") || strings.Contains(ics, "Fremd") ||
+		!strings.Contains(ics, "DTSTART:"+closes.Format("20060102T150405Z")) || !strings.Contains(ics, "UID:"+shared.ID+"-closes@") {
+		t.Fatalf("feed: %d %q", code, ics)
+	}
+	anna.must("GET", "/calendar", nil, &st, 200)
+	if !st.Active || st.Created == nil {
+		t.Fatalf("state %+v", st)
+	}
+	// taking part makes a list appear
+	var fremd lists.List
+	anna.must("GET", "/lists/"+other.ID, nil, &fremd, 200)
+	anna.must("POST", "/lists/"+other.ID+"/entries", map[string]any{"values": map[string]any{fremd.Columns[0].ID: "Anna"}}, nil, 201)
+	if _, ics = fetch("/cal/" + file); !strings.Contains(ics, "SUMMARY:Schluss: Fremd") {
+		t.Fatalf("list with own entry missing: %q", ics)
+	}
+	// a new link ends the old one; ending ends it
+	var link2 struct{ URL string }
+	anna.must("POST", "/calendar", nil, &link2, 200)
+	_, file2, _ := strings.Cut(link2.URL, "/cal/")
+	if code, _ = fetch("/cal/" + file); code != 404 {
+		t.Fatalf("old link: %d", code)
+	}
+	if code, _ = fetch("/cal/" + file2); code != 200 {
+		t.Fatalf("new link: %d", code)
+	}
+	anna.must("DELETE", "/calendar", nil, nil, 200)
+	if code, _ = fetch("/cal/" + file2); code != 404 {
+		t.Fatalf("ended link: %d", code)
+	}
+	if code, _ = fetch("/cal/cal_nichts.ics"); code != 404 {
+		t.Fatalf("unknown link: %d", code)
+	}
+	e.client().must("POST", "/calendar", nil, nil, 401)
+
+	// button: calendar file of one list
+	code, ics = fetch("/api/v1/lists/" + shared.ID + "/calendar.ics")
+	if code != 404 { // not public: needs login
+		t.Fatalf("anonymous list ics: %d", code)
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/lists/"+shared.ID+"/calendar.ics", nil)
+	res, err := anna.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(b), "UID:"+shared.ID+"-closes@") || res.Header.Get("Content-Type") != "text/calendar; charset=utf-8" {
+		t.Fatalf("list ics: %d %q", res.StatusCode, b)
+	}
+	owner.must("GET", "/lists/"+none.ID+"/calendar.ics", nil, nil, 404)
+
+	// a new closing time: everyone involved hears it, with the moved event
+	count := func() (n int) {
+		t.Helper()
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE to_addr='anna@example.com' AND subject='Neue Schlusszeit: Probe' AND ics LIKE '%-closes@%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	later := closes.Add(24 * time.Hour)
+	owner.must("PUT", "/lists/"+shared.ID, signupList(map[string]any{"title": "Probe", "visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": later}), nil, 200)
+	if count() != 1 {
+		t.Fatal("new closing time not sent")
+	}
+	owner.must("PUT", "/lists/"+shared.ID, signupList(map[string]any{"title": "Probe", "visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": later}), nil, 200)
+	owner.must("PUT", "/lists/"+shared.ID, signupList(map[string]any{"title": "Probe", "visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": closes, "notify": false}), nil, 200)
+	if count() != 1 {
+		t.Fatal("sent without a change or with notify false")
+	}
+}

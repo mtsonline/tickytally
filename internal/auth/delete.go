@@ -60,7 +60,7 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 		if _, err := tx.Exec(ctx, `UPDATE mail_outbox SET to_addr=$2 WHERE to_addr=(SELECT email FROM users WHERE id=$1)`, p.UserID, anon); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE users SET kind='deleted', name='', email=$2, disabled_at=now(),
+		if _, err := tx.Exec(ctx, `UPDATE users SET kind='deleted', name='', email=$2, disabled_at=now(), calendar_hash=NULL, calendar_created=NULL,
 			webauthn_id=decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex') WHERE id=$1`,
 			p.UserID, anon); err != nil {
 			return err

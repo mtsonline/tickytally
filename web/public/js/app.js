@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=36';
-import { api, get, post, put, del, ApiError } from './api.js?v=36';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=36';
-import * as passkey from './passkey.js?v=36';
-import * as notify from './notify.js?v=36';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=37';
+import { api, get, post, put, del, ApiError } from './api.js?v=37';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=37';
+import * as passkey from './passkey.js?v=37';
+import * as notify from './notify.js?v=37';
 
-export const APP_VERSION = '36';
+export const APP_VERSION = '37';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -470,6 +470,7 @@ function listActions(list) {
         announce(r.sent === 0 ? t('remind.none') : r.sent === 1 ? t('remind.sent_one') : t('remind.sent', { n: r.sent }));
       }) }, t('remind.button')) : null,
     list.can_read ? h('button', { class: 'btn', onclick: () => exportDialog(list) }, t('export.button')) : null,
+    list.closes_at && !list.closed && !list.expired ? h('a', { class: 'btn', href: `/api/v1/lists/${id}/calendar.ics`, download: 'liste.ics' }, t('cal.add_list')) : null,
     h('button', { class: 'btn', onclick: () => window.print(), 'aria-describedby': printHelp.id }, t('print.button')),
     list.can_delete ? h('button', { class: 'btn danger', onclick: () => deleteList(list) }, t('list.delete')) : null)];
 }
@@ -1587,8 +1588,7 @@ async function editList(id, type) {
   const groupBoxes = groups.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: list?.group_ids?.includes(g.id) }));
   const groupNotify = h('input', { type: 'checkbox', checked: true });
   const groupFs = h('fieldset', { class: 'card' }, h('legend', {}, t('vis.groups_choose')),
-    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i]))),
-      field(t('notify.people'), groupNotify, { help: t('notify.groups_help') })] : h('p', { class: 'muted' }, t('vis.no_groups')));
+    groups.length ? [field(t('filter.groups'), groupFilter), h('div', { class: 'checklist' }, groups.map((g, i) => field(groupLabel(g), groupBoxes[i])))] : h('p', { class: 'muted' }, t('vis.no_groups')));
   groupFilter.addEventListener('input', () => {
     const q = groupFilter.value.trim().toLowerCase();
     groups.forEach((g, i) => { groupBoxes[i].closest('.field').hidden = !g.name.toLowerCase().includes(q); });
@@ -1708,7 +1708,8 @@ async function editList(id, type) {
   isItems(lt.id) ? null : h('section', {}, h('h2', {}, t('edit.columns')), h('p', { class: 'help' }, t('edit.columns_help')), colBox, addCol, removedBox),
   h('section', {}, h('h2', {}, t('edit.access')),
     h('fieldset', {}, h('legend', {}, t('vis.legend')), vis.map(r => field(t('vis.' + r.value), r, { help: t('vis.' + r.value + '_help') }))),
-    groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') })),
+    groupFs, field(t('schedule.closes_at'), closesAt, { help: t('schedule.closes_at_help') }),
+    field(t('notify.people'), groupNotify, { help: t('notify.list_help') })),
   more,
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
@@ -1950,7 +1951,30 @@ async function profile() {
       await refreshMe(); announce(t('logged_out'));
       if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
     }) }, t('session.all_button')));
-  page(t('profile.title'), h('p', { class: 'help' }, t('profile.fold_help')), form, notif, pk, everywhere, ak, mydata, delAcc);
+  const cal = await get('/calendar');
+  const calErr = errBox();
+  const calShow = (r) => {
+    const out = h('input', { type: 'text', readonly: true, value: r.url });
+    const webcal = r.url.replace(/^https?:/, 'webcal:');
+    const dlg = dialog(t('cal.created_title'), [h('p', {}, t('cal.created_text')), field(t('cal.url'), out),
+      h('p', {}, h('a', { href: webcal }, t('cal.subscribe')))],
+    [h('button', { class: 'btn', onclick: async () => {
+      try { await navigator.clipboard.writeText(r.url); announce(t('cal.copied')); } catch { out.select(); announce(t('cal.copy_failed')); }
+    } }, t('cal.copy')), h('button', { class: 'btn primary', onclick: () => dlg.close() }, t('close'))]);
+    dlg.addEventListener('close', () => profile()); // also on Escape: shows the new state
+    out.select();
+  };
+  const calNew = async () => { try { calShow(await post('/calendar')); } catch (e) { formError(calErr, e); } };
+  const calBox = fold('calendar', t('cal.title'), h('p', {}, t('cal.text')),
+    h('p', {}, cal.active ? t('cal.active', { date: fmtDate(cal.created_at) }) : t('cal.inactive')), calErr,
+    h('div', { class: 'actions' }, cal.active
+      ? [h('button', { class: 'btn', onclick: () => confirmDialog(t('cal.renew_title'), t('cal.renew_text'), t('cal.renew'), async () => {
+        const r = await post('/calendar');
+        setTimeout(() => calShow(r)); // after the question has closed and given back the focus
+      }) }, t('cal.renew')),
+        h('button', { class: 'btn danger', onclick: () => confirmDialog(t('cal.end_title'), t('cal.end_text'), t('cal.end'), async () => { await del('/calendar'); announce(t('cal.ended')); profile(); }) }, t('cal.end'))]
+      : h('button', { class: 'btn', onclick: calNew }, t('cal.create'))));
+  page(t('profile.title'), h('p', { class: 'help' }, t('profile.fold_help')), form, notif, calBox, pk, everywhere, ak, mydata, delAcc);
 }
 
 // ------------------------------------------------------------ admin

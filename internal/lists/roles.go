@@ -237,7 +237,7 @@ func (s *Service) AddMember(ctx context.Context, p *auth.Principal, pid string, 
 			if gid != nil {
 				groups = []int64{*gid}
 			}
-			if err := s.notifyAddedByID(ctx, tx, p, l.ID, users, groups); err != nil {
+			if _, err := s.notifyAddedByID(ctx, tx, p, l.ID, users, groups); err != nil {
 				return err
 			}
 		}
