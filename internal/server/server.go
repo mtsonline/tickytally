@@ -110,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/lists/{id}/items/{iid}", s.user(s.saveItem))
 	h("DELETE /api/v1/lists/{id}/items/{iid}", s.user(s.deleteItem))
 	h("POST /api/v1/lists/{id}/items/{iid}/move", s.user(s.moveItem))
+	h("PUT /api/v1/lists/{id}/items/order", s.user(s.orderItems))
 	h("PUT /api/v1/lists/{id}/items/{iid}/check", s.user(s.checkItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/answer", s.user(s.answerItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/response", s.user(s.respondItem))
@@ -1357,6 +1358,19 @@ func (s *Server) moveItem(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	if err := s.Lists.MoveItem(r.Context(), p, r.PathValue("id"), id, in.Dir); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) orderItems(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.OrderItems(r.Context(), p, r.PathValue("id"), in.IDs); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

@@ -826,6 +826,48 @@ func (s *Service) MoveItem(ctx context.Context, p *auth.Principal, pid string, i
 	})
 }
 
+// OrderItems sets the order of the points of a list at once (form "Edit list"). ids holds
+// the wanted order; points it leaves out (added meanwhile by others) keep their order after them.
+func (s *Service) OrderItems(ctx context.Context, p *auth.Principal, pid string, ids []int64) error {
+	if len(ids) > maxItems {
+		return apperr.BadRequest("err.bad_request")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		l, err := s.manageItems(ctx, tx, p, pid)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM list_items WHERE list_id=$1 ORDER BY pos, id`, l.ID)
+		if err != nil {
+			return err
+		}
+		cur, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		known := make(map[int64]bool, len(cur))
+		for _, x := range cur {
+			known[x] = true
+		}
+		seen := make(map[int64]bool, len(ids))
+		order := make([]int64, 0, len(cur))
+		for _, x := range ids {
+			if !known[x] || seen[x] {
+				return apperr.BadRequest("err.bad_request")
+			}
+			seen[x] = true
+			order = append(order, x)
+		}
+		for _, x := range cur {
+			if !seen[x] {
+				order = append(order, x)
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE list_items i SET pos=o.n FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, n) WHERE i.id=o.id`, order)
+		return err
+	})
+}
+
 // itemFor loads a point of a list the caller may see.
 func (s *Service) itemFor(ctx context.Context, tx pgx.Tx, p *auth.Principal, pid string, id int64) (*List, *Item, error) {
 	l, err := s.itemList(ctx, tx, p, pid, true)
