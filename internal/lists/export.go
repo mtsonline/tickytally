@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
 )
 
@@ -101,7 +103,7 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	for _, e := range entries {
 		row := []string{}
 		if meta {
-			row = append(row, csvCell(e.Name), csvCell(e.Email), e.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+			row = append(row, csvCell(e.Name), csvCell(e.Email), exportTime(e.CreatedAt, p.TimeZone))
 		}
 		for _, c := range use {
 			row = append(row, csvCell(cellText(c, e.Values[c.ID], lang)))
@@ -155,7 +157,7 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 				n = map[string]string{"de": "Gelöschtes Konto", "en": "Deleted account"}[lang]
 			}
 			if at && x.At != nil {
-				n += " (" + x.At.UTC().Format("2006-01-02 15:04 UTC") + ")"
+				n += " (" + exportTime(*x.At, p.TimeZone) + ")"
 			}
 			out = append(out, n)
 		}
@@ -164,7 +166,7 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 	for _, it := range v.Items {
 		due := ""
 		if it.DueAt != nil {
-			due = it.DueAt.UTC().Format("2006-01-02 15:04 UTC")
+			due = exportTime(*it.DueAt, p.TimeZone)
 		}
 		row := []string{csvCell(it.Title), csvCell(it.Description), due, csvCell(who(it.Assignees, false)),
 			cellText(Column{}, it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
@@ -216,4 +218,12 @@ func answersText(l *List, it *Item, lang string, name func(Person) string) strin
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// exportTime writes a time in the person's chosen zone; without one in UTC.
+func exportTime(t time.Time, tz string) string {
+	if tz == "" {
+		return t.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	return t.In(mailtpl.Location(tz)).Format("2006-01-02 15:04 MST")
 }

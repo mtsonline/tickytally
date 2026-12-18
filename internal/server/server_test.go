@@ -916,6 +916,7 @@ func TestDeleteSelf(t *testing.T) {
 	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
 	u := e.client()
 	u.login("anna@example.com")
+	u.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": "Europe/Berlin"}, nil, 200)
 	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna A.", l.Columns[1].ID: "anna@example.com", l.Columns[2].ID: "Fisch"}}, nil, 201)
 	var own struct{ ID string }
 	u.must("POST", "/lists", signupList(nil), &own, 201)
@@ -939,7 +940,7 @@ func TestDeleteSelf(t *testing.T) {
 		t.Fatalf("not anonymised: %+v", en)
 	}
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND name<>'')`).Scan(&n); err != nil || n != 0 {
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND (name<>'' OR time_zone<>''))`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("user data left: %d %v", n, err)
 	}
 	// the address is free again: a new login creates a new, empty account
@@ -2889,5 +2890,59 @@ func TestQuestionnaire(t *testing.T) {
 	var n int
 	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM item_responses r JOIN users u ON u.id=r.user_id WHERE u.kind='deleted'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("responses after deletion: %d %v", n, err)
+	}
+}
+
+func TestTimeZone(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	ctx := context.Background()
+	var team struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Team"}, &team, 200)
+	owner, anna, bert := e.client(), e.client(), e.client()
+	owner.login("owner@example.com")
+	anna.login("anna@example.com")
+	bert.login("bert@example.com")
+	for _, bad := range []string{"Mars/Olympus", "../etc/passwd", "/etc/localtime", "Local", strings.Repeat("A", 65)} {
+		anna.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": bad}, nil, 400)
+	}
+	anna.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": "America/New_York"}, nil, 200)
+	anna.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de"}, nil, 200) // missing = unchanged
+	var me struct {
+		User struct {
+			TimeZone string `json:"time_zone"`
+		}
+	}
+	anna.must("GET", "/me", nil, &me, 200)
+	if me.User.TimeZone != "America/New_York" {
+		t.Fatalf("time zone %q", me.User.TimeZone)
+	}
+	var users []auth.User
+	a.must("GET", "/users", nil, &users, 200)
+	for _, x := range users {
+		if x.Email == "anna@example.com" || x.Email == "bert@example.com" {
+			a.must("PUT", fmt.Sprintf("/users/%d", x.ID), map[string]any{"groups": []int64{team.ID}}, nil, 200)
+		}
+	}
+	closes := time.Date(2099, 1, 15, 12, 0, 0, 0, time.UTC)
+	owner.must("POST", "/lists", signupList(map[string]any{"visibility": "groups", "group_ids": []int64{team.ID}, "closes_at": closes}), nil, 201)
+	body := func(to string) (b string) {
+		t.Helper()
+		if err := e.pool.QueryRow(ctx, `SELECT body FROM mail_outbox WHERE to_addr=$1 AND subject='Neue Liste für dich: Ausflug'`, to).Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if b := body("anna@example.com"); !strings.Contains(b, "15.01.2099, 07:00 Uhr (EST)") {
+		t.Errorf("chosen zone not used:\n%s", b)
+	}
+	if b := body("bert@example.com"); !strings.Contains(b, "15.01.2099, 13:00 Uhr (CET)") {
+		t.Errorf("default zone not used:\n%s", b)
+	}
+	// back to automatic
+	anna.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": ""}, nil, 200)
+	anna.must("GET", "/me", nil, &me, 200)
+	if me.User.TimeZone != "" {
+		t.Fatalf("time zone %q", me.User.TimeZone)
 	}
 }

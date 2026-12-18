@@ -3309,6 +3309,10 @@
         "items": {
          "type": "integer"
         }
+       },
+       "time_zone": {
+        "type": "string",
+        "description": "IANA time zone; empty = automatic"
        }
       }
      },
@@ -3347,6 +3351,11 @@
      "notify_push": {
       "type": "boolean",
       "description": "notifications on devices; without a device the mail always goes; missing = unchanged"
+     },
+     "time_zone": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "IANA time zone such as Europe/Vienna; empty = automatic (device in the app, server default in mails); missing = unchanged"
      }
     }
    },

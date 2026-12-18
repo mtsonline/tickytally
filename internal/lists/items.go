@@ -578,7 +578,7 @@ func cleanItem(in *ItemInput, def plugin.ListTypeDef) error {
 
 // setAssignees replaces the people assigned to a point and returns the newly
 // assigned ones (address and language, for the notification).
-func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, emails []string) ([][2]string, error) {
+func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, emails []string) ([][3]string, error) {
 	rows, err := tx.Query(ctx, `DELETE FROM item_assignees WHERE item_id=$1 RETURNING user_id`, item)
 	if err != nil {
 		return nil, err
@@ -587,15 +587,15 @@ func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, email
 	if err != nil {
 		return nil, err
 	}
-	var added [][2]string
+	var added [][3]string
 	for _, e := range emails {
 		email, err := auth.NormEmail(e)
 		if err != nil {
 			return nil, apperr.BadRequest("err.email")
 		}
 		var u int64
-		var lang string
-		err = tx.QueryRow(ctx, `SELECT id, lang FROM users WHERE email=$1 AND kind='user' AND disabled_at IS NULL`, email).Scan(&u, &lang)
+		var lang, tz string
+		err = tx.QueryRow(ctx, `SELECT id, lang, time_zone FROM users WHERE email=$1 AND kind='user' AND disabled_at IS NULL`, email).Scan(&u, &lang, &tz)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperr.BadRequest("err.user_unknown")
 		}
@@ -607,17 +607,17 @@ func (s *Service) setAssignees(ctx context.Context, tx pgx.Tx, item int64, email
 			return nil, err
 		}
 		if tag.RowsAffected() > 0 && !slices.Contains(before, u) {
-			added = append(added, [2]string{email, lang})
+			added = append(added, [3]string{email, lang, tz}) // address, language, time zone
 		}
 	}
 	return added, nil
 }
 
-func assignMail(ctx context.Context, q db.Querier, to, lang, by, list, item string, due *time.Time, link string) (string, string, error) {
+func assignMail(ctx context.Context, q db.Querier, to, lang, tz, by, list, item string, due *time.Time, link string) (string, string, error) {
 	lang = langOf(lang)
 	dueLine := ""
 	if due != nil {
-		dueLine = map[string]string{"de": "Fällig: ", "en": "Due: "}[lang] + fmtTime(*due, lang)
+		dueLine = map[string]string{"de": "Fällig: ", "en": "Due: "}[lang] + fmtTime(*due, lang, tz)
 	}
 	return mailtpl.Render(ctx, q, "assigned", lang, to, map[string]string{"by": by, "list": list, "item": item, "due_line": dueLine, "link": link})
 }
@@ -725,7 +725,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 				return err
 			}
 		}
-		var added [][2]string
+		var added [][3]string
 		if l.CanManage { // only managers assign people
 			if added, err = s.setAssignees(ctx, tx, id, in.Assignees); err != nil {
 				return err
@@ -739,7 +739,7 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			if a[0] == p.Email {
 				continue // assigned oneself
 			}
-			subj, body, err := assignMail(ctx, tx, a[0], a[1], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
+			subj, body, err := assignMail(ctx, tx, a[0], a[1], a[2], by, l.Title, in.Title, in.DueAt, s.BaseURL+"/#/l/"+l.PublicID)
 			if err != nil {
 				return err
 			}

@@ -3,6 +3,7 @@ package mailtpl
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFillDoesNotExpandValues(t *testing.T) {
@@ -43,5 +44,21 @@ func TestCheck(t *testing.T) {
 		if (err == nil) != (c.code == "") || (err != nil && !strings.Contains(err.Error(), c.code)) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestZones(t *testing.T) {
+	for tz, ok := range map[string]bool{"": true, "UTC": true, "Europe/Vienna": true, "Asia/Kolkata": true,
+		"Local": false, "../etc/passwd": false, "Nowhere/City": false} {
+		if ValidZone(tz) != ok {
+			t.Errorf("ValidZone(%q) = %v", tz, !ok)
+		}
+	}
+	at := time.Date(2099, 7, 1, 10, 30, 0, 0, time.UTC)
+	if got := FmtTime(at, "de", ""); got != "01.07.2099, 12:30 Uhr (CEST)" {
+		t.Errorf("default zone: %s", got)
+	}
+	if got := FmtTime(at, "en", "Asia/Kolkata"); got != "1 July 2099, 16:00 IST" {
+		t.Errorf("chosen zone: %s", got)
 	}
 }

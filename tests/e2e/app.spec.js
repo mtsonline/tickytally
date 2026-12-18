@@ -192,6 +192,28 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await tabbar.getByRole('link', { name: 'Profil' }).click();
   await page.getByLabel('Automatisch').check();
   await expect(tabbar).toBeHidden();
+  // time zone: times in forms and texts follow the chosen zone, also across a change to summer time
+  await section('Deine Angaben');
+  const zoneSel = page.getByLabel('Zeitzone');
+  await expect(zoneSel).toHaveValue('');
+  const saveData = async () => {
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/me') && r.request().method() === 'PUT');
+    await page.locator('form').filter({ has: zoneSel }).getByRole('button', { name: 'Speichern' }).click();
+    expect((await saved).ok()).toBe(true);
+  };
+  await zoneSel.selectOption('America/New_York');
+  await saveData();
+  await expect(page.getByLabel('Zeitzone')).toHaveValue('America/New_York');
+  await checkA11y(page, 'profile time zone');
+  const conv = await page.evaluate(async () => {
+    const m = await import(document.querySelector('script[type=module]').src.replace(/app\.js.*$/, 'i18n.js'));
+    m.setZone('America/New_York');
+    return [m.fromZoneInput('2027-01-15T07:00'), m.fromZoneInput('2027-03-14T12:00'), m.toZoneInput('2027-07-01T12:00:00Z'), m.fromZoneInput('')];
+  });
+  expect(conv).toEqual(['2027-01-15T12:00:00.000Z', '2027-03-14T16:00:00.000Z', '2027-07-01T08:00', null]);
+  await zoneSel.selectOption('');
+  await saveData();
+  await expect(page.getByLabel('Zeitzone')).toHaveValue('');
   await section('Meine Daten');
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
