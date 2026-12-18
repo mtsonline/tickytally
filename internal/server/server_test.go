@@ -911,7 +911,7 @@ func TestDeleteSelf(t *testing.T) {
 	a.must("DELETE", "/me", map[string]string{"confirm": "admin@example.com"}, nil, 409) // last admin
 	cols := []map[string]any{{"label": "Name", "type": "text"}, {"label": "Mail", "type": "email"}, {"label": "Essen", "type": "select", "options": []string{"Fleisch", "Fisch"}}}
 	var created struct{ ID string }
-	a.must("POST", "/lists", signupList(map[string]any{"columns": cols}), &created, 201)
+	a.must("POST", "/lists", signupList(map[string]any{"columns": cols, "settings": map[string]any{"per_user_max": 10}}), &created, 201)
 	var l lists.List
 	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
 	u := e.client()
@@ -2491,4 +2491,53 @@ func TestPollOthersAdd(t *testing.T) {
 		t.Fatalf("poll with options from others: %+v", v)
 	}
 	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, see.ID), nil, nil, 200)
+}
+
+// a select column with several options at once: a list of known, different options,
+// kept in the order of the options; exported joined with "; ".
+func TestMultipleChoice(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	cols := []map[string]any{{"label": "Essen", "type": "select", "multiple": true, "options": []string{"Fleisch", "Fisch", "Vegetarisch"}},
+		{"label": "Name", "type": "text", "multiple": true}}
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"columns": cols, "settings": map[string]any{"per_user_max": 10}}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	if !l.Columns[0].Multiple || l.Columns[1].Multiple {
+		t.Fatalf("multiple only for select: %+v", l.Columns)
+	}
+	food := l.Columns[0].ID
+	add := func(v any, code int) {
+		a.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{food: v}}, nil, code)
+	}
+	add([]string{"Vegetarisch", "Fleisch"}, 201)
+	add([]string{"Fleisch", "Fleisch"}, 400) // twice
+	add([]string{"Fleisch", "Suppe"}, 400)   // unknown
+	add([]any{"Fleisch", 3}, 400)
+	add("Fisch", 201)    // one option as text
+	add([]string{}, 201) // nothing chosen, not required
+	var got struct{ Entries []lists.Entry }
+	a.must("GET", "/lists/"+created.ID+"/entries", nil, &got, 200)
+	if fmt.Sprint(got.Entries[0].Values[food]) != "[Fleisch Vegetarisch]" || fmt.Sprint(got.Entries[1].Values[food]) != "[Fisch]" {
+		t.Fatalf("values: %v / %v", got.Entries[0].Values[food], got.Entries[1].Values[food])
+	}
+	if _, has := got.Entries[2].Values[food]; has {
+		t.Fatalf("empty choice stored: %v", got.Entries[2].Values)
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/lists/"+created.ID+"/export.csv", nil)
+	res, err := a.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(body), "Fleisch; Vegetarisch") {
+		t.Fatalf("export: %s", body)
+	}
+	// a required multiple choice needs at least one option
+	cols[0]["required"] = true
+	cols[0]["id"] = food
+	a.must("PUT", "/lists/"+created.ID, signupList(map[string]any{"columns": cols, "settings": map[string]any{"per_user_max": 10}}), nil, 200)
+	add([]string{}, 400)
 }

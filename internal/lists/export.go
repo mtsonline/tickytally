@@ -35,6 +35,12 @@ func cellText(c Column, v any, lang string) string {
 			return map[string]string{"de": "ja", "en": "yes"}[lang]
 		}
 		return map[string]string{"de": "nein", "en": "no"}[lang]
+	case []any: // several options of a select column
+		parts := make([]string, 0, len(x))
+		for _, e := range x {
+			parts = append(parts, cellText(c, e, lang))
+		}
+		return strings.Join(parts, "; ")
 	case float64:
 		s := strconv.FormatFloat(x, 'f', -1, 64)
 		if lang == "de" {

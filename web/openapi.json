@@ -3347,6 +3347,10 @@
        "type": "string"
       },
       "maxItems": 50
+     },
+     "multiple": {
+      "type": "boolean",
+      "description": "select only: several options at once; the value is then a list of options (in the order of options)"
      }
     }
    },
@@ -3669,7 +3673,7 @@
     "properties": {
      "values": {
       "type": "object",
-      "description": "column id \u2192 value (string, number, boolean; duration in seconds)"
+      "description": "column id \u2192 value (string, number, boolean; duration in seconds; list of options for a select column with multiple)"
      }
     }
    },

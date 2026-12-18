@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=33';
-import { api, get, post, put, del, ApiError } from './api.js?v=33';
-import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=33';
-import * as passkey from './passkey.js?v=33';
-import * as notify from './notify.js?v=33';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=34';
+import { api, get, post, put, del, ApiError } from './api.js?v=34';
+import { t, tx, loadLang, lang, errText, fmtDate } from './i18n.js?v=34';
+import * as passkey from './passkey.js?v=34';
+import * as notify from './notify.js?v=34';
 
-export const APP_VERSION = '33';
+export const APP_VERSION = '34';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -360,6 +360,7 @@ function valueText(c, v) {
   if (c.type === 'duration' && typeof v === 'number') return fmtDuration(v);
   if (c.type === 'number') return Number(v).toLocaleString(lang === 'en' ? 'en-GB' : 'de-AT');
   if (c.type === 'date') return new Date(v + 'T00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-AT', { dateStyle: 'medium' });
+  if (Array.isArray(v)) return v.join(', '); // several choices
   return String(v);
 }
 
@@ -367,7 +368,17 @@ function inputFor(c, value) {
   let el;
   switch (c.type) {
     case 'checkbox': el = h('input', { type: 'checkbox', checked: !!value }); break;
-    case 'select': el = h('select', {}, h('option', { value: '' }, t('select.choose')), c.options.map(o => h('option', { value: o, selected: o === value }, o))); break;
+    case 'select':
+      if (c.multiple) { // several choices: a group of check boxes (its own label as legend)
+        const picked = Array.isArray(value) ? value : value ? [value] : [];
+        el = h('fieldset', { class: 'choices', id: uid('choices') },
+          h('legend', {}, c.label, c.required ? h('span', { 'aria-hidden': 'true' }, ' *') : null),
+          c.options.map(o => field(o, h('input', { type: 'checkbox', value: o, checked: picked.includes(o) }))));
+        el.setAttribute('aria-describedby', el.id + '-err');
+        el.append(h('p', { id: el.id + '-err', class: 'error', hidden: true }));
+        break;
+      }
+      el = h('select', {}, h('option', { value: '' }, t('select.choose')), c.options.map(o => h('option', { value: o, selected: o === value }, o))); break;
     case 'number': el = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: value ?? '' }); break;
     case 'duration': el = h('input', { type: 'text', maxlength: '12', autocomplete: 'off', spellcheck: 'false', value: typeof value === 'number' ? fmtDuration(value) : value ?? '' }); break;
     case 'date': el = h('input', { type: 'date', value: value ?? '' }); break;
@@ -382,7 +393,8 @@ function readValues(inputs, columns) {
   const v = {};
   for (const el of inputs) {
     const c = columns.find(x => x.id === el.dataset.col);
-    if (c.type === 'checkbox') v[c.id] = el.checked;
+    if (el.localName === 'fieldset') v[c.id] = [...el.querySelectorAll('input:checked')].map(i => i.value);
+    else if (c.type === 'checkbox') v[c.id] = el.checked;
     else if (c.type === 'number') { if (el.value !== '') v[c.id] = Number(el.value); }
     else if (c.type === 'duration') { if (el.value.trim() !== '') v[c.id] = parseDuration(el.value) ?? el.value.trim(); } // the server rejects text
     else if (el.value.trim() !== '') v[c.id] = el.value.trim();
@@ -406,11 +418,11 @@ function entryForm(list, entry, onDone) {
       formError(err, e, list.columns);
       const col = String(e.message || '').split(':')[1];
       const bad = inputs.find(i => i.dataset.col === col);
-      if (bad) { setFieldError(bad, errText(e, list.columns)); bad.focus(); } else err.focus?.();
+      if (bad) { setFieldError(bad, errText(e, list.columns)); (bad.localName === 'fieldset' ? bad.querySelector('input') : bad).focus(); } else err.focus?.();
     }
   } },
   h('h2', {}, entry ? t('entry.edit') : t('entry.add')),
-  list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required, help: c.type === 'duration' ? t('duration.help') : undefined })),
+  list.columns.map((c, i) => inputs[i].localName === 'fieldset' ? inputs[i] : field(c.label, inputs[i], { required: c.required, help: c.type === 'duration' ? t('duration.help') : undefined })),
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     entry ? h('button', { class: 'btn', type: 'button', onclick: onDone }, t('cancel')) : null));
 }
@@ -488,7 +500,7 @@ function entriesTable(list, entries, reload) {
     : (display === 'email' && mail(e)) || e.name || mail(e) || t('entries.no_name');
   const mailBelow = (e) => display === 'name_email' && e.name && mail(e) ? mail(e) : '';
   const coll = new Intl.Collator(lang === 'en' ? 'en' : 'de', { numeric: true, sensitivity: 'base' });
-  const sortVal = (e, id) => (id === '_who' ? who(e) : e.values[id]);
+  const sortVal = (e, id) => (id === '_who' ? who(e) : Array.isArray(e.values[id]) ? e.values[id].join(', ') : e.values[id]);
   const cmp = (a, b) => {
     const x = sortVal(a.e, st.sort), y = sortVal(b.e, st.sort);
     const ex = x === undefined || x === null || x === '', ey = y === undefined || y === null || y === '';
@@ -566,7 +578,7 @@ function summarySection(list, entries) {
       const sum = nums.reduce((a, b) => a + b, 0);
       rows.push([t('summary.sum', { col: c.label }), c.type === 'duration' ? fmtDuration(sum) : nf(Math.round(sum * 1e6) / 1e6)]);
     } else if (c.type === 'select') {
-      rows.push([c.label, c.options.map(o => t('summary.n', { what: o, n: nf(vals.filter(v => v === o).length) })).join(', ')]);
+      rows.push([c.label, c.options.map(o => t('summary.n', { what: o, n: nf(vals.filter(v => v === o || (Array.isArray(v) && v.includes(o))).length) })).join(', ')]);
     } else if (c.type === 'checkbox') {
       rows.push([c.label, [true, false].map(b => t('summary.n', { what: t(b ? 'yes' : 'no'), n: nf(vals.filter(v => v === b).length) })).join(', ')]);
     }
@@ -678,7 +690,7 @@ async function reviewView(token, editEntry) {
         const bad = inputs.find(i => i.dataset.col === col);
         if (bad) { setFieldError(bad, errText(e, list.columns)); bad.focus(); }
       }
-    } }, h('h2', {}, t('entry.edit')), list.columns.map((c, i) => field(c.label, inputs[i], { required: c.required })),
+    } }, h('h2', {}, t('entry.edit')), list.columns.map((c, i) => inputs[i].localName === 'fieldset' ? inputs[i] : field(c.label, inputs[i], { required: c.required })),
     err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')), h('button', { class: 'btn', type: 'button', onclick: reload }, t('cancel')))));
   }
   const capId = uid('cap');
@@ -850,36 +862,92 @@ function commentsBlock(list, it, name, reload) {
 const dateText = (it) => (it.ends_at ? t('dates.range', { from: fmtDate(it.starts_at), to: fmtDate(it.ends_at) }) : fmtDate(it.starts_at)) + (it.title ? ` – ${it.title}` : '');
 
 /** Dialog for a proposed date; onSave (new list, not saved yet) takes the date instead of the server. */
-/** Editor for answer options (add, rename, remove); collect() gives them for the API. */
+/** A list of options, each added and changed in a small dialog, removed and moved with buttons:
+ *  the same for answer options and for the choices of a column. Nothing counts as added before
+ *  its dialog is saved. cfg: title, level, help, items, min, max, nameOf(item), text(item),
+ *  form(item) -> { nodes, read(others) } (read marks a wrong field and gives null), keys: i18n prefix
+ *  (add, add_title, edit_title, added, changed, removed, none), onChange(items). */
+function optionList(cfg) {
+  const items = [...cfg.items];
+  const K = (k, vars) => t(`${cfg.keys}.${k}`, vars);
+  const titleId = uid('opts');
+  const ul = h('ul', { class: 'option-list', 'aria-labelledby': titleId });
+  const none = h('p', { class: 'muted' }, K('none'));
+  const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => edit(-1) }, K('add'));
+  const changed = () => cfg.onChange?.(items);
+  const small = (label, name, onclick, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick }, label, h('span', { class: 'sr-only' }, ` ${name}`));
+  const focusRow = (i, which = 'edit') => {
+    const li = ul.children[Math.min(i, items.length - 1)];
+    (li?.querySelector(`[data-act="${which}"]`) || li?.querySelector('[data-act="edit"]') || addBtn).focus();
+  };
+  const draw = () => {
+    ul.replaceChildren(...items.map((it, i) => {
+      const name = cfg.nameOf(it);
+      const act = (b, a) => { b.dataset.act = a; return b; };
+      return h('li', {}, h('span', { class: 'option-text' }, cfg.text(it)), h('span', { class: 'row-actions' },
+        act(small(t('edit'), name, () => edit(i)), 'edit'),
+        i > 0 ? act(small(t('items.up'), name, () => move(i, -1)), 'up') : null,
+        i < items.length - 1 ? act(small(t('items.down'), name, () => move(i, 1)), 'down') : null,
+        items.length > (cfg.min || 0) ? act(small(t('delete'), name, () => remove(i), 'danger'), 'remove') : null));
+    }));
+    none.hidden = items.length > 0;
+    addBtn.hidden = items.length >= cfg.max;
+  };
+  const move = (i, d) => {
+    [items[i], items[i + d]] = [items[i + d], items[i]];
+    draw(); changed(); announce(t('items.moved')); focusRow(i + d, d < 0 ? 'up' : 'down');
+  };
+  const remove = (i) => {
+    const [gone] = items.splice(i, 1);
+    draw(); changed(); announce(K('removed', { name: cfg.nameOf(gone) }));
+    if (items.length) focusRow(i); else addBtn.focus();
+  };
+  function edit(i) {
+    const it = i >= 0 ? items[i] : null;
+    const f = cfg.form(it);
+    const err = errBox();
+    const dlg = dialog(it ? K('edit_title', { name: cfg.nameOf(it) }) : K('add_title'), [...f.nodes, err], [
+      h('button', { type: 'button', class: 'btn primary', onclick: () => {
+        try {
+          const next = f.read(items.filter(x => x !== it));
+          if (next === null) return; // the field shows the error
+          if (it) items[i] = next; else items.push(next);
+          dlg.close(); draw(); changed();
+          announce(K(it ? 'changed' : 'added', { name: cfg.nameOf(next) }));
+          if (it) focusRow(i); else if (addBtn.hidden) focusRow(items.length - 1); else addBtn.focus();
+        } catch (e) { formError(err, e); }
+      } }, t('save')),
+      h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  }
+  draw();
+  const box = h('section', { class: 'option-box' }, h(cfg.level, { id: titleId }, cfg.title), cfg.help ? h('p', { class: 'help' }, cfg.help) : null, none, ul, addBtn);
+  return { box, items };
+}
+
+/** Editor for answer options; collect() gives them for the API. */
 function answersEditor(initial, level, help) {
-  const answerRows = [];
-  const rowsBox = h('div', { class: 'stack' });
-  const status = h('p', { role: 'status', class: 'sr-only' });
-  const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => { addRow(null, true); status.textContent = t('answers.added'); } }, t('answers.add'));
-  const renumber = () => {
-    answerRows.forEach((r, i) => { r.fs.querySelector('legend').textContent = t('answers.n', { n: i + 1 }); r.remove.hidden = answerRows.length <= 1; });
-    addBtn.hidden = answerRows.length >= 6;
-  };
-  const addRow = (a, focus) => {
-    const label = h('input', { type: 'text', maxlength: '40', value: a ? ansLabel(a) : '' });
-    const counts = h('input', { type: 'checkbox', checked: !!a?.counts });
-    const row = { id: a?.id, label, counts, builtin: a && !a.label ? t('dates.a_' + a.id) : null };
-    row.remove = h('button', { type: 'button', class: 'btn small danger', onclick: () => {
-      const i = answerRows.indexOf(row);
-      answerRows.splice(i, 1); row.fs.remove(); renumber();
-      status.textContent = t('answers.removed');
-      (answerRows[i] || answerRows[i - 1]).label.focus();
-    } }, t('answers.remove'));
-    row.fs = h('fieldset', { class: 'card answer-row' }, h('legend', {}), field(t('answers.label'), label, { required: true }),
-      field(t('answers.counts'), counts, { help: t('answers.counts_help') }), row.remove);
-    answerRows.push(row); rowsBox.append(row.fs); renumber();
-    if (focus) label.focus();
-  };
-  (initial?.length ? initial : DEFAULT_ANSWERS).forEach(a => addRow(a));
-  const box = h('section', {}, h(level, {}, t('answers.title')), h('p', { class: 'help' }, help), rowsBox, addBtn, status);
-  const collect = () => answerRows.map(r => ({ id: r.id, counts: r.counts.checked,
-    label: r.builtin !== null && [r.builtin, ''].includes(r.label.value.trim()) ? '' : r.label.value }));
-  return { box, collect };
+  const toItem = (a) => ({ id: a.id, counts: !!a.counts, label: a.label || '', builtin: a.label === '' && a.id ? t('dates.a_' + a.id) : null });
+  const ed = optionList({
+    title: t('answers.title'), level, help, keys: 'answers', min: 1, max: 6,
+    items: (initial?.length ? initial : DEFAULT_ANSWERS).map(toItem),
+    nameOf: (a) => a.label || a.builtin || '',
+    text: (a) => (a.label || a.builtin) + (a.counts ? ` (${t('answers.counts_short')})` : ''),
+    form: (a) => {
+      const label = h('input', { type: 'text', maxlength: '40', value: a ? a.label || a.builtin || '' : '' });
+      const counts = h('input', { type: 'checkbox', checked: !!a?.counts });
+      return { nodes: [field(t('answers.label'), label, { required: true }), field(t('answers.counts'), counts, { help: t('answers.counts_help') })],
+        read: (others) => {
+          const name = label.value.trim();
+          const twice = others.some(o => (o.label || o.builtin || '').toLowerCase() === name.toLowerCase());
+          setFieldError(label, !name ? t('answers.empty') : twice ? t('answers.twice') : '');
+          if (!name || twice) { label.focus(); return null; }
+          const builtin = a?.builtin ?? null;
+          return { id: a?.id, counts: counts.checked, builtin, label: builtin !== null && name === builtin ? '' : name };
+        } };
+    },
+  });
+  const collect = () => ed.items.map(a => ({ id: a.id, counts: a.counts, label: a.label }));
+  return { box: ed.box, collect };
 }
 
 /** Add or change a point of a survey; complex surveys also set the point's answer options. */
@@ -1445,11 +1513,23 @@ async function editList(id, type) {
       const lab = h('input', { type: 'text', maxlength: '100', value: c.label, oninput: () => { c.label = lab.value; } });
       const typ = h('select', { onchange: () => { c.type = typ.value; drawCols(i); } }, types.map(x => h('option', { value: x, selected: x === c.type }, t('col.type.' + x))));
       const req = h('input', { type: 'checkbox', checked: c.required, onchange: () => { c.required = req.checked; } });
-      const opts = c.type === 'select' ? h('textarea', { rows: '3', oninput: () => { c.options = opts.value.split('\n').map(s => s.trim()).filter(Boolean); } }, (c.options || []).join('\n')) : null;
+      const opts = c.type === 'select' ? optionList({
+        title: t('col.options'), level: 'h3', keys: 'choice', min: 0, max: 50, items: c.options || [],
+        nameOf: (o) => o, text: (o) => o, onChange: (items) => { c.options = [...items]; },
+        form: (o) => {
+          const inp = h('input', { type: 'text', maxlength: '100', value: o || '' });
+          return { nodes: [field(t('choice.label'), inp, { required: true })], read: (others) => {
+            const v = inp.value.trim();
+            setFieldError(inp, !v ? t('choice.empty') : others.includes(v) ? t('choice.twice') : '');
+            if (!v || others.includes(v)) { inp.focus(); return null; }
+            return v;
+          } };
+        } }).box : null;
+      const multi = c.type === 'select' ? h('input', { type: 'checkbox', checked: !!c.multiple, onchange: () => { c.multiple = multi.checked; } }) : null;
       const n = i + 1;
       return h('fieldset', { class: 'card column' }, h('legend', {}, t('col.legend', { n })),
         field(t('col.label'), lab, { required: true }), field(t('col.type'), typ), field(t('col.required'), req),
-        opts ? field(t('col.options'), opts, { help: t('col.options_help'), required: true }) : null,
+        multi ? field(t('col.multiple'), multi, { help: t('col.multiple_help') }) : null, opts,
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'btn small', disabled: i === 0, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; drawCols(i - 1); announce(t('col.moved', { n: i })); } }, t('col.up'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
           h('button', { type: 'button', class: 'btn small', disabled: i === cols.length - 1, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; drawCols(i + 1); announce(t('col.moved', { n: i + 2 })); } }, t('col.down'), h('span', { class: 'sr-only' }, ` (${t('col.legend', { n })})`)),
@@ -1575,7 +1655,7 @@ async function editList(id, type) {
     if (!title.value.trim()) return title.focus();
     const settings = {};
     for (const el of form.querySelectorAll('[data-key]')) settings[el.dataset.key] = el.dataset.type === 'boolean' ? el.checked : el.dataset.type === 'choice' ? el.value : Number(el.value);
-    const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined })),
+    const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined, multiple: c.type === 'select' ? !!c.multiple : undefined })),
       settings, visibility: vis.find(r => r.checked).value, group_ids: [...groupBoxes.filter(b => b.checked).map(b => Number(b.value)),
         ...(list?.group_ids || []).filter(id => !groups.some(g => g.id === id))], // private groups of others stay
       allow_guests: guests.checked, entries_public: pub.checked, closed: closed.checked,
