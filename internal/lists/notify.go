@@ -449,8 +449,10 @@ func (s *Service) sendPollResults(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			rows, err := tx.Query(ctx, `SELECT DISTINCT u.id, u.email, u.lang FROM item_marks m JOIN list_items i ON i.id=m.item_id
-				JOIN users u ON u.id=m.user_id WHERE i.list_id=$1 AND u.disabled_at IS NULL AND u.kind IN ('user','guest') ORDER BY u.id`, id)
+			rows, err := tx.Query(ctx, `SELECT u.id, u.email, u.lang FROM users u WHERE u.disabled_at IS NULL AND u.kind IN ('user','guest') AND u.id IN (
+				  SELECT m.user_id FROM item_marks m JOIN list_items i ON i.id=m.item_id WHERE i.list_id=$1
+				  UNION SELECT r.user_id FROM item_responses r JOIN list_items i ON i.id=r.item_id WHERE i.list_id=$1) -- rankings and points
+				ORDER BY u.id`, id)
 			if err != nil {
 				return err
 			}

@@ -171,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/templates", s.user(s.saveTemplate))
 	h("GET /api/v1/templates/{tid}", s.user(s.template))
 	h("DELETE /api/v1/templates/{tid}", s.user(s.deleteTemplate))
+	h("PUT /api/v1/lists/{id}/ballot", s.user(s.ballot))
 	m.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(s.OpenAPI)
@@ -984,6 +985,19 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, p *auth.Pri
 		return err
 	}
 	if err := s.Auth.DeleteGroup(r.Context(), p, id); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) ballot(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Values map[string]int `json:"values"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.Ballot(r.Context(), p, r.PathValue("id"), in.Values); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

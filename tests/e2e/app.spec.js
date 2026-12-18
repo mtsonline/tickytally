@@ -1176,5 +1176,62 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('radio', { name: 'Liste' }).check();
   await vote.getByRole('radio', { name: 'Keine Stimme' }).check();
   await expect(page.getByText('0 Personen haben abgestimmt.')).toBeVisible();
+  // ranking: places per answer in one form
+  await menu(page, 'Neue Abstimmung');
+  await page.getByLabel('Titel').fill('Reihenfolge');
+  for (const answer of ['Rot', 'Blau', 'Gelb']) {
+    await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
+    await d.getByLabel('Antwort').fill(answer);
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  await moreSettings(page);
+  await page.getByLabel('Art der Abstimmung').selectOption({ label: 'Rangfolge' });
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Reihenfolge' })).toBeVisible();
+  const ranking = page.locator('form.ballot');
+  await expect(ranking.getByRole('heading', { name: 'Deine Rangfolge' })).toBeVisible();
+  await ranking.getByLabel('Rot').selectOption({ label: 'Platz 2' });
+  await ranking.getByLabel('Blau').selectOption({ label: 'Platz 2' });
+  await ranking.getByRole('button', { name: 'Stimme abgeben' }).click();
+  await expect(ranking.getByLabel('Blau')).toBeFocused();
+  await expect(ranking.getByText('Jeder Platz darf nur einmal vorkommen, ohne Lücke ab Platz 1.')).toBeVisible();
+  await ranking.getByLabel('Blau').selectOption({ label: 'Platz 1' });
+  await ranking.getByRole('button', { name: 'Stimme abgeben' }).click();
+  await expect(page.getByText('1 Person hat abgestimmt.')).toBeVisible();
+  await expect(page.getByText('3 Rangpunkte von 1 Person · meiste Stimmen · dein Platz: 1')).toBeVisible();
+  await expect(page.getByText('2 Rangpunkte von 1 Person · dein Platz: 2')).toBeVisible();
+  await expect(page.locator('form.ballot').getByLabel('Blau')).toHaveValue('1');
+  await checkA11y(page, 'ranking poll');
+
+  // distributing points: live count of what is left
+  await menu(page, 'Neue Abstimmung');
+  await page.getByLabel('Titel').fill('Budget');
+  for (const answer of ['Bücher', 'Spiele']) {
+    await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
+    const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
+    await d.getByLabel('Antwort').fill(answer);
+    await d.getByRole('button', { name: 'Speichern' }).click();
+    await expect(d).toBeHidden();
+  }
+  await moreSettings(page);
+  await page.getByLabel('Art der Abstimmung').selectOption({ label: 'Punkte verteilen' });
+  await page.getByLabel(/^Punkte pro Person/).fill('5');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Budget' })).toBeVisible();
+  const points = page.locator('form.ballot');
+  await expect(points.getByText('Noch 5 von 5 Punkten übrig.')).toBeVisible();
+  await points.getByLabel('Bücher').fill('4');
+  await points.getByLabel('Spiele').fill('3');
+  await expect(points.getByText('2 Punkte zu viel, höchstens 5.')).toBeVisible();
+  await points.getByRole('button', { name: 'Stimme abgeben' }).click();
+  await expect(points.getByText('Bitte verteile höchstens die vorgegebenen Punkte, jede Antwort 0 oder mehr.')).toBeVisible();
+  await points.getByLabel('Spiele').fill('1');
+  await points.getByRole('button', { name: 'Stimme abgeben' }).click();
+  await expect(page.getByText('4 Punkte von 1 Person · meiste Stimmen · deine Punkte: 4')).toBeVisible();
+  await checkA11y(page, 'points poll');
+  await page.locator('form.ballot').getByRole('button', { name: 'Stimme zurücknehmen' }).click();
+  await expect(page.getByText('0 Personen haben abgestimmt.')).toBeVisible();
 });
 

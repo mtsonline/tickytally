@@ -592,6 +592,11 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, pid string, in 
 		if err := keepAnonymity(ctx, tx, l, in.Settings); err != nil {
 			return err
 		}
+		if def.Model == "poll" {
+			if err := keepMethod(ctx, tx, l, in.Settings); err != nil {
+				return err
+			}
+		}
 		cols, _ := json.Marshal(in.Columns)
 		set, _ := json.Marshal(in.Settings)
 		rem, _ := json.Marshal(in.Reminders)

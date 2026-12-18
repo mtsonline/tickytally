@@ -2238,6 +2238,19 @@
           "secret": {
            "type": "boolean",
            "description": "Poll, survey: nobody sees names, not even managers; only numbers"
+          },
+          "method": {
+           "type": "string",
+           "enum": [
+            "choose",
+            "rank",
+            "points"
+           ],
+           "description": "poll: choose answers (check), rank them or distribute points (PUT /lists/{id}/ballot)"
+          },
+          "points_total": {
+           "type": "integer",
+           "description": "poll with method points: points per person"
           }
          }
         }
@@ -3322,6 +3335,52 @@
       }
      }
     ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/lists/{id}/ballot": {
+   "put": {
+    "operationId": "ballot",
+    "summary": "Poll with ranking or points: store the own vote at once (replaces the previous one; empty values: no vote). Item yes = Borda points (place 1 of n answers gets n) or the sum of points, marks = people, my_value = own place or points.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "values"
+        ],
+        "properties": {
+         "values": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "integer"
+          },
+          "description": "answer (item) id -> place 1, 2, ... without gaps (ranking) or points 0..points_total with a sum of at most points_total"
+         }
+        }
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "OK"

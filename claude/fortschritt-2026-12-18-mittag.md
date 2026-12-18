@@ -34,6 +34,11 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
   Eintrag (dates-Plugin `BeforeAdd` mit `EntryCheck.Columns`). Abschnitt „Zusatzfragen“ unter den
   Terminen; Export mit `part=answers`. Export-Dialog für Listen mit Punkten repariert (vorher Fehler
   „Spalten“, weil die Liste keine Spalten hat).
+- Branch `abstimmungsarten`: Abstimmung mit Einstellung „Art der Abstimmung“ (Auswählen, Rangfolge,
+  Punkte verteilen; `points_total` 1–100). Rangfolge und Punkte werden als ein Formular abgegeben
+  (`PUT /lists/{id}/ballot`, `internal/lists/ballot.go`), gespeichert in `item_responses`
+  (keine Migration). Rangfolge: Plätze lückenlos ab 1, Borda-Punkte (n − Platz + 1, n = Zahl der
+  Antworten). Art und Punkte bleiben fest, sobald jemand abgestimmt hat.
 
 ## Hinweise
 - Nächste Migration: 0020.
@@ -43,6 +48,6 @@ Grundlage: `entscheidungen-2026-12-18-vormittag.md` (Freigabe Martin 10:31 UTC).
 - Reverse Proxy: Zugriffs-Logs enthalten sonst den geheimen Kalender-Link (Caddy loggt
   standardmäßig nicht).
 
-## Offen (freigegeben, in dieser Reihenfolge)
-6. Extras: Rangfolge- und
-   Punkte-Abstimmung.
+## Offen
+- Paket 6 und damit alle Punkte der Freigabe vom 18.12. 10:31 UTC sind erledigt. Nächstes mit
+  Martin klären.

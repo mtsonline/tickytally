@@ -46,6 +46,35 @@
           }
         },
         {
+          "key": "method",
+          "type": "choice",
+          "default": "choose",
+          "options": [
+            { "value": "choose", "label": { "de": "Auswählen", "en": "Choose" } },
+            { "value": "rank", "label": { "de": "Rangfolge", "en": "Ranking" } },
+            { "value": "points", "label": { "de": "Punkte verteilen", "en": "Distribute points" } }
+          ],
+          "label": {
+            "de": "Art der Abstimmung",
+            "en": "Kind of poll"
+          },
+          "help": {
+            "de": "Auswählen: eine oder mehrere Antworten. Rangfolge: jede Person ordnet die Antworten (Platz 1 bekommt die meisten Rangpunkte). Punkte verteilen: jede Person verteilt ihre Punkte auf die Antworten. Nach der ersten Stimme nicht mehr änderbar.",
+            "en": "Choose: one or several answers. Ranking: each person orders the answers (place 1 gets the most ranking points). Distribute points: each person spreads their points over the answers. Cannot be changed after the first vote."
+          }
+        },
+        {
+          "key": "points_total",
+          "type": "integer",
+          "min": 1,
+          "max": 100,
+          "default": 10,
+          "label": {
+            "de": "Punkte pro Person (bei „Punkte verteilen“)",
+            "en": "Points per person (for \"Distribute points\")"
+          }
+        },
+        {
           "key": "multiple",
           "type": "boolean",
           "default": false,
