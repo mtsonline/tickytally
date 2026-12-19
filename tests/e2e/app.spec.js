@@ -320,6 +320,7 @@ test('admin creates a group and a user', async ({ page }) => {
   await page.getByRole('button', { name: 'Logo entfernen' }).click();
   await dlg.getByRole('button', { name: 'Löschen' }).click();
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
+  await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0); // the page is drawn anew: only then type
   await page.getByLabel('Name der Seite').fill('');
   await page.getByLabel('Akzentfarbe hell').fill('');
   await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();

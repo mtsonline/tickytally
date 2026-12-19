@@ -67,8 +67,26 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	if !l.CanRead {
 		return "", apperr.Forbidden("err.forbidden")
 	}
-	if def, _, ok := plugin.Type(l.Type); ok && def.Items() && !(answers && def.Dates()) {
+	def, _, ok := plugin.Type(l.Type)
+	if ok && def.Items() && !(answers && def.Dates()) {
 		return l.Title, s.exportItems(ctx, p, l, sep, lang, w)
+	}
+	// sign-up lists: with a numbered list or a fixed order in the order of the managers;
+	// a numbered list also gets the number as its first column
+	numbered := false
+	if !def.Items() {
+		numbered, _ = l.Settings["numbered"].(bool)
+		if fixed, _ := l.Settings["sort_fixed"].(bool); numbered || fixed {
+			slices.SortStableFunc(entries, func(a, b Entry) int {
+				if (a.Waiting > 0) != (b.Waiting > 0) { // the waiting list stays at the end, in its order
+					if a.Waiting > 0 {
+						return 1
+					}
+					return -1
+				}
+				return a.Nr - b.Nr
+			})
+		}
 	}
 	var use []Column
 	if len(cols) == 0 {
@@ -93,6 +111,9 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	cw := csv.NewWriter(w)
 	cw.Comma = sep
 	head := []string{}
+	if numbered {
+		head = append(head, nrLabel(lang))
+	}
 	if meta {
 		head = append(head, map[string][]string{"de": {"Name", "E-Mail", "Eingetragen"}, "en": {"Name", "E-mail", "Entered"}}[lang]...)
 	}
@@ -107,6 +128,13 @@ func (s *Service) ExportCSV(ctx context.Context, p *auth.Principal, pid string, 
 	}
 	for _, e := range entries {
 		row := []string{}
+		if numbered {
+			nr := ""
+			if e.Nr > 0 {
+				nr = strconv.Itoa(e.Nr)
+			}
+			row = append(row, nr)
+		}
 		if meta {
 			row = append(row, csvCell(e.Name), csvCell(e.Email), exportTime(e.CreatedAt, p.TimeZone))
 		}
@@ -155,6 +183,10 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 	if def.ItemAnswers {
 		head = append(head, map[string]string{"de": "Antworten", "en": "Answers"}[lang])
 	}
+	numbered, _ := l.Settings["numbered"].(bool) // the number of each point as the first column
+	if numbered {
+		head = append([]string{nrLabel(lang)}, head...)
+	}
 	if err := cw.Write(head); err != nil {
 		return err
 	}
@@ -175,6 +207,7 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 		}
 		return strings.Join(out, ", ")
 	}
+	n := 0
 	for _, it := range v.Items {
 		due := ""
 		if it.DueAt != nil {
@@ -184,6 +217,14 @@ func (s *Service) exportItems(ctx context.Context, p *auth.Principal, l *List, s
 			cellText(Column{}, it.Done, lang), csvCell(who(it.Checkers, true)), strconv.Itoa(len(it.Comments))}
 		if def.ItemAnswers {
 			row = append(row, csvCell(answersText(l, &it, lang, func(x Person) string { return who([]Person{x}, false) })))
+		}
+		if numbered { // sections and page breaks of a questionnaire get no number
+			nr := ""
+			if it.Kind != "section" && it.Kind != "page" {
+				n++
+				nr = strconv.Itoa(n)
+			}
+			row = append([]string{nr}, row...)
 		}
 		if err := cw.Write(row); err != nil {
 			return err
@@ -230,6 +271,11 @@ func answersText(l *List, it *Item, lang string, name func(Person) string) strin
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, "; ")
+}
+
+// nrLabel is the heading of the number column of a numbered list.
+func nrLabel(lang string) string {
+	return map[string]string{"de": "Nr.", "en": "No."}[lang]
 }
 
 // exportTime writes a time in the person's chosen zone; without one in UTC.

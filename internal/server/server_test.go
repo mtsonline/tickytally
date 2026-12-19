@@ -3429,6 +3429,33 @@ func TestEntryOrder(t *testing.T) {
 	if o := order(a); o != "Drei,Eins,Vier" {
 		t.Fatalf("after new and deleted: %s", o)
 	}
+	// the export follows the order of the managers and starts with the number
+	export := func(path string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/lists/"+path+"/export.csv", nil)
+		res, err := a.hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("export %d", res.StatusCode)
+		}
+		return strings.TrimPrefix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\xef\xbb\xbf")
+	}
+	if got := export(created.ID); got != "Nr.,Name,Essen\n1,Drei,\n2,Eins,\n3,Vier,\n" {
+		t.Fatalf("export: %q", got)
+	}
+	// a numbered checklist: the number of each point first
+	var cl struct{ ID string }
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Packen", "visibility": "authenticated", "settings": map[string]any{"numbered": true}}, &cl, 201)
+	for _, n := range []string{"Zelt", "Kocher"} {
+		a.must("POST", "/lists/"+cl.ID+"/items", map[string]any{"title": n}, nil, 201)
+	}
+	if got := export(cl.ID); !strings.HasPrefix(got, "Nr.,Punkt,") || !strings.Contains(got, "\n1,Zelt,") || !strings.Contains(got, "\n2,Kocher,") {
+		t.Fatalf("checklist export: %q", got)
+	}
 	// someone who sees only own entries gets no numbers
 	b := e.client()
 	b.login("bert@example.com")

@@ -27,4 +27,4 @@ Auftrag Martin 2026-12-19 11:55 (Dialoge, Verlassen-Warnung, Meldungen, Push-Fra
   - `Entry.nr`: Platz in dieser Reihenfolge, nur für Personen, die alle Einträge sehen.
   - Einstellung `sort_fixed` (Anmelde-, Checklisten): keine Sortierauswahl, Spaltenköpfe ohne Sortierknopf.
   - Einstellung `numbered` (alle Typen): Spalte „Nr.“ bzw. „1. Titel“; Abschnitte/Seitenumbrüche ohne Nummer.
-- Offen/Idee: CSV-Export kennt die Reihenfolge der Verwaltung und die Nummer noch nicht.
+- CSV-Export (Martin 15:36): bei „Nummerierte Liste“ Spalte „Nr.“ zuerst, bei Nummer oder fester Reihenfolge in Reihenfolge der Verwaltung (Warteliste am Ende); Checklisten/Umfragen: „Nr.“ zuerst. Admin-Test wartet nach „Logo entfernen“ auf das Neuzeichnen (Wackler).
