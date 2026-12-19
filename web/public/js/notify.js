@@ -1,6 +1,6 @@
 // Notifications on this device (Web Push). The browser asks for permission
 // only after a tap; the server sends through the browser's push service.
-import { get, post } from './api.js?v=52';
+import { get, post } from './api.js?v=53';
 
 const key = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), c => c.charCodeAt(0));
 
@@ -20,11 +20,22 @@ async function subscription() {
 
 /** Is this device switched on for the logged-in person? */
 export async function active() {
-  if (!supported() || Notification.permission !== 'granted') return false;
+  return (await status())?.this || false;
+}
+
+/** The server's view of this device: { this, urgency ("" = the default), default_urgency }, or null. */
+export async function status() {
+  if (!supported() || Notification.permission !== 'granted') return null;
   const { sub } = await subscription();
-  if (!sub) return false;
-  const st = await post('/me/push/status', { endpoint: sub.endpoint });
-  return st.this;
+  if (!sub) return null;
+  return post('/me/push/status', { endpoint: sub.endpoint });
+}
+
+/** How urgent notifications to this device are: "high", "normal" or "" (the default). */
+export async function setUrgency(urgency) {
+  const { sub } = await subscription();
+  if (!sub) throw new Error('no subscription');
+  await post('/me/push/urgency', { endpoint: sub.endpoint, urgency });
 }
 
 // the person this device has notifications for (to renew them by itself, see heal)

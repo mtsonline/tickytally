@@ -85,7 +85,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			WHERE m.user_id=$1 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$1) ORDER BY m.id`},
 		{&d.Passkeys, `SELECT name, created_at, last_used FROM passkeys WHERE user_id=$1 ORDER BY created_at`},
 		{&d.APIKeys, `SELECT name, created_at, last_used FROM api_keys WHERE user_id=$1 ORDER BY created_at`},
-		{&d.Devices, `SELECT substring(endpoint from '^https://[^/]+') AS push_service, created_at, last_ok FROM push_subscriptions WHERE user_id=$1 ORDER BY created_at`},
+		{&d.Devices, `SELECT substring(endpoint from '^https://[^/]+') AS push_service, created_at, last_ok, urgency FROM push_subscriptions WHERE user_id=$1 ORDER BY created_at`},
 		{&d.Sessions, `SELECT created_at, expires_at FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY created_at`},
 		{&d.OwnLists, `SELECT public_id AS id, title, type, created_at, updated_at, deleted_at FROM lists WHERE owner_id=$1 ORDER BY created_at`},
 		{&d.Templates, `SELECT name, type, created_at, data FROM list_templates WHERE owner_id=$1 ORDER BY created_at`},

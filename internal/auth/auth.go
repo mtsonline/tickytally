@@ -23,6 +23,7 @@ import (
 	imail "github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
+	"github.com/mtsonline/tickytally/internal/push"
 )
 
 const (
@@ -371,6 +372,41 @@ func (s *Service) SaveSessionDays(ctx context.Context, p *Principal, d SessionDa
 			return err
 		}
 		return audit.Log(ctx, tx, p.UserID, "session_days.save", "retention", 0, before, d)
+	})
+}
+
+// PushUrgency is the default urgency of notifications for all devices (admin).
+type PushUrgency struct {
+	Urgency string `json:"urgency"` // "high" or "normal"
+}
+
+// GetPushUrgency returns the default urgency of notifications (admin).
+func (s *Service) GetPushUrgency(ctx context.Context, p *Principal) (PushUrgency, error) {
+	var d PushUrgency
+	if err := needAdmin(p); err != nil {
+		return d, err
+	}
+	err := s.Pool.QueryRow(ctx, `SELECT push_urgency FROM retention`).Scan(&d.Urgency)
+	return d, err
+}
+
+// SavePushUrgency changes the default urgency of notifications (admin).
+func (s *Service) SavePushUrgency(ctx context.Context, p *Principal, d PushUrgency) error {
+	if err := needAdmin(p); err != nil {
+		return err
+	}
+	if !push.ValidUrgency(d.Urgency) {
+		return apperr.BadRequest("err.push_urgency")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var before PushUrgency
+		if err := tx.QueryRow(ctx, `SELECT push_urgency FROM retention FOR UPDATE`).Scan(&before.Urgency); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE retention SET push_urgency=$1`, d.Urgency); err != nil {
+			return err
+		}
+		return audit.Log(ctx, tx, p.UserID, "push_urgency.save", "retention", 0, before, d)
 	})
 }
 

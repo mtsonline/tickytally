@@ -294,6 +294,14 @@ test('admin creates a group and a user', async ({ page }) => {
   await page.getByLabel('Änderungsprotokoll (Tage)').fill('365');
   await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Protokoll 30 bis 3650')).toBeHidden();
+  // notifications: default urgency for all devices
+  const urgency = page.getByLabel('Standard-Dringlichkeit für alle Geräte');
+  await expect(urgency).toHaveValue('high');
+  await urgency.selectOption('normal');
+  await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await urgency.selectOption('high');
+  await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
   // appearance: name and colours (contrast checked), logo upload and removal
   await page.getByLabel('Akzentfarbe hell').fill('#ffff00');
   const brandForm = page.locator('form').filter({ has: page.getByLabel('Name der Seite') });

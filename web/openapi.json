@@ -230,6 +230,49 @@
     }
    }
   },
+  "/push-urgency": {
+   "get": {
+    "operationId": "getPushUrgency",
+    "summary": "Default urgency of notifications for all devices (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushUrgency"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "savePushUrgency",
+    "summary": "Change the default urgency of notifications (core.admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushUrgency"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/auth/logout": {
    "post": {
     "operationId": "logout",
@@ -3059,6 +3102,22 @@
           },
           "this": {
            "type": "boolean"
+          },
+          "urgency": {
+           "type": "string",
+           "enum": [
+            "",
+            "high",
+            "normal"
+           ],
+           "description": "Urgency chosen for this device; empty: the default"
+          },
+          "default_urgency": {
+           "type": "string",
+           "enum": [
+            "high",
+            "normal"
+           ]
           }
          }
         }
@@ -3085,6 +3144,44 @@
          "endpoint": {
           "type": "string",
           "maxLength": 2000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/me/push/urgency": {
+   "post": {
+    "operationId": "pushSetUrgency",
+    "summary": "How urgent notifications to this device are (high: at once, also in power saving; empty: the default)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "endpoint": {
+          "type": "string",
+          "maxLength": 2000
+         },
+         "urgency": {
+          "type": "string",
+          "enum": [
+           "",
+           "high",
+           "normal"
+          ]
          }
         }
        }
@@ -5291,6 +5388,18 @@
      "data": {
       "type": "object",
       "description": "snapshot of a list: ListInput fields and items (ItemInput); data.type must equal type; at most 256 KiB"
+     }
+    }
+   },
+   "PushUrgency": {
+    "type": "object",
+    "properties": {
+     "urgency": {
+      "type": "string",
+      "enum": [
+       "high",
+       "normal"
+      ]
      }
     }
    }
