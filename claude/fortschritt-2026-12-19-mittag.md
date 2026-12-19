@@ -17,3 +17,14 @@ Auftrag Martin 2026-12-19 11:55 (Dialoge, Verlassen-Warnung, Meldungen, Push-Fra
 
 ## Offen / Ideen
 - Verlassen-Warnung auch für Profil/Admin-Formulare (bisher nur Listen-Formular).
+
+## Nachmittag (Martin 13:16 / 13:21)
+- PR 68 gemergt: Push-Dringlichkeit je Gerät (Profil) + Standard im Admin (Migration 0022, Standard „high“).
+- Branch `sortierung` (Migration 0023 entries.position, UI 55):
+  - Anmeldelisten: Sortierung „Reihenfolge der Verwaltung“; Verwaltung schiebt mit „Nach oben/Nach unten
+    Eintrag n“ (nur bei dieser Sortierung, aufsteigend). `POST /lists/{id}/entries/{eid}/move` tauscht die
+    Schlüssel (coalesce(position, id)), neue Einträge kommen ans Ende; Warteliste unverändert.
+  - `Entry.nr`: Platz in dieser Reihenfolge, nur für Personen, die alle Einträge sehen.
+  - Einstellung `sort_fixed` (Anmelde-, Checklisten): keine Sortierauswahl, Spaltenköpfe ohne Sortierknopf.
+  - Einstellung `numbered` (alle Typen): Spalte „Nr.“ bzw. „1. Titel“; Abschnitte/Seitenumbrüche ohne Nummer.
+- Offen/Idee: CSV-Export kennt die Reihenfolge der Verwaltung und die Nummer noch nicht.

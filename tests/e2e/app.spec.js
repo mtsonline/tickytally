@@ -687,6 +687,34 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(page.locator('section.summary')).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
 
+  // the order of the managers: move entries (only then, top to bottom); not in print
+  await page.getByLabel('Sortieren nach').selectOption({ label: 'Reihenfolge der Verwaltung' });
+  await page.getByLabel('Reihenfolge', { exact: true }).selectOption('asc');
+  const rowsNow = page.locator('tbody tr');
+  await expect(rowsNow.first()).toContainText('Berta');
+  await expect(page.getByRole('button', { name: 'Nach oben Eintrag 1', exact: true })).toHaveCount(0); // already first
+  await page.getByRole('button', { name: 'Nach oben Eintrag 3', exact: true }).click();
+  await expect(page.locator('#live')).toContainText('Eintrag verschoben.');
+  await expect(page.getByRole('button', { name: 'Nach oben Eintrag 3', exact: true })).toBeFocused();
+  await expect(rowsNow.nth(1)).toContainText('Anton');
+  await checkA11y(page, 'entries in the order of the managers');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('button', { name: 'Nach oben Eintrag 3', exact: true })).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  // numbered and fixed: numbers follow the order of the managers, no choice of sorting
+  await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
+  await moreSettings(page);
+  await page.getByLabel(/^Nummerierte Liste/).check();
+  await page.getByLabel(/^Feste Reihenfolge/).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fahrgemeinschaft' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Nr.' })).toBeVisible();
+  await expect(rowsNow.nth(1).getByRole('cell').first()).toHaveText('2.');
+  await expect(rowsNow.nth(1)).toContainText('Anton');
+  await expect(page.getByLabel('Sortieren nach')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Name', exact: true })).toHaveCount(0);
+  await checkA11y(page, 'numbered list with fixed order');
+
   // remove a column and restore it with its values
   await page.getByRole('link', { name: 'Liste bearbeiten' }).click();
   await page.getByRole('button', { name: 'Spalte hinzufügen' }).click();
@@ -883,9 +911,15 @@ test('entries: search, sort and card view', async ({ page }) => {
   await moreSettings(page);
   await expect(page.getByLabel('Andere dürfen Punkte hinzufügen')).toBeChecked();
   await checkA11y(page, 'copy of a list');
+  await page.getByLabel(/^Nummerierte Liste/).check();
+  await page.getByLabel(/^Feste Reihenfolge/).check();
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Einkauf (Kopie)' })).toBeVisible();
   await expect(boxes).toHaveCount(2);
+  // numbered, in the fixed order of the list
+  await expect(page.getByRole('checkbox', { name: '1. Brot' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '2. Äpfel' })).toBeVisible();
+  await expect(page.getByLabel('Sortieren nach')).toHaveCount(0);
   await page.getByRole('button', { name: 'Vorlage daraus machen' }).click();
   const td = page.getByRole('dialog', { name: 'Vorlage daraus machen' });
   await td.getByLabel('Name der Vorlage').fill('Wocheneinkauf');

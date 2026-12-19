@@ -836,6 +836,62 @@
     }
    }
   },
+  "/lists/{id}/entries/{eid}/move": {
+   "post": {
+    "operationId": "moveEntry",
+    "summary": "Move an entry one place up (dir -1) or down (dir 1) in the order of the managers (list managers)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     },
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": ""
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "dir"
+        ],
+        "properties": {
+         "dir": {
+          "type": "integer",
+          "enum": [
+           -1,
+           1
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/lists/{id}/export.csv": {
    "get": {
     "operationId": "exportCSV",
@@ -4240,6 +4296,10 @@
      "waiting": {
       "type": "integer",
       "description": "place on the waiting list (1, 2, ...); missing = has a place"
+     },
+     "nr": {
+      "type": "integer",
+      "description": "Place in the order of the managers (1, 2, \u2026), only for those who see all entries; missing on the waiting list"
      }
     }
    },

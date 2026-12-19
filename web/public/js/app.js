@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=53';
-import { api, get, post, put, del, ApiError } from './api.js?v=53';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=53';
-import * as passkey from './passkey.js?v=53';
-import * as notify from './notify.js?v=53';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=55';
+import { api, get, post, put, del, ApiError } from './api.js?v=55';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=55';
+import * as passkey from './passkey.js?v=55';
+import * as notify from './notify.js?v=55';
 
-export const APP_VERSION = '53';
+export const APP_VERSION = '55';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -679,7 +679,7 @@ async function showList(id, editEntry) {
   } else if (list.can_enter) {
     parts.push(h('p', { class: 'notice no-print' }, list.my_entries >= max && max ? t('entry.max_reached', { n: max }) : t('err.full')));
   }
-  parts.push(entriesTable(list, placed, reload));
+  parts.push(entriesTable(list, placed, reload, { order: true }));
   if (waiting.length) parts.push(waitlistSection(list, waiting, reload));
   if (list.settings.summary && placed.length) parts.push(summarySection(list, placed));
   if (missing && missing.length) {
@@ -703,7 +703,14 @@ function entriesTable(list, entries, reload, opts = {}) {
   try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* ignore */ }
   const st = { q: '', sort: saved.sort || '', dir: saved.dir === 'desc' ? 'desc' : 'asc', view: ['table', 'cards'].includes(saved.view) ? saved.view : list.settings?.default_view === 'cards' ? 'cards' : 'table' };
   const save = () => { try { localStorage.setItem(key, JSON.stringify({ sort: st.sort, dir: st.dir, view: st.view })); } catch { /* ignore */ } };
-  const rows = entries.map((e, i) => ({ e, n: i + 1 }));
+  // the order of the managers (sign-up lists): as a choice, or fixed (setting); numbers belong to the entry
+  const ordered = !!opts.order && entries.every(e => e.nr > 0);
+  const fixed = ordered && !!list.settings?.sort_fixed;
+  const numbered = ordered && !!list.settings?.numbered;
+  if (fixed) Object.assign(st, { sort: 'manual', dir: 'asc' });
+  else if (st.sort === 'manual' && !ordered) st.sort = '';
+  const lastNr = Math.max(0, ...entries.map(e => e.nr || 0));
+  const rows = entries.map((e, i) => ({ e, n: numbered ? e.nr : i + 1 }));
   // how people are shown (setting): name, name and e-mail or only e-mail; e-mails only for readers
   const display = list.settings?.person_display || 'name';
   const mail = (e) => (list.can_read && !e.hidden && !e.deleted && e.email) || '';
@@ -715,6 +722,7 @@ function entriesTable(list, entries, reload, opts = {}) {
   const cmp = (a, b) => {
     const x = sortVal(a.e, st.sort), y = sortVal(b.e, st.sort);
     const ex = x === undefined || x === null || x === '', ey = y === undefined || y === null || y === '';
+    if (st.sort === 'manual') return st.dir === 'desc' ? b.e.nr - a.e.nr : a.e.nr - b.e.nr;
     if (ex || ey) return ex === ey ? a.n - b.n : (ex ? 1 : -1); // empty values always last
     const r = typeof x === 'number' && typeof y === 'number' ? x - y : typeof x === 'boolean' ? Number(x) - Number(y) : coll.compare(String(x), String(y));
     return (st.dir === 'desc' ? -r : r) || a.n - b.n;
@@ -724,19 +732,34 @@ function entriesTable(list, entries, reload, opts = {}) {
     opts.noEdit ? null : h('button', { class: 'btn small', 'aria-label': t('entry.edit_n', { n }), onclick: () => showList(list.id, e) }, t('edit')),
     h('button', { class: 'btn small danger', 'aria-label': t('entry.delete_n', { n }), onclick: () => deleteEntry(list, e, reload) }, t('delete'))) : null;
   const cols = [...(showWho ? [{ id: '_who', label: t('entries.who') }] : []), ...list.columns];
+  // managers move entries in their order (only shown while sorted that way, top to bottom)
+  const moves = (e, n) => ordered && list.can_manage && st.sort === 'manual' && st.dir === 'asc' ? h('div', { class: 'row-actions' },
+    [[-1, 'up'], [1, 'down']].filter(([d]) => (d < 0 ? e.nr > 1 : e.nr < lastNr)).map(([d, k]) =>
+      h('button', { type: 'button', class: 'btn small', dataset: { move: `${e.id}:${k}` }, onclick: async () => {
+        try {
+          await post(`/lists/${list.id}/entries/${e.id}/move`, { dir: d });
+          await reload();
+          announce(t('entries.moved'));
+          const at = main().querySelector(`[data-move="${e.id}:${k}"]`) || main().querySelector(`[data-move^="${e.id}:"]`);
+          at?.focus();
+        } catch (err) { showError(err); }
+      } }, t('items.' + k), h('span', { class: 'sr-only' }, ` ${t('entries.entry_n', { n })}`)))) : null;
 
   const search = h('input', { type: 'search', autocomplete: 'off' });
   const count = h('p', { role: 'status', class: 'muted no-print' });
   const viewName = uid('view');
   const views = ['table', 'cards'].map(v => h('input', { type: 'radio', name: viewName, value: v, checked: st.view === v }));
   const box = h('div', {});
-  const sortSel = h('select', {}, h('option', { value: '' }, t('sort.entered')), cols.map(c => h('option', { value: c.id, selected: st.sort === c.id }, c.label)));
+  const sortSel = h('select', {}, h('option', { value: '' }, t('sort.entered')),
+    ordered ? h('option', { value: 'manual', selected: st.sort === 'manual' }, t('sort.manual')) : null,
+    cols.map(c => h('option', { value: c.id, selected: st.sort === c.id }, c.label)));
   const dirSel = h('select', {}, ['asc', 'desc'].map(d => h('option', { value: d, selected: st.dir === d }, t('sort.' + d))));
   const setSort = () => { st.sort = sortSel.value; st.dir = dirSel.value; save(); draw(true); };
   sortSel.addEventListener('change', setSort);
   dirSel.addEventListener('change', setSort);
 
   const sortButton = (c) => {
+    if (fixed) return c.label; // fixed order: nothing to sort
     const on = st.sort === c.id;
     return h('button', { type: 'button', class: 'sort', onclick: () => {
       if (st.sort === c.id) st.dir = st.dir === 'asc' ? 'desc' : 'asc'; else { st.sort = c.id; st.dir = 'asc'; }
@@ -749,23 +772,25 @@ function entriesTable(list, entries, reload, opts = {}) {
 
   function draw(quiet) {
     const shown = rows.filter(r => !st.q || text(r.e).includes(st.q));
-    if (st.sort && cols.some(c => c.id === st.sort)) shown.sort(cmp);
+    if (st.sort === 'manual' || (st.sort && cols.some(c => c.id === st.sort))) shown.sort(cmp);
     count.textContent = quiet && shown.length === rows.length ? '' : t('entries.shown', { n: shown.length, of: rows.length });
     if (!shown.length) return box.replaceChildren(h('p', { class: 'muted' }, t('entries.none_match')));
     if (st.view === 'cards') {
       return box.replaceChildren(h('ul', { class: 'cards entries', 'aria-labelledby': capId }, shown.map(({ e, n }) => h('li', {},
-        h('h3', {}, showWho ? who(e) : t('entries.entry_n', { n })),
+        h('h3', {}, showWho ? (numbered ? `${n}. ${who(e)}` : who(e)) : t('entries.entry_n', { n })),
         showWho && mailBelow(e) ? h('p', { class: 'muted' }, mailBelow(e)) : null,
         h('dl', {}, list.columns.map(c => [h('dt', {}, c.label), h('dd', {}, valueText(c, e.values[c.id]) || '–')])),
-        actions(e, n)))));
+        actions(e, n), moves(e, n)))));
     }
     box.replaceChildren(h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': capId }, h('table', { 'aria-labelledby': capId },
-      h('thead', {}, h('tr', {}, cols.map(c => h('th', { scope: 'col', 'aria-sort': st.sort === c.id ? (st.dir === 'asc' ? 'ascending' : 'descending') : null }, sortButton(c))),
+      h('thead', {}, h('tr', {}, numbered ? h('th', { scope: 'col' }, t('entries.nr')) : null,
+        cols.map(c => h('th', { scope: 'col', 'aria-sort': st.sort === c.id ? (st.dir === 'asc' ? 'ascending' : 'descending') : null }, sortButton(c))),
         h('th', { scope: 'col', class: 'no-print' }, t('entries.actions')))),
       h('tbody', {}, shown.map(({ e, n }) => h('tr', {},
+        numbered ? h('td', {}, `${n}.`) : null,
         showWho ? h('th', { scope: 'row' }, who(e), mailBelow(e) ? h('span', { class: 'muted block' }, mailBelow(e)) : null) : null,
         list.columns.map(c => h('td', {}, valueText(c, e.values[c.id]))),
-        h('td', { class: 'no-print' }, actions(e, n) || '')))))));
+        h('td', { class: 'no-print' }, actions(e, n) || '', moves(e, n) || '')))))));
   }
 
   let timer;
@@ -774,7 +799,7 @@ function entriesTable(list, entries, reload, opts = {}) {
   draw(true);
   const tools = rows.length > 1 ? h('div', { class: 'entry-tools' }, field(t('entries.filter'), search, { help: t('entries.filter_help') }),
     h('fieldset', { class: 'inline' }, h('legend', {}, t('view.legend')), views.map(r => field(t('view.' + r.value), r))),
-    h('div', { class: 'inline-fields' }, field(t('sort.by'), sortSel), field(t('sort.dir'), dirSel))) : null;
+    fixed ? null : h('div', { class: 'inline-fields' }, field(t('sort.by'), sortSel), field(t('sort.dir'), dirSel))) : null;
   return h('section', {}, heading, tools, count, box);
 }
 
@@ -1370,7 +1395,8 @@ async function showDates(v, focusId) {
   const complex = survey && !!ltDef?.item_answers;
   const pagesType = complex && !!ltDef?.pages; // questionnaire: filled in page by page
   const D = (k, vars) => t((survey && SURVEY_KEYS.includes(k) ? 'survey.' : 'dates.') + k, vars);
-  const nameOf = (it) => (survey ? it.title : dateText(it));
+  const nums = numberItems(v);
+  const nameOf = (it) => numberedTitle(nums, it, survey ? it.title : dateText(it));
   const editDialog = (it) => (survey ? pointDialog(list, it, reload, null, complex, pagesType) : dateDialog(list, it, reload));
   const chosen = v.items.find(it => it.chosen);
   const parts = [h('p', { class: 'muted no-print' }, listStatus(list), ' · ', t('list.by', { owner: list.owner }))];
@@ -1526,6 +1552,7 @@ async function fillView(id, n) {
   const v = await get(`/lists/${id}/items`);
   const list = v.list;
   if (v.model !== 'survey' || !state.site.list_types.find(x => x.id === list.type)?.pages) return page(t('notfound.title'), h('p', {}, t('notfound.text')));
+  numberItems(v);
   const pages = questionPages(v);
   if (!pages.length || !v.items.some(it => it.may_check)) return page(list.title, h('p', { class: 'notice' }, t('fill.nothing')), h('p', {}, h('a', { href: `#/l/${id}` }, t('fill.back_to_list'))));
   n = Math.min(Math.max(1, n), pages.length);
@@ -1584,10 +1611,10 @@ async function fillView(id, n) {
     const err = h('p', { class: 'error', id: `${idp}-err`, hidden: true });
     const desc = it.description ? h('p', { class: 'help', id: `${idp}-desc` }, it.description) : null;
     const described = [desc ? `${idp}-desc` : null, `${idp}-err`].filter(Boolean).join(' ');
-    const legend = h('legend', {}, it.title, it.required ? requiredMark() : null);
+    const legend = h('legend', {}, shownTitle(it), it.required ? requiredMark() : null);
     const cfg = it.config || {};
-    if (!it.may_check) return h('div', { class: 'card q-fill' }, h('h2', { class: 'h3' }, it.title), h('p', {}, answeredQ(it) ? t('fill.closed_answered') : t('fill.closed')));
-    if (it.kind === 'slider') return h('div', { class: 'card q-fill' }, sliderControl(it, idp, it.title, { save: (x, input) => saveValue(it, x, input, null), help: it.description, required: it.required }));
+    if (!it.may_check) return h('div', { class: 'card q-fill' }, h('h2', { class: 'h3' }, shownTitle(it)), h('p', {}, answeredQ(it) ? t('fill.closed_answered') : t('fill.closed')));
+    if (it.kind === 'slider') return h('div', { class: 'card q-fill' }, sliderControl(it, idp, shownTitle(it), { save: (x, input) => saveValue(it, x, input, null), help: it.description, required: it.required }));
     if (isChoiceKind(it.kind) || it.kind === 'scale') {
       const multi = it.kind === 'choices';
       let opts;
@@ -1615,7 +1642,7 @@ async function fillView(id, n) {
       saveValue(it, input.value, input, null);
     });
     const help = [it.description, it.kind === 'number' && (cfg.min != null || cfg.max != null) ? t('q.number_range', { min: cfg.min ?? '–', max: cfg.max ?? '–' }) : null].filter(Boolean).join(' ');
-    return h('div', { class: 'card q-fill' }, field(it.title, input, { help: help || undefined, required: it.required }));
+    return h('div', { class: 'card q-fill' }, field(shownTitle(it), input, { help: help || undefined, required: it.required }));
   };
   const summary = h('div', { class: 'error-summary', role: 'alert', tabindex: '-1', hidden: true });
   const check = async () => {
@@ -1633,7 +1660,7 @@ async function fillView(id, n) {
     const open = questions.filter(it => missing.includes(it) || failed.has(it));
     if (!open.length) { summary.hidden = true; return true; }
     summary.replaceChildren(h('h2', {}, t('fill.missing_title')), h('ul', {}, open.map(it => h('li', {},
-      h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); (document.getElementById(`fq-${it.id}-in`) || document.querySelector(`[name="fq-${it.id}"]`))?.focus(); } }, it.title)))));
+      h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); (document.getElementById(`fq-${it.id}-in`) || document.querySelector(`[name="fq-${it.id}"]`))?.focus(); } }, shownTitle(it))))));
     summary.hidden = false;
     summary.focus();
     return false;
@@ -1716,7 +1743,7 @@ const avgText = (nums, min, max) => (nums.reduce((a, b) => a + b, 0) / nums.leng
 
 /** Questionnaire: a question with a free answer (scale, number, date, text), saved right away. */
 function valueQuestion(v, it, { reload, manage, commentsBlock }) {
-  const label = it.title, idp = `q-${it.id}`;
+  const label = shownTitle(it), idp = `q-${it.id}`;
   const err = h('p', { class: 'error', id: `${idp}-err`, hidden: true }); // scale (a group of radio buttons)
   const showErr = (input, msg) => { if (input) setFieldError(input, msg); else { err.textContent = msg; err.hidden = !msg; } };
   const store = async (value, focusId, input) => {
@@ -1889,7 +1916,7 @@ function pollChart(v) {
   const rows = v.items.map(it => {
     const text = pollResult(v, it);
     return h('li', { class: 'chart-row' },
-      h('p', { class: 'chart-label' }, it.best ? bestBall() : null, h('strong', {}, it.title), ` · ${text}`,
+      h('p', { class: 'chart-label' }, it.best ? bestBall() : null, h('strong', {}, shownTitle(it)), ` · ${text}`,
         it.best ? h('span', { class: 'muted' }, ` · ${t('poll.best')}`) : null),
       h('div', { class: 'bar', 'aria-hidden': 'true' }, it.yes ? segment('seg c4', it.yes, max, '') : null));
   });
@@ -1956,13 +1983,14 @@ function ballotForm(v, reload) {
   } },
   h('h2', { class: 'h3' }, rank ? t('poll.rank_title') : t('poll.points_title', { n: total })),
   h('p', { class: 'help' }, rank ? t('poll.rank_help') : t('poll.points_help', { n: total })),
-  v.items.map((it, i) => field(it.title, inputs[i])), left, err,
+  v.items.map((it, i) => field(shownTitle(it), inputs[i])), left, err,
   h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('poll.ballot_send')),
     voted ? h('button', { class: 'btn', type: 'button', onclick: () => send({}) }, t('poll.ballot_remove')) : null));
 }
 
 function showPoll(v, focusId) {
   const list = v.list, id = list.id;
+  numberItems(v);
   const reload = (fid) => showChecklist(id, fid);
   const mode = v.method === 'rank' ? t('poll.mode_rank') : v.method === 'points' ? t('poll.mode_points', { n: v.points_total })
     : v.multiple ? t('poll.mode_multi') : t('poll.mode_one');
@@ -1998,8 +2026,8 @@ function showPoll(v, focusId) {
       input.addEventListener('change', () => vote(it, v.multiple ? input.checked : true, input));
     }
     return h('li', { class: 'item card' + (it.best ? ' done' : '') },
-      input ? h('div', { class: 'field check' }, input, h('label', { for: input.id }, it.best ? bestBall() : null, it.title))
-        : h('h2', { class: 'h3' }, it.best ? bestBall() : null, it.title),
+      input ? h('div', { class: 'field check' }, input, h('label', { for: input.id }, it.best ? bestBall() : null, shownTitle(it)))
+        : h('h2', { class: 'h3' }, it.best ? bestBall() : null, shownTitle(it)),
       facts.length ? h('p', { id: stateId, class: 'muted' }, facts.join(' · ')) : h('span', { id: stateId, hidden: true }),
       it.description ? h('p', { class: 'description' }, it.description) : null,
       !v.results_hidden && it.checkers.length ? h('p', { class: 'muted' }, t('poll.who', { names: it.checkers.map(personName).join(', ') })) : null,
@@ -2033,6 +2061,19 @@ function showPoll(v, focusId) {
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
+// numbered list (setting): each point keeps its number from the order of the managers;
+// sections and page breaks of a questionnaire get none
+const itemNumbers = (list, items) => (list.settings?.numbered
+  ? new Map(items.filter(it => it.kind !== 'section' && it.kind !== 'page').map((it, i) => [it.id, i + 1])) : null);
+const numberedTitle = (nums, it, text) => (nums?.has(it.id) ? `${nums.get(it.id)}. ${text}` : text);
+/** Sets it.shown (the title as shown, with its number) on the points of a list view. */
+function numberItems(v) {
+  const nums = itemNumbers(v.list, v.items);
+  for (const it of v.items) it.shown = numberedTitle(nums, it, it.title);
+  return nums;
+}
+const shownTitle = (it) => it.shown || it.title;
+
 async function showChecklist(id, focusId) {
   const v = await get(`/lists/${id}/items`);
   if (v.model === 'dates' || v.model === 'survey') return showDates(v, focusId);
@@ -2049,7 +2090,9 @@ async function showChecklist(id, focusId) {
   const now = Date.now();
   // sorting: the order of the list (managers move points) or by a field; the choice stays
   const sortKey = 'tt-items-sort';
-  const sortBy = localStorage.getItem(sortKey) || 'manual';
+  const fixed = !!list.settings?.sort_fixed; // fixed order (setting): always the order of the list
+  const sortBy = fixed ? 'manual' : localStorage.getItem(sortKey) || 'manual';
+  const nums = itemNumbers(list, v.items);
   const cmp = new Intl.Collator(lang, { sensitivity: 'base', numeric: true }).compare;
   const last = '\uffff';
   const sorters = {
@@ -2061,7 +2104,7 @@ async function showChecklist(id, focusId) {
   };
   const items = v.items.filter(it => it.for_me || list.can_manage || v.needed > 0);
   if (sorters[sortBy]) items.sort((a, b) => sorters[sortBy](a, b) || cmp(a.title, b.title));
-  if (items.length > 1) {
+  if (items.length > 1 && !fixed) {
     const sel = h('select', { id: 'items-sort' }, ['manual', 'title', 'description', 'person', 'due', 'state'].map(k => h('option', { value: k, selected: sortBy === k }, t('items.sort_' + k))));
     sel.addEventListener('change', () => { localStorage.setItem(sortKey, sel.value); announce(t('items.sorted', { by: t('items.sort_' + sel.value) })); reload(sel.id); });
     parts.push(h('div', { class: 'no-print' }, field(t('items.sort'), sel)));
@@ -2085,7 +2128,7 @@ async function showChecklist(id, focusId) {
     });
     const comments = commentsBlock(list, it, it.title, reload);
     return h('li', { class: 'item card' + (it.done ? ' done' : '') },
-      h('div', { class: 'field check' }, box, h('label', { for: box.id }, it.title)),
+      h('div', { class: 'field check' }, box, h('label', { for: box.id }, numberedTitle(nums, it, it.title))),
       h('p', { id: stateId, class: 'muted' }, facts.join(' · ')),
       it.description ? h('p', { class: 'description' }, it.description) : null,
       it.checkers.length ? h('p', { class: 'muted' }, t('items.checked_by', { names: it.checkers.map(c => `${personName(c)} (${fmtDate(c.at)})`).join(', ') })) : null,
