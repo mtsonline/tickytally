@@ -111,10 +111,13 @@ test('guide in the menu is accessible', async ({ page }) => {
   await checkA11y(page, 'about');
   await page.evaluate(() => sessionStorage.setItem('tt-updated', '1'));
   await page.reload();
-  const bar = page.locator('#update');
-  await expect(bar).toContainText(/wurde auf Version \d+ aktualisiert/);
-  await bar.getByRole('button', { name: 'OK' }).click();
-  await expect(bar).toBeHidden();
+  const upd = page.getByRole('dialog', { name: 'Tickytally aktualisiert' });
+  await expect(upd).toContainText(/wurde auf Version \d+ aktualisiert/);
+  await expect(upd.getByRole('button', { name: 'OK' })).toBeFocused(); // a reaction is expected: the focus is there
+  await checkA11y(page, 'updated dialog');
+  await upd.getByRole('button', { name: 'OK' }).click();
+  await expect(upd).toBeHidden();
+  await expect(page.locator('main')).toBeFocused();
   // a tapped notification while the app is open shows its page; foreign addresses are ignored
   const sendOpen = (url) => page.evaluate((u) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open', url: u } })), url);
   await sendOpen('https://evil.example.com/#/help');
@@ -370,12 +373,12 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
     await col2.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' }).click();
     const cdlg = page.getByRole('dialog', { name: 'Auswahlmöglichkeit hinzufügen' });
     if (choice === 'Kuchen') {
-      await cdlg.getByRole('button', { name: 'Speichern' }).click(); // empty: error at the field
+      await cdlg.getByRole('button', { name: 'Hinzufügen', exact: true }).click(); // empty: error at the field
       await expect(cdlg.getByLabel('Auswahlmöglichkeit')).toHaveAttribute('aria-invalid', 'true');
       await checkA11y(page, 'choice dialog');
     }
     await cdlg.getByLabel('Auswahlmöglichkeit').fill(choice);
-    await cdlg.getByRole('button', { name: 'Speichern' }).click();
+    await cdlg.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(cdlg).toBeHidden();
     await expect(page.locator('#live')).toHaveText(`„${choice}“ hinzugefügt.`);
     await expect(col2.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' })).toBeFocused();
@@ -708,7 +711,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await col4.getByRole('button', { name: 'Auswahlmöglichkeit hinzufügen' }).click();
     const cdlg = page.getByRole('dialog', { name: 'Auswahlmöglichkeit hinzufügen' });
     await cdlg.getByLabel('Auswahlmöglichkeit').fill(choice);
-    await cdlg.getByRole('button', { name: 'Speichern' }).click();
+    await cdlg.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(cdlg).toBeHidden();
   }
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -786,12 +789,12 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
   const extra = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
   await extra.getByLabel('Punkt').fill('Kabel');
-  await extra.getByRole('button', { name: 'Speichern' }).click();
+  await extra.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(pointRows.getByRole('listitem')).toHaveCount(3);
   await pointRows.getByRole('button', { name: 'Bearbeiten Kabel' }).click();
   const change = page.getByRole('dialog', { name: '„Kabel“ bearbeiten' });
   await change.getByLabel('Punkt').fill('Verlängerungskabel');
-  await change.getByRole('button', { name: 'Speichern' }).click();
+  await change.getByRole('button', { name: 'Übernehmen' }).click();
   await expect(pointRows.getByRole('listitem').last()).toContainText('Verlängerungskabel');
   await pointRows.getByRole('button', { name: 'Löschen Verlängerungskabel' }).click(); // not saved yet: no question
   await pointRows.getByRole('button', { name: /^Löschen Tische/ }).click();
@@ -799,7 +802,18 @@ test('entries: search, sort and card view', async ({ page }) => {
   await checkA11y(page, 'edit list points');
   await ask.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(pointRows.getByRole('listitem')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  // leaving with changes not saved: a question first
+  await menu(page, 'Listen');
+  const leaveQ = page.getByRole('dialog', { name: 'Änderungen speichern?' });
+  await expect(leaveQ.getByRole('button', { name: 'Speichern' })).toBeFocused();
+  await checkA11y(page, 'leave question');
+  await leaveQ.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+  await expect(leaveQ).toBeHidden();
+  await expect(pointRows.getByRole('listitem')).toHaveCount(2);
+  await menu(page, 'Listen');
+  await leaveQ.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible(); // saved, then where the person wanted
+  await page.getByRole('link', { name: 'Aufbau' }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Aufbau' })).toBeVisible();
   await expect(page.getByRole('listitem').filter({ has: page.getByRole('checkbox') }).first()).toContainText('Beamer');
   await expect(page.getByText('Verlängerungskabel')).toHaveCount(0);
@@ -835,7 +849,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
     const d = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
     await d.getByLabel('Punkt').fill(title);
-    await d.getByRole('button', { name: 'Speichern' }).click();
+    await d.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(d).toBeHidden();
   }
   await moreSettings(page);
@@ -891,7 +905,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
     const d = page.getByRole('dialog', { name: 'Termin vorschlagen' });
     await d.getByLabel('Beginn').fill(day);
-    await d.getByRole('button', { name: 'Speichern' }).click();
+    await d.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(d).toBeHidden();
     await expect(page.getByRole('button', { name: 'Termin hinzufügen' })).toBeFocused();
   }
@@ -976,7 +990,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   const slot = page.getByRole('dialog', { name: 'Termin vorschlagen' });
   await slot.getByLabel('Beginn').fill('2030-06-03T09:00');
   await slot.getByLabel('Plätze (optional)').fill('1');
-  await slot.getByRole('button', { name: 'Speichern' }).click();
+  await slot.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(slot).toBeHidden();
   await moreSettings(page);
   const answers = page.getByRole('list', { name: 'Antwortmöglichkeiten' });
@@ -989,7 +1003,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   const ad = page.getByRole('dialog', { name: 'Antwort „Ja“ ändern' });
   await ad.getByLabel('Name der Antwort').fill('Buchen');
   await checkA11y(page, 'answer dialog');
-  await ad.getByRole('button', { name: 'Speichern' }).click();
+  await ad.getByRole('button', { name: 'Übernehmen' }).click();
   await expect(answers.getByRole('button', { name: 'Bearbeiten Buchen' })).toBeFocused();
   await expect(answers).toContainText('Buchen (zählt als Zusage)');
   await checkA11y(page, 'answer options');
@@ -1013,7 +1027,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('button', { name: 'Termin hinzufügen' }).click();
   const week = page.getByRole('dialog', { name: 'Termin vorschlagen' });
   await week.getByLabel('Beginn').fill('2030-07-01T19:00');
-  await week.getByRole('button', { name: 'Speichern' }).click();
+  await week.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(week).toBeHidden();
   await moreSettings(page);
   await page.getByLabel('Mehrfachauswahl').check();
@@ -1037,7 +1051,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await wd.getByLabel(/^Tag/).fill('2030-07-11');
   await wd.getByLabel('Letzter Tag (optional)').fill('2030-07-12');
   await checkA11y(page, 'whole day dialog');
-  await wd.getByRole('button', { name: 'Speichern' }).click();
+  await wd.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(page.locator('.pending-dates li')).toContainText(/^\S+ 11\. Juli 2030 bis \S+ 12\. Juli 2030/);
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   const hike = page.getByRole('heading', { level: 2, name: /11\. Juli 2030 bis .*12\. Juli 2030/ });
@@ -1049,7 +1063,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(wd2.getByLabel('Ganzer Tag (ohne Uhrzeit)')).toBeChecked();
   await expect(wd2.getByLabel(/^Tag/)).toHaveValue('2030-07-11');
   await wd2.getByLabel('Letzter Tag (optional)').fill('');
-  await wd2.getByRole('button', { name: 'Speichern' }).click();
+  await wd2.getByRole('button', { name: 'Übernehmen' }).click();
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(page.getByRole('heading', { level: 2, name: /^\S+ 11\. Juli 2030$/ })).toBeVisible();
 
@@ -1060,7 +1074,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   const pd = page.getByRole('dialog', { name: 'Punkt hinzufügen' });
   await pd.getByRole('textbox', { name: 'Punkt', exact: true }).fill('Grillen');
   await checkA11y(page, 'survey point dialog');
-  await pd.getByRole('button', { name: 'Speichern' }).click();
+  await pd.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(pd).toBeHidden();
   await moreSettings(page);
   await page.getByLabel('Geheim (niemand sieht Namen, auch die Verwaltung nicht)').check();
@@ -1089,7 +1103,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     const ad2 = page.getByRole('dialog', { name: `Antwort „${old}“ ändern` });
     await ad2.getByLabel('Name der Antwort').fill(name);
     if (counts) await ad2.getByLabel('Zählt als Zusage').check();
-    await ad2.getByRole('button', { name: 'Speichern' }).click();
+    await ad2.getByRole('button', { name: 'Übernehmen' }).click();
     await expect(ad2).toBeHidden();
   }
   await expect(cd).toBeVisible(); // the point dialog stays open
@@ -1173,7 +1187,7 @@ test('entries: search, sort and card view', async ({ page }) => {
       await qd.getByLabel('Beschriftung am Ende').fill('sehr');
     }
     if (q === 'Wohnort') await qd.getByLabel('Pflichtfrage').check();
-    await qd.getByRole('button', { name: 'Speichern' }).click();
+    await qd.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(qd).toBeHidden();
   }
   await expect(page.locator('.pending-dates li')).toHaveCount(6);
@@ -1227,7 +1241,7 @@ test('entries: search, sort and card view', async ({ page }) => {
   await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
   const first1 = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
   await first1.getByLabel('Antwort').fill('Berg');
-  await first1.getByRole('button', { name: 'Speichern' }).click();
+  await first1.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(first1).toBeHidden();
   await expect(page.locator('.pending-dates li')).toHaveCount(1);
   await moreSettings(page);
@@ -1266,7 +1280,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
     const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
     await d.getByLabel('Antwort').fill(answer);
-    await d.getByRole('button', { name: 'Speichern' }).click();
+    await d.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(d).toBeHidden();
   }
   await moreSettings(page);
@@ -1295,7 +1309,7 @@ test('entries: search, sort and card view', async ({ page }) => {
     await page.getByRole('button', { name: 'Antwort hinzufügen' }).click();
     const d = page.getByRole('dialog', { name: 'Antwort hinzufügen' });
     await d.getByLabel('Antwort').fill(answer);
-    await d.getByRole('button', { name: 'Speichern' }).click();
+    await d.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
     await expect(d).toBeHidden();
   }
   await moreSettings(page);
