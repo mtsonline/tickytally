@@ -142,6 +142,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists/{id}/entries", s.user(s.addEntry))
 	h("PUT /api/v1/lists/{id}/entries/{eid}", s.user(s.updateEntry))
 	h("DELETE /api/v1/lists/{id}/entries/{eid}", s.user(s.deleteEntry))
+	h("POST /api/v1/lists/{id}/entries/{eid}/move", s.user(s.moveEntry))
 	h("GET /api/v1/lists/{id}/export.csv", s.user(s.exportCSV))
 	h("GET /api/v1/lists/{id}/reviews", s.user(s.listReviews))
 	h("POST /api/v1/lists/{id}/reviews", s.user(s.requestReview))
@@ -848,6 +849,24 @@ func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request, p *auth.Pri
 		return err
 	}
 	if err := s.Lists.DeleteEntry(r.Context(), p, r.PathValue("id"), eid); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// moveEntry moves an entry one place up or down in the order of the managers.
+func (s *Server) moveEntry(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	eid, err := pathID(r, "eid")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Dir int `json:"dir"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Lists.MoveEntry(r.Context(), p, r.PathValue("id"), eid, in.Dir); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

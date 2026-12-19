@@ -126,6 +126,7 @@ type Entry struct {
 	Deleted   bool           `json:"deleted,omitempty"` // the person deleted the account (entry anonymised)
 	Hidden    bool           `json:"hidden,omitempty"`  // anonymous list: someone else, without name
 	Waiting   int            `json:"waiting,omitempty"` // place on the waiting list (1, 2, …); 0 = has a place
+	Nr        int            `json:"nr,omitempty"`      // place in the order of the managers (1, 2, …); 0 = not shown
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
@@ -1157,9 +1158,12 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 		uid = p.UserID
 	}
 	all := l.CanRead || (l.EntriesPublic && p != nil)
+	// nr: the place in the order of the managers (only for those who see all entries)
 	rows, err := s.Pool.Query(ctx, `SELECT e.id, e.user_id, u.name, CASE WHEN u.kind='deleted' THEN '' ELSE u.email END, u.kind='deleted', e."values", e.created_at, e.updated_at,
-		  CASE WHEN e.waiting THEN (SELECT count(*) FROM entries w WHERE w.list_id=e.list_id AND w.waiting AND w.id <= e.id) ELSE 0 END
-		FROM entries e JOIN users u ON u.id=e.user_id WHERE e.list_id=$1 AND ($2 OR e.user_id=$3) ORDER BY e.waiting, e.id`, l.ID, all, uid)
+		  CASE WHEN e.waiting THEN (SELECT count(*) FROM entries w WHERE w.list_id=e.list_id AND w.waiting AND w.id <= e.id) ELSE 0 END,
+		  CASE WHEN $2 AND NOT e.waiting THEN e.nr ELSE 0 END
+		FROM (SELECT *, row_number() OVER (PARTITION BY waiting ORDER BY coalesce(position, id), id) nr FROM entries WHERE list_id=$1) e
+		JOIN users u ON u.id=e.user_id WHERE ($2 OR e.user_id=$3) ORDER BY e.waiting, e.id`, l.ID, all, uid)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1167,7 +1171,7 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 	out := []Entry{}
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Deleted, &e.Values, &e.CreatedAt, &e.UpdatedAt, &e.Waiting); err != nil {
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Email, &e.Deleted, &e.Values, &e.CreatedAt, &e.UpdatedAt, &e.Waiting, &e.Nr); err != nil {
 			return nil, nil, err
 		}
 		e.Mine = e.UserID == uid
@@ -1188,6 +1192,44 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, pid string) (*
 		out = append(out, e)
 	}
 	return l, out, rows.Err()
+}
+
+// MoveEntry moves an entry one place up (dir -1) or down (dir 1) in the order of
+// the managers (managers only). Entries on the waiting list keep their order.
+func (s *Service) MoveEntry(ctx context.Context, p *auth.Principal, pid string, eid int64, dir int) error {
+	if dir != -1 && dir != 1 {
+		return apperr.BadRequest("err.bad_request")
+	}
+	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		l, err := s.load(ctx, tx, p, pid, true)
+		if err != nil {
+			return err
+		}
+		if !l.CanManage {
+			return apperr.Forbidden("err.forbidden")
+		}
+		var key int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(position, id) FROM entries WHERE id=$1 AND list_id=$2 AND NOT waiting`, eid, l.ID).Scan(&key); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperr.NotFound("err.not_found")
+			}
+			return err
+		}
+		q := `SELECT id, coalesce(position, id) k FROM entries WHERE list_id=$1 AND NOT waiting AND coalesce(position, id) < $2 ORDER BY k DESC LIMIT 1`
+		if dir == 1 {
+			q = `SELECT id, coalesce(position, id) k FROM entries WHERE list_id=$1 AND NOT waiting AND coalesce(position, id) > $2 ORDER BY k LIMIT 1`
+		}
+		var other, okey int64
+		if err := tx.QueryRow(ctx, q, l.ID, key).Scan(&other, &okey); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // already first or last
+			}
+			return err
+		}
+		// swap the keys: they stay unique, new entries (higher id) still come at the end
+		_, err = tx.Exec(ctx, `UPDATE entries SET position = CASE WHEN id=$1 THEN $4::bigint ELSE $3::bigint END WHERE id IN ($1, $2)`, eid, other, key, okey)
+		return err
+	})
 }
 
 // Missing lists people below the minimum number of entries (managers only).

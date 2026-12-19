@@ -72,6 +72,19 @@
           }
         },
         {
+          "key": "numbered",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Nummerierte Liste (1., 2., 3. vor den Einträgen)",
+            "en": "Numbered list (1., 2., 3. before the entries)"
+          },
+          "help": {
+            "de": "Die Nummer gehört fest zum Eintrag und folgt der Reihenfolge der Verwaltung, auch wenn jemand anders sortiert.",
+            "en": "The number belongs to the entry and follows the order of the managers, also when someone sorts differently."
+          }
+        },
+        {
           "key": "anonymous",
           "type": "boolean",
           "default": false,
@@ -183,6 +196,19 @@
           }
         },
         {
+          "key": "numbered",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Nummerierte Liste (1., 2., 3. vor den Einträgen)",
+            "en": "Numbered list (1., 2., 3. before the entries)"
+          },
+          "help": {
+            "de": "Die Nummer gehört fest zum Eintrag und folgt der Reihenfolge der Verwaltung, auch wenn jemand anders sortiert.",
+            "en": "The number belongs to the entry and follows the order of the managers, also when someone sorts differently."
+          }
+        },
+        {
           "key": "anonymous",
           "type": "boolean",
           "default": false,
@@ -282,6 +308,19 @@
           "help": {
             "de": "Bis die Liste geschlossen ist, sieht jede Person nur ihre eigenen Antworten; die Verwaltung sieht alles.",
             "en": "Until the list is closed, everyone sees only their own answers; managers see everything."
+          }
+        },
+        {
+          "key": "numbered",
+          "type": "boolean",
+          "default": false,
+          "label": {
+            "de": "Nummerierte Liste (1., 2., 3. vor den Einträgen)",
+            "en": "Numbered list (1., 2., 3. before the entries)"
+          },
+          "help": {
+            "de": "Die Nummer gehört fest zum Eintrag und folgt der Reihenfolge der Verwaltung, auch wenn jemand anders sortiert.",
+            "en": "The number belongs to the entry and follows the order of the managers, also when someone sorts differently."
           }
         },
         {

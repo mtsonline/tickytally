@@ -3376,3 +3376,67 @@ func TestAllDayDates(t *testing.T) {
 		t.Fatalf("item: %+v", v.Items[0])
 	}
 }
+
+func TestEntryOrder(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	var created struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"settings": map[string]any{"per_user_max": 5, "numbered": true, "sort_fixed": true}}), &created, 201)
+	var l lists.List
+	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
+	name := l.Columns[0].ID
+	u := e.client()
+	u.login("anna@example.com")
+	ids := map[string]int64{}
+	for _, n := range []string{"Eins", "Zwei", "Drei"} {
+		var entry struct{ ID int64 }
+		u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{name: n}}, &entry, 201)
+		ids[n] = entry.ID
+	}
+	order := func(c *client) string {
+		t.Helper()
+		var got struct{ Entries []lists.Entry }
+		c.must("GET", "/lists/"+created.ID+"/entries", nil, &got, 200)
+		byNr := map[int]string{}
+		for _, x := range got.Entries {
+			byNr[x.Nr] = x.Values[name].(string)
+		}
+		return fmt.Sprint(byNr[1], ",", byNr[2], ",", byNr[3])
+	}
+	if o := order(a); o != "Eins,Zwei,Drei" {
+		t.Fatalf("start: %s", o)
+	}
+	move := func(c *client, n string, dir, status int) {
+		t.Helper()
+		c.must("POST", fmt.Sprintf("/lists/%s/entries/%d/move", created.ID, ids[n]), map[string]int{"dir": dir}, nil, status)
+	}
+	move(u, "Drei", -1, 403) // only managers
+	move(a, "Drei", 2, 400)
+	move(a, "Drei", -1, 200)
+	move(a, "Drei", -1, 200)
+	move(a, "Drei", -1, 200) // already first: nothing happens
+	if o := order(a); o != "Drei,Eins,Zwei" {
+		t.Fatalf("moved up: %s", o)
+	}
+	move(a, "Eins", 1, 200)
+	if o := order(a); o != "Drei,Zwei,Eins" {
+		t.Fatalf("moved down: %s", o)
+	}
+	// a new entry comes at the end; deleting one closes the gap
+	var vier struct{ ID int64 }
+	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{name: "Vier"}}, &vier, 201)
+	u.must("DELETE", fmt.Sprintf("/lists/%s/entries/%d", created.ID, ids["Zwei"]), nil, nil, 200)
+	if o := order(a); o != "Drei,Eins,Vier" {
+		t.Fatalf("after new and deleted: %s", o)
+	}
+	// someone who sees only own entries gets no numbers
+	b := e.client()
+	b.login("bert@example.com")
+	b.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{name: "Bert"}}, nil, 201)
+	var own struct{ Entries []lists.Entry }
+	b.must("GET", "/lists/"+created.ID+"/entries", nil, &own, 200)
+	if len(own.Entries) != 1 || own.Entries[0].Nr != 0 {
+		t.Fatalf("own view: %+v", own.Entries)
+	}
+	a.must("POST", fmt.Sprintf("/lists/%s/entries/%d/move", created.ID, 999999), map[string]int{"dir": 1}, nil, 404)
+}
