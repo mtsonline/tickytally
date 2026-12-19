@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=48';
-import { api, get, post, put, del, ApiError } from './api.js?v=48';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=48';
-import * as passkey from './passkey.js?v=48';
-import * as notify from './notify.js?v=48';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=52';
+import { api, get, post, put, del, ApiError } from './api.js?v=52';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=52';
+import * as passkey from './passkey.js?v=52';
+import * as notify from './notify.js?v=52';
 
-export const APP_VERSION = '48';
+export const APP_VERSION = '52';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -24,10 +24,16 @@ async function start() {
   new ResizeObserver(() => root.style.setProperty('--vw', `${root.clientWidth}px`)).observe(root);
   // the skip link jumps to the content without changing the address (the address is the page)
   document.querySelector('.skip-link')?.addEventListener('click', (ev) => { ev.preventDefault(); main().focus(); main().scrollIntoView(); });
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('beforeunload', (ev) => { if (leave.dirty && leave.form?.isConnected) ev.preventDefault(); });
+  document.addEventListener('input', (ev) => { if (leave.form && ev.target.closest?.('form') === leave.form) markDirty(); });
   registerSW();
   await route();
   offerPush(); // people who were already logged in get the one offer too
+  // notifications switched on here are renewed by themselves (also when the app comes back)
+  const heal = () => { if (state.me) notify.heal(state.me.email).catch(() => {}); };
+  heal();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) heal(); });
 }
 
 const setTitle = () => { document.title = state.title ? `${state.title} – ${state.site.brand_name}` : state.site.brand_name; };
@@ -215,6 +221,52 @@ async function route() {
   page(t('notfound.title'), h('p', {}, t('notfound.text')));
 }
 
+// Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
+// tab or the app gets the browser's own question. A page registers its form with guardForm().
+const leave = { form: null, save: null, dirty: false, from: location.hash || '#/', next: null, asking: false };
+
+function guardForm(form, save) {
+  Object.assign(leave, { form, save, dirty: false });
+}
+
+/** Something in the guarded form (or in its dialogs, which change it) was changed. */
+const markDirty = () => { if (leave.form?.isConnected) leave.dirty = true; };
+
+/** After a successful save: go on to where the person wanted to go, else to target. */
+function saved(target) {
+  leave.dirty = false;
+  const to = leave.next || target;
+  leave.next = null;
+  if (location.hash === to) route(); else location.hash = to;
+}
+
+function onHashChange() {
+  if (leave.dirty && leave.form?.isConnected) {
+    const to = location.hash || '#/';
+    history.replaceState(null, '', leave.from); // stay until the person decides
+    if (!leave.asking) askLeave(to);
+    return;
+  }
+  leave.from = location.hash || '#/';
+  route();
+}
+
+function askLeave(to) {
+  leave.asking = true;
+  const err = errBox();
+  const go = () => { leave.dirty = false; location.hash = to; };
+  const dlg = dialog(t('leave.title'), [h('p', {}, t('leave.text')), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      dlg.close();
+      leave.next = to;
+      const ok = await leave.save?.();
+      if (!ok) leave.next = null; // the form shows what is missing
+    } }, t('leave.save')),
+    h('button', { class: 'btn danger', onclick: () => { dlg.close(); go(); } }, t('leave.discard')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('leave.stay'))]);
+  dlg.addEventListener('close', () => { leave.asking = false; });
+}
+
 const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
@@ -225,6 +277,7 @@ function page(title, ...content) {
   document.documentElement.classList.toggle('fancy', !!state.me);
   const h1 = h('h1', { tabindex: '-1' }, title);
   update.dirty = false;
+  Object.assign(leave, { form: null, save: null, dirty: false, from: location.hash || '#/' });
   main().replaceChildren(h1, ...content.filter(c => c !== null && c !== undefined && c !== false));
   h1.focus();
   // no slide-in of the page: in Chromium, animating <main> right after a modal dialog closed could leave
@@ -329,7 +382,7 @@ async function offerPush() {
   const err = errBox();
   const dlg = dialog(t('push.offer_title'), [h('p', {}, t('push.offer_text')), h('p', { class: 'help' }, t('push.offer_later')), err], [
     h('button', { class: 'btn primary', onclick: async () => {
-      try { await notify.enable(); dlg.close(); announce(t('push.on_done')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'push', Notification.permission === 'denied' ? 'push.denied' : 'err.push')); }
+      try { await notify.enable(state.me.email); dlg.close(); announce(t('push.on_done')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'push', Notification.permission === 'denied' ? 'push.denied' : 'err.push')); }
     } }, t('push.allow')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('push.offer_no'))]);
 }
@@ -994,6 +1047,9 @@ function suggest(input, { onPick } = {}) {
 
 const personName = (p) => p.hidden ? t('anon.someone') : p.deleted ? t('entries.deleted_person') : p.name || p.email || t('entries.no_name');
 
+/** The main button of a point dialog: in the list form nothing is saved yet, so it says "Add" or "Apply". */
+const stagedLabel = (onSave, it) => (onSave ? t(it ? 'dialog.apply' : 'dialog.add') : t('save'));
+
 /** Dialog for a checklist point; onSave (new list, not saved yet) takes the point instead of the server. */
 function itemDialog(list, it, reload, onSave) {
   const mayAssign = !list || list.can_manage; // only managers assign people
@@ -1023,7 +1079,7 @@ function itemDialog(list, it, reload, onSave) {
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
-    } }, t('save')),
+    } }, stagedLabel(onSave, it)),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   title.focus();
 }
@@ -1060,7 +1116,7 @@ function optionList(cfg) {
   const ul = h('ul', { class: 'option-list', 'aria-labelledby': titleId });
   const none = h('p', { class: 'muted' }, K('none'));
   const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => edit(-1) }, K('add'));
-  const changed = () => cfg.onChange?.(items);
+  const changed = () => { markDirty(); cfg.onChange?.(items); };
   const small = (label, name, onclick, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick }, label, h('span', { class: 'sr-only' }, ` ${name}`));
   const focusRow = (i, which = 'edit') => {
     const li = ul.children[Math.min(i, items.length - 1)];
@@ -1102,7 +1158,7 @@ function optionList(cfg) {
           announce(K(it ? 'changed' : 'added', { name: cfg.nameOf(next) }));
           if (it) focusRow(i); else if (addBtn.hidden) focusRow(items.length - 1); else addBtn.focus();
         } catch (e) { formError(err, e); }
-      } }, t('save')),
+      } }, t(it ? 'dialog.apply' : 'dialog.add')),
       h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   }
   draw();
@@ -1217,7 +1273,7 @@ function pointDialog(list, it, reload, onSave, complex, pages) {
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
-    } }, t('save')),
+    } }, stagedLabel(onSave, it)),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   sync();
   (complex ? kind : title).focus();
@@ -1273,7 +1329,7 @@ function dateDialog(list, it, reload, onSave) {
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
-    } }, t('save')),
+    } }, stagedLabel(onSave, it)),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   sync();
   start.focus();
@@ -1821,7 +1877,7 @@ function pollDialog(list, it, reload, onSave) {
         if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
         dlg.close(); announce(t('saved')); reload();
       } catch (e) { formError(err, e); }
-    } }, t('save')),
+    } }, stagedLabel(onSave, it)),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   title.focus();
 }
@@ -2193,7 +2249,7 @@ async function editList(id, type, from) {
             drawCols(Math.min(i, cols.length - 1)); if (!cols.length) addCol.focus(); announce(t('col.removed'));
           } }, t('col.remove'), h('span', { class: 'sr-only' }, ` (${t(ck('legend'), { n })})`))));
     }));
-    if (focusIdx !== undefined) colBox.querySelectorAll('fieldset')[focusIdx]?.querySelector('input')?.focus();
+    if (focusIdx !== undefined) { markDirty(); colBox.querySelectorAll('fieldset')[focusIdx]?.querySelector('input')?.focus(); }
   };
   drawCols();
   drawRemoved();
@@ -2324,20 +2380,20 @@ async function editList(id, type, from) {
       ([...acts, 'edit'].map(x => row?.querySelector(`[data-act="${x}"]`)).find(Boolean) || addBtn).focus();
     };
     const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => openDialog(null, (b) => {
-      entries.push({ id: 0, it: null, body: b }); draw(); announce(t('dates.added', { date: textOf(entries.at(-1)) })); addBtn.focus();
+      entries.push({ id: 0, it: null, body: b }); draw(); markDirty(); announce(t('dates.added', { date: textOf(entries.at(-1)) })); addBtn.focus();
     }) }, t(isDates ? 'dates.add_new' : complexQ ? 'q.add' : pre + '.add'));
     const draw = () => {
       none.hidden = entries.length > 0;
       ul.replaceChildren(...entries.map((e, i) => {
         const label = textOf(e);
         const btn = (act, text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, 'data-act': act, onclick }, text, h('span', { class: 'sr-only' }, ` ${label}`));
-        const move = (d) => { [entries[i], entries[i + d]] = [entries[i + d], entries[i]]; draw(); announce(t('items.moved')); focusRow(i + d, d < 0 ? 'up' : 'down', d < 0 ? 'down' : 'up'); };
+        const move = (d) => { [entries[i], entries[i + d]] = [entries[i + d], entries[i]]; draw(); markDirty(); announce(t('items.moved')); focusRow(i + d, d < 0 ? 'up' : 'down', d < 0 ? 'down' : 'up'); };
         return h('li', {}, label, ' ',
-          btn('edit', t('edit'), () => openDialog(e, (b) => { e.body = b; draw(); announce(t('dates.changed', { date: textOf(e) })); focusRow(i, 'edit'); })),
+          btn('edit', t('edit'), () => openDialog(e, (b) => { e.body = b; draw(); markDirty(); announce(t('dates.changed', { date: textOf(e) })); focusRow(i, 'edit'); })),
           !isDates && i > 0 ? btn('up', t('items.up'), () => move(-1)) : null,
           !isDates && i < entries.length - 1 ? btn('down', t('items.down'), () => move(1)) : null,
           btn('delete', t('delete'), () => {
-            const drop = () => { entries.splice(i, 1); if (e.id) gone.push({ id: e.id, label }); draw(); announce(t('dates.removed', { date: label })); focusRow(Math.min(i, entries.length - 1), 'delete'); };
+            const drop = () => { entries.splice(i, 1); if (e.id) gone.push({ id: e.id, label }); draw(); markDirty(); announce(t('dates.removed', { date: label })); focusRow(Math.min(i, entries.length - 1), 'delete'); };
             if (e.id) confirmDialog(t('edit.item_delete_title'), t('edit.item_delete_text', { title: label }), t('delete'), async () => drop());
             else drop();
           }, 'btn small danger'));
@@ -2370,10 +2426,10 @@ async function editList(id, type, from) {
     itemsEd = { apply };
     datesBox = h('section', {}, h('h2', {}, t(pre + '.list')), h('p', { class: 'help' }, t(id ? 'edit.items_help' : pre + '.new_help')), none, ul, addBtn);
   }
-  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
-    ev.preventDefault();
+  // saving: also from the question when leaving the page with changes (then it goes on to where the person wanted)
+  const save = async () => {
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
-    if (!title.value.trim()) return title.focus();
+    if (!title.value.trim()) { title.focus(); return false; }
     const settings = {};
     for (const el of form.querySelectorAll('[data-key]')) settings[el.dataset.key] = el.dataset.type === 'boolean' ? el.checked : el.dataset.type === 'choice' || el.dataset.type === 'text' ? el.value : Number(el.value);
     const body = { type: lt.id, title: title.value, description: desc.value, columns: cols.map(c => ({ ...c, options: c.type === 'select' ? c.options || [] : undefined, multiple: c.type === 'select' ? !!c.multiple : undefined })),
@@ -2388,17 +2444,19 @@ async function editList(id, type, from) {
         await put(`/lists/${id}`, body);
         const failed = itemsEd ? await itemsEd.apply(id) : [];
         if (failed.length) { // the list is saved; what is still open stays in the form
-          err.textContent = t('edit.items_not_saved', { items: failed.join('; ') }); err.hidden = false; err.scrollIntoView({ block: 'center' }); return;
+          err.textContent = t('edit.items_not_saved', { items: failed.join('; ') }); err.hidden = false; err.scrollIntoView({ block: 'center' }); return false;
         }
-        announce(t('list.saved')); location.hash = `#/l/${id}`;
+        announce(t('list.saved')); saved(`#/l/${id}`);
       } else {
         const r = await post('/lists', body);
         const failed = itemsEd ? await itemsEd.apply(r.id) : [];
         announce(failed.length ? t('dates.not_saved', { dates: failed.join('; ') }) : t('list.created'));
-        location.hash = `#/l/${r.id}`;
+        saved(`#/l/${r.id}`);
       }
-    } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); }
-  } },
+      return true;
+    } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); return false; }
+  };
+  const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); save(); } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
   datesBox,
   isItems(lt.id) && !extraQ ? null : h('section', {}, h('h2', {}, t(extraQ ? 'xq.title' : 'edit.columns')), h('p', { class: 'help' }, t(extraQ ? 'xq.help' : 'edit.columns_help')), colBox, addCol, removedBox),
@@ -2410,6 +2468,7 @@ async function editList(id, type, from) {
   err, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
     h('a', { class: 'btn', href: id ? `#/l/${id}` : '#/lists' }, t('cancel'))));
   page(id ? t('edit.title_edit', { title: list.title }) : newLabel(lt), srcNote, formBar(form, id ? `#/l/${id}` : '#/lists'), form);
+  guardForm(form, save);
 }
 
 // ------------------------------------------------------------ invitation link
@@ -2567,7 +2626,7 @@ async function profile() {
       parts = [h('p', {}, t(on ? 'push.device_on' : 'push.device_off')), dErr,
         h('button', { type: 'button', class: 'btn', onclick: async () => {
           try {
-            if (on) { await notify.disable(); announce(t('push.off_done')); } else { await notify.enable(); announce(t('push.on_done')); }
+            if (on) { await notify.disable(); announce(t('push.off_done')); } else { await notify.enable(state.me.email); announce(t('push.on_done')); }
             drawDevice('button');
           } catch (e) { formError(dErr, e instanceof ApiError ? e : new ApiError(0, 'push', notify.blocked() ? 'push.denied' : 'err.push')); }
         } }, t(on ? 'push.device_disable' : 'push.allow'))];
@@ -2935,12 +2994,12 @@ function setupOnline() {
 }
 
 // Updates: a new service worker takes over at once (skipWaiting + clients.claim). The page then
-// loads again by itself, unless someone is typing or a dialog is open: then a bar offers the
+// loads again by itself, unless someone is typing or a dialog is open: then a dialog offers the
 // update and it happens with the next page change. Nothing typed gets lost.
 const update = { pending: false, dirty: false };
 
 function hasUnsavedInput() {
-  return update.dirty || !!document.querySelector('dialog[open]:not(#menu)');
+  return update.dirty || leave.dirty || !!document.querySelector('dialog[open]:not(#menu)');
 }
 
 function applyUpdate() {
@@ -2948,19 +3007,20 @@ function applyUpdate() {
   location.reload();
 }
 
-function updateBar(...content) {
-  const bar = document.getElementById('update');
-  bar.replaceChildren(...content);
-  bar.hidden = false;
-}
-
-/** After an update: says which version now runs (until closed or the next page). */
+/** After an update: a dialog with heading says which version now runs; the focus is on "OK". */
 function showUpdated() {
   if (sessionStorage.getItem('tt-updated') !== '1') return;
   sessionStorage.removeItem('tt-updated');
-  const bar = document.getElementById('update');
-  updateBar(h('p', {}, t('update.done', { version: APP_VERSION })),
-    h('button', { class: 'btn', onclick: () => { bar.hidden = true; bar.replaceChildren(); main().focus(); } }, t('update.ok')));
+  const dlg = dialog(t('update.done_title'), [h('p', {}, t('update.done', { version: APP_VERSION }))],
+    [h('button', { class: 'btn primary', onclick: () => dlg.close() }, t('update.ok'))]);
+  dlg.addEventListener('close', () => setTimeout(() => main().focus()));
+}
+
+/** A new version while something is typed or a dialog is open: ask, nothing gets lost. */
+function offerUpdate() {
+  const dlg = dialog(t('update.ready_title'), [h('p', {}, t('update.ready'))], [
+    h('button', { class: 'btn primary', onclick: () => dlg.close() }, t('update.later')),
+    h('button', { class: 'btn', onclick: () => { dlg.close(); applyUpdate(); } }, t('update.reload'))]);
 }
 
 function registerSW() {
@@ -2982,7 +3042,7 @@ function registerSW() {
     if (!hadController || update.pending) return; // the first install is no update
     update.pending = true;
     if (!hasUnsavedInput()) return applyUpdate();
-    updateBar(h('p', {}, t('update.ready')), h('button', { class: 'btn primary', onclick: applyUpdate }, t('update.reload')));
+    offerUpdate();
   });
   navigator.serviceWorker.register('sw.js').then(reg => {
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);

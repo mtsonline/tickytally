@@ -92,7 +92,6 @@ section { margin-block: 1.5rem; }
 .badge { display: inline-block; border: 1.5px solid currentColor; border-radius: 999px; padding: .1rem .6rem; font-weight: 650; font-size: .95rem; }
 .badge.ok { color: var(--ok); }
 .form-error { color: var(--danger); font-weight: 650; }
-.update { background: var(--accent-soft); padding: .5rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; justify-content: center; }
 
 .btn { font: inherit; font-weight: 650; min-height: 48px; padding: .5rem 1.1rem; border-radius: var(--radius); border: 1.5px solid var(--border);
   background: var(--surface); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; text-decoration: none; }
