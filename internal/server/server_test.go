@@ -1968,6 +1968,9 @@ func TestPushNotifications(t *testing.T) {
 	if !strings.HasPrefix(r.Header.Get("Authorization"), "vapid t=") || r.Header.Get("Content-Encoding") != "aes128gcm" || r.Header.Get("TTL") == "" {
 		t.Fatalf("headers: %v", r.Header)
 	}
+	if r.Header.Get("Urgency") != "high" { // the default: at once, also in power saving
+		t.Fatalf("urgency: %q", r.Header.Get("Urgency"))
+	}
 	var msg struct{ Title, Body, URL string }
 	if err := json.Unmarshal(decryptPush(t, ua, secret, bodies[0]), &msg); err != nil || msg.Title != "Eins" || msg.Body != "" || msg.URL != "https://listen.example.com/#/l/x" {
 		t.Fatalf("message: %+v %v", msg, err)
@@ -1979,6 +1982,48 @@ func TestPushNotifications(t *testing.T) {
 	if mails("Zwei") != 0 || len(got) != 2 {
 		t.Fatalf("push only: mails %d, pushes %d", mails("Zwei"), len(got))
 	}
+
+	// urgency: the admin sets the default, each device may choose its own
+	var ust struct {
+		Urgency        string
+		DefaultUrgency string `json:"default_urgency"`
+	}
+	anna.must("POST", "/me/push/status", map[string]string{"endpoint": ps.URL + "/push/1"}, &ust, 200)
+	if ust.Urgency != "" || ust.DefaultUrgency != "high" {
+		t.Fatalf("urgency status: %+v", ust)
+	}
+	a := e.admin()
+	anna.must("GET", "/push-urgency", nil, nil, 403)
+	anna.must("PUT", "/push-urgency", map[string]string{"urgency": "normal"}, nil, 403)
+	a.must("PUT", "/push-urgency", map[string]string{"urgency": "sofort"}, nil, 400)
+	a.must("PUT", "/push-urgency", map[string]string{"urgency": "normal"}, nil, 200)
+	var pu auth.PushUrgency
+	a.must("GET", "/push-urgency", nil, &pu, 200)
+	if pu.Urgency != "normal" {
+		t.Fatalf("default urgency: %+v", pu)
+	}
+	urgency := func() string { t.Helper(); mu.Lock(); defer mu.Unlock(); return got[len(got)-1].Header.Get("Urgency") }
+	notify("Zwei b")
+	if u := urgency(); u != "normal" {
+		t.Fatalf("default normal: %q", u)
+	}
+	anna.must("POST", "/me/push/urgency", map[string]string{"endpoint": ps.URL + "/push/1", "urgency": "sofort"}, nil, 400)
+	anna.must("POST", "/me/push/urgency", map[string]string{"endpoint": ps.URL + "/push/9", "urgency": "high"}, nil, 404)
+	anna.must("POST", "/me/push/urgency", map[string]string{"endpoint": ps.URL + "/push/1", "urgency": "high"}, nil, 200)
+	anna.must("POST", "/me/push/status", map[string]string{"endpoint": ps.URL + "/push/1"}, &ust, 200)
+	if ust.Urgency != "high" || ust.DefaultUrgency != "normal" {
+		t.Fatalf("own urgency: %+v", ust)
+	}
+	notify("Zwei c")
+	if u := urgency(); u != "high" {
+		t.Fatalf("own high: %q", u)
+	}
+	anna.must("POST", "/me/push/urgency", map[string]string{"endpoint": ps.URL + "/push/1", "urgency": ""}, nil, 200) // back to the default
+	notify("Zwei d")
+	if u := urgency(); u != "normal" {
+		t.Fatalf("back to default: %q", u)
+	}
+	a.must("PUT", "/push-urgency", map[string]string{"urgency": "high"}, nil, 200)
 	// the device is gone: it is removed and the mail goes instead
 	status = http.StatusGone
 	notify("Drei")
@@ -1991,7 +2036,7 @@ func TestPushNotifications(t *testing.T) {
 	}
 	// without devices the mail always goes
 	notify("Vier")
-	if mails("Vier") != 1 || len(got) != 3 {
+	if mails("Vier") != 1 || len(got) != 6 {
 		t.Fatalf("no device: mails %d, pushes %d", mails("Vier"), len(got))
 	}
 	// the push service is busy: try again later; nothing waits with a token after giving up

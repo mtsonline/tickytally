@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=52';
-import { api, get, post, put, del, ApiError } from './api.js?v=52';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=52';
-import * as passkey from './passkey.js?v=52';
-import * as notify from './notify.js?v=52';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=53';
+import { api, get, post, put, del, ApiError } from './api.js?v=53';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=53';
+import * as passkey from './passkey.js?v=53';
+import * as notify from './notify.js?v=53';
 
-export const APP_VERSION = '52';
+export const APP_VERSION = '53';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2621,7 +2621,8 @@ async function profile() {
     if (!notify.supported()) parts = [h('p', { class: 'notice' }, t(notify.needsInstall() ? 'push.ios_install' : 'push.unsupported'))];
     else if (notify.blocked()) parts = [h('p', { class: 'notice' }, t('push.blocked'))];
     else {
-      const on = await notify.active().catch(() => false);
+      const st = await notify.status().catch(() => null);
+      const on = !!st?.this;
       const dErr = errBox();
       parts = [h('p', {}, t(on ? 'push.device_on' : 'push.device_off')), dErr,
         h('button', { type: 'button', class: 'btn', onclick: async () => {
@@ -2630,6 +2631,16 @@ async function profile() {
             drawDevice('button');
           } catch (e) { formError(dErr, e instanceof ApiError ? e : new ApiError(0, 'push', notify.blocked() ? 'push.denied' : 'err.push')); }
         } }, t(on ? 'push.device_disable' : 'push.allow'))];
+      if (on) { // how urgent: "high" at once, "normal" lets the device collect them (saves battery)
+        const urg = h('select', {},
+          h('option', { value: '', selected: !st.urgency }, t('push.urgency_default', { value: t('push.urgency_' + (st.default_urgency || 'high') + '_short') })),
+          ['high', 'normal'].map(u => h('option', { value: u, selected: st.urgency === u }, t('push.urgency_' + u))));
+        const uErr = errBox();
+        parts.push(h('form', { onsubmit: async (ev) => {
+          ev.preventDefault();
+          try { await notify.setUrgency(urg.value); formError(uErr, null); announce(t('saved')); } catch (e) { formError(uErr, e instanceof ApiError ? e : new ApiError(0, 'push', 'err.push')); }
+        } }, field(t('push.urgency'), urg, { help: t('push.urgency_help') }), uErr, h('button', { class: 'btn', type: 'submit' }, t('save'))));
+      }
     }
     device.replaceChildren(h('h3', {}, t('push.device')), ...parts);
     if (focus) device.querySelector(focus)?.focus();
@@ -2748,7 +2759,7 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret, mails, sess] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days')]);
+  const [users, groups, roles, trash, ret, mails, sess, pushU] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days'), get('/push-urgency')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -2878,6 +2889,12 @@ async function adminView() {
   } }, h('p', { class: 'help' }, t('session.help')),
     field(t('session.passkey'), sPk, { required: true }), field(t('session.link'), sLink, { required: true }),
     sessErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const puSel = h('select', {}, ['high', 'normal'].map(u => h('option', { value: u, selected: pushU.urgency === u }, t('push.urgency_' + u))));
+  const puErr = errBox();
+  const puForm = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await put('/push-urgency', { urgency: puSel.value }); formError(puErr, null); announce(t('saved')); } catch (e) { formError(puErr, e); }
+  } }, field(t('push.admin_urgency'), puSel, { help: t('push.admin_help') }), puErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
   const brand = state.site.brand || {};
   const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
@@ -2961,6 +2978,7 @@ async function adminView() {
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
     h('section', {}, h('h2', {}, t('session.title')), sessForm),
+    h('section', {}, h('h2', {}, t('push.admin_title')), puForm),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
 }
 

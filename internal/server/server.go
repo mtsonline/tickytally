@@ -78,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/me/push", s.user(s.pushSubscribe))
 	h("POST /api/v1/me/push/status", s.user(s.pushStatus))
 	h("POST /api/v1/me/push/remove", s.user(s.pushUnsubscribe))
+	h("POST /api/v1/me/push/urgency", s.user(s.pushSetUrgency))
 	h("POST /api/v1/me/push-asked", s.user(s.pushAsked))
 	h("DELETE /api/v1/me", s.user(s.deleteMe))
 	h("POST /api/v1/auth/link", s.limited(s.requestLink))
@@ -85,6 +86,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/auth/logout-all", s.user(s.logoutAll))
 	h("GET /api/v1/session-days", s.user(s.getSessionDays))
 	h("PUT /api/v1/session-days", s.user(s.saveSessionDays))
+	h("GET /api/v1/push-urgency", s.user(s.getPushUrgency))
+	h("PUT /api/v1/push-urgency", s.user(s.savePushUrgency))
 	h("POST /api/v1/auth/logout", s.logout)
 	h("POST /api/v1/auth/passkey/begin", s.limitedTokens(s.passkeyLoginBegin))
 	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
@@ -485,11 +488,23 @@ func (s *Server) pushStatus(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	n, this, err := s.Push.Devices(r.Context(), p.UserID, in.Endpoint)
+	n, this, urgency, def, err := s.Push.Devices(r.Context(), p.UserID, in.Endpoint)
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, 200, map[string]any{"devices": n, "this": this})
+	return writeJSON(w, 200, map[string]any{"devices": n, "this": this, "urgency": urgency, "default_urgency": def})
+}
+
+// pushSetUrgency sets how urgent notifications to this device are ("" = the default).
+func (s *Server) pushSetUrgency(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct{ Endpoint, Urgency string }
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Push.SetUrgency(r.Context(), p.UserID, in.Endpoint, in.Urgency); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // pushUnsubscribe removes this device (the endpoint is sent in the body, not the address).
@@ -615,6 +630,25 @@ func (s *Server) saveSessionDays(w http.ResponseWriter, r *http.Request, p *auth
 		return err
 	}
 	if err := s.Auth.SaveSessionDays(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) getPushUrgency(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.Auth.GetPushUrgency(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, d)
+}
+
+func (s *Server) savePushUrgency(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in auth.PushUrgency
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Auth.SavePushUrgency(r.Context(), p, in); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

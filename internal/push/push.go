@@ -174,10 +174,31 @@ func (s *Service) Unsubscribe(ctx context.Context, userID int64, endpoint string
 	return err
 }
 
-// Devices counts the devices of the person and tells whether endpoint is one of them.
-func (s *Service) Devices(ctx context.Context, userID int64, endpoint string) (n int, this bool, err error) {
-	err = s.Pool.QueryRow(ctx, `SELECT count(*), coalesce(bool_or(endpoint=$2), false) FROM push_subscriptions WHERE user_id=$1`, userID, endpoint).Scan(&n, &this)
-	return n, this, err
+// Devices counts the devices of the person and tells whether endpoint is one of
+// them, with the urgency this device chose ("" = the default) and the default.
+func (s *Service) Devices(ctx context.Context, userID int64, endpoint string) (n int, this bool, urgency, def string, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT count(*), coalesce(bool_or(endpoint=$2), false),
+		coalesce(max(urgency) FILTER (WHERE endpoint=$2), ''), (SELECT push_urgency FROM retention)
+		FROM push_subscriptions WHERE user_id=$1`, userID, endpoint).Scan(&n, &this, &urgency, &def)
+	return n, this, urgency, def, err
+}
+
+// ValidUrgency tells whether u is an urgency that can be chosen.
+func ValidUrgency(u string) bool { return u == "high" || u == "normal" }
+
+// SetUrgency sets the urgency of one device of the person ("" = the default).
+func (s *Service) SetUrgency(ctx context.Context, userID int64, endpoint, urgency string) error {
+	if urgency != "" && !ValidUrgency(urgency) {
+		return apperr.BadRequest("err.push_urgency")
+	}
+	tag, err := s.Pool.Exec(ctx, `UPDATE push_subscriptions SET urgency=NULLIF($3, '') WHERE user_id=$1 AND endpoint=$2`, userID, endpoint, urgency)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("err.not_found")
+	}
+	return nil
 }
 
 // Notify delivers a notification as the person chose in the profile: by mail,
@@ -239,6 +260,7 @@ type device struct {
 	id           int64
 	endpoint     string
 	p256dh, auth []byte
+	urgency      string
 }
 
 // result of one delivery to a device
@@ -285,13 +307,14 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 		}
 		for _, it := range items {
 			n++
-			drows, err := tx.Query(ctx, `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id=$1`, it.uid)
+			drows, err := tx.Query(ctx, `SELECT id, endpoint, p256dh, auth, coalesce(urgency, (SELECT push_urgency FROM retention), 'high')
+				FROM push_subscriptions WHERE user_id=$1`, it.uid)
 			if err != nil {
 				return err
 			}
 			devs, err := pgx.CollectRows(drows, func(r pgx.CollectableRow) (device, error) {
 				var d device
-				return d, r.Scan(&d.id, &d.endpoint, &d.p256dh, &d.auth)
+				return d, r.Scan(&d.id, &d.endpoint, &d.p256dh, &d.auth, &d.urgency)
 			})
 			if err != nil {
 				return err
@@ -363,7 +386,11 @@ func (s *Service) deliver(ctx context.Context, key *ecdsa.PrivateKey, d device, 
 	req.Header.Set("Content-Encoding", "aes128gcm")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("TTL", "86400") // a day; after that a reminder is no longer useful
-	req.Header.Set("Urgency", "normal")
+	urgency := d.urgency
+	if !ValidUrgency(urgency) {
+		urgency = "high"
+	}
+	req.Header.Set("Urgency", urgency) // "high": at once, also in power saving (RFC 8030)
 	res, err := s.Client.Do(req)
 	if err != nil {
 		slog.Warn("push: not sent", "device", d.id, "err", err)
