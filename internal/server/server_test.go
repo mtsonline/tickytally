@@ -1166,7 +1166,7 @@ func TestChecklist(t *testing.T) {
 	if x := item(bert, it2.ID); len(x.Comments) != 1 || x.Comments[0].CanDelete || x.Comments[0].Author.Name != "" && x.Comments[0].Author.Email != "" {
 		t.Fatalf("comment for bert: %+v", x.Comments)
 	}
-	a.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, it2.ID), map[string]int{"dir": -1}, nil, 200)
+	a.must("PUT", fmt.Sprintf("/lists/%s/items/order", id), map[string]any{"ids": []int64{it2.ID}}, nil, 200) // left out: keeps its order after
 	if v := view(a, id); v.Items[0].ID != it2.ID {
 		t.Fatalf("order: %+v", v.Items)
 	}
@@ -2199,7 +2199,7 @@ func TestOthersProposeDates(t *testing.T) {
 	bert.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"starts_at": t1}, nil, 403)
 	bert.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 403)
 	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, mgr.ID), nil, nil, 403)
-	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, own.ID), map[string]int{"dir": 1}, nil, 403)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/order", id), map[string]any{"ids": []int64{own.ID}}, nil, 403)
 	// my data names the proposal; once the date is fixed, proposals are closed
 	var mine struct{ Proposed []map[string]any }
 	anna.must("GET", "/me/export", nil, &mine, 200)
@@ -2329,7 +2329,7 @@ func TestOthersAddPoints(t *testing.T) {
 	}
 	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"title": "Zelt und Heringe"}, nil, 200)
 	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, mgr.ID), map[string]any{"title": "X"}, nil, 403)
-	anna.must("POST", fmt.Sprintf("/lists/%s/items/%d/move", id, own.ID), map[string]int{"dir": 1}, nil, 403)
+	anna.must("PUT", fmt.Sprintf("/lists/%s/items/order", id), map[string]any{"ids": []int64{own.ID}}, nil, 403)
 	bert.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), nil, nil, 403)
 	// a manager's assignment stays when the author changes the point
 	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, own.ID), map[string]any{"title": "Zelt und Heringe", "assignees": []string{"bert@example.com"}}, nil, 200)

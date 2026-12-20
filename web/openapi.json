@@ -3,7 +3,7 @@
  "info": {
   "title": "Tickytally API",
   "version": "1",
-  "description": "General API for the frontend and other tools. Changes within v1 only add. Writes with the session cookie need the header X-Requested-With: tickytally; with an API key (Authorization: Bearer tt_\u2026) they do not. Error messages are translation keys."
+  "description": "General API for the frontend and other tools. Changes within v1 only add; the few removed routes are listed in docs/api.md (section \u00c4nderungen). Writes with the session cookie need the header X-Requested-With: tickytally; with an API key (Authorization: Bearer tt_\u2026) they do not. Error messages are translation keys."
  },
  "servers": [
   {
@@ -2386,7 +2386,14 @@
     },
     "responses": {
      "201": {
-      "description": "Created"
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedID"
+        }
+       }
+      }
      },
      "default": {
       "$ref": "#/components/responses/Error"
@@ -2456,60 +2463,6 @@
       }
      }
     ],
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "default": {
-      "$ref": "#/components/responses/Error"
-     }
-    }
-   }
-  },
-  "/lists/{id}/items/{iid}/move": {
-   "post": {
-    "operationId": "moveItem",
-    "summary": "Move a point up (-1) or down (+1)",
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "iid",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "integer"
-      }
-     }
-    ],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "type": "object",
-        "required": [
-         "dir"
-        ],
-        "properties": {
-         "dir": {
-          "type": "integer",
-          "enum": [
-           -1,
-           1
-          ]
-         }
-        }
-       }
-      }
-     }
-    },
     "responses": {
      "200": {
       "description": "OK"
@@ -4167,11 +4120,11 @@
      },
      "columns": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 30,
       "items": {
        "$ref": "#/components/schemas/Column"
-      }
+      },
+      "description": "sign-up lists: at least one; date finding: extra questions answered once per person (optional); other types: []"
      },
      "settings": {
       "type": "object",

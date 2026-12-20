@@ -19,7 +19,7 @@ Passkey-Knopfs im Admin frei einstellbar.
   fremde Mail-Adressen (Test-Muster korrigiert). `tools/uicoverage`: Browser-Test zeichnet API-Aufrufe
   auf (`TT_E2E_UI_REQUESTS`), 74 von 105 Routen abgedeckt, Rest in `ui-missing.txt` (darf nur schrumpfen).
   Gefunden: `POST /lists/{id}/items/{iid}/move` wird von der Oberfläche nicht mehr benutzt (seit
-  PUT items/order) -> vorerst als „nur API“ geführt, Martin gefragt, ob entfernen.
+  PUT items/order) -> vorerst als „nur API“ geführt; Martin 12:47: entfernen (Branch api-aufraeumen).
 
 - PR 73 (ci-fallen) gemergt.
 - Branch `oidc` (Migration 0024 login_settings, user_identities, oidc_states):
@@ -53,5 +53,11 @@ Passkey-Knopfs im Admin frei einstellbar.
   - Tests: TestDirectorySync (Fake-Leser), TestLDAPRead mit echtem slapd (CI installiert slapd),
     6 neue Fallen (39 gesamt), Browser-Test mit axe.
 
+- Branch `api-aufraeumen`: Route items/{iid}/move entfernt (Tests nutzen PUT items/order), docs/api.md
+  neu: alle Listentypen inkl. Fragebogen, Rangfolge/Punkte, Teilen/Einladen, Vorlagen, Kalender, Gruppen,
+  Verwaltung, Abschnitt „Änderungen“. `TestAPIDocs` führt alle sh-Blöcke mit curl+jq gegen einen echten
+  Server aus. Martin (dauerhaft): API-Doku immer aktuell mit Beispielen halten.
+
 ## Als Nächstes
+- OIDC: Gruppen aus Claim, Abmelden beim Anbieter (RP-initiated) und Back-Channel-Logout (Martin 12:47 freigegeben).
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
