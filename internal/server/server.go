@@ -19,6 +19,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/branding"
+	"github.com/mtsonline/tickytally/internal/directory"
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/plugin"
@@ -41,10 +42,11 @@ type Server struct {
 	TrustProxy bool
 	Wake       func() // mail and push senders
 	Push       *push.Service
-	limiter    *limiter // requests that send mails (login links)
-	tokens     *limiter // other requests without login that check a token
-	lookups    *limiter // e-mail lookups per account (role assignment)
-	suggests   *limiter // address suggestions per account (while typing)
+	Directory  *directory.Service // sync with LDAP (nil: off)
+	limiter    *limiter           // requests that send mails (login links)
+	tokens     *limiter           // other requests without login that check a token
+	lookups    *limiter           // e-mail lookups per account (role assignment)
+	suggests   *limiter           // address suggestions per account (while typing)
 }
 
 type ctxKey struct{}
@@ -89,6 +91,10 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/push-urgency", s.user(s.getPushUrgency))
 	h("PUT /api/v1/push-urgency", s.user(s.savePushUrgency))
 	h("POST /api/v1/auth/logout", s.logout)
+	h("GET /api/v1/directory", s.user(s.getDirectory))
+	h("PUT /api/v1/directory", s.user(s.saveDirectory))
+	h("GET /api/v1/directory/runs", s.user(s.directoryRuns))
+	h("POST /api/v1/directory/run", s.user(s.directoryRun))
 	h("GET /api/v1/login-settings", s.user(s.getLoginSettings))
 	h("PUT /api/v1/login-settings", s.user(s.saveLoginSettings))
 	h("GET /api/v1/auth/oidc/start", s.limited(s.oidcStart))
@@ -624,6 +630,74 @@ func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request, p *auth.Princ
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
 	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) dir() (*directory.Service, error) {
+	if s.Directory == nil {
+		return nil, apperr.NotFound("err.not_found")
+	}
+	return s.Directory, nil
+}
+
+func (s *Server) getDirectory(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.dir()
+	if err != nil {
+		return err
+	}
+	st, err := d.Get(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, st)
+}
+
+func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.dir()
+	if err != nil {
+		return err
+	}
+	var in directory.Settings
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := d.Save(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) directoryRuns(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.dir()
+	if err != nil {
+		return err
+	}
+	runs, err := d.Runs(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, runs)
+}
+
+func (s *Server) directoryRun(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	d, err := s.dir()
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Preview bool `json:"preview"`
+		Force   bool `json:"force"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	rep, err := d.RunNow(r.Context(), p, in.Preview, in.Force)
+	if err != nil {
+		return err
+	}
+	if rep.Status == "ok" {
+		s.Wake()
+	}
+	return writeJSON(w, 200, rep)
 }
 
 func (s *Server) getLoginSettings(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {

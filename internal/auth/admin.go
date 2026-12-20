@@ -26,12 +26,17 @@ type User struct {
 	Confirmed bool      `json:"confirmed"` // has logged in at least once
 }
 
+// syncedGroup (SQL on groups g): the group comes from the directory and the
+// sync is on; its name and members are then set by the sync only.
+const syncedGroup = `g.external_id IS NOT NULL AND (SELECT enabled FROM directory_settings)`
+
 type Group struct {
 	ID      int64   `json:"id"`
 	Name    string  `json:"name"`
 	Members int     `json:"members"`
 	Roles   []int64 `json:"roles,omitempty"` // global roles of the group (admins only)
 	Private bool    `json:"private"`         // created by a person for themselves
+	Synced  bool    `json:"synced"`          // from the directory: name and members are set by the sync
 	Owner   string  `json:"owner,omitempty"` // of a private group (admins only)
 }
 
@@ -127,18 +132,21 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 			}
 		}
 		// only shared groups: private groups are kept as their owners set them
-		if _, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE ug.user_id=$1 AND g.id=ug.group_id AND g.owner_id IS NULL`, id); err != nil {
+		// groups from the directory are kept as the sync sets them (while it is on)
+		if _, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE ug.user_id=$1 AND g.id=ug.group_id AND g.owner_id IS NULL
+			AND NOT (`+syncedGroup+`)`, id); err != nil {
 			return err
 		}
 		for _, g := range in.Groups {
-			tag, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT $1, id FROM groups WHERE id=$2 AND owner_id IS NULL ON CONFLICT DO NOTHING`, id, g)
+			tag, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT $1, g.id FROM groups g WHERE g.id=$2 AND g.owner_id IS NULL
+				AND NOT (`+syncedGroup+`) ON CONFLICT DO NOTHING`, id, g)
 			if err != nil {
 				return apperr.BadRequest("err.groups")
 			}
 			if tag.RowsAffected() == 0 {
 				var private bool
 				if e := tx.QueryRow(ctx, `SELECT owner_id IS NOT NULL FROM groups WHERE id=$1`, g).Scan(&private); e != nil || private {
-					return apperr.BadRequest("err.groups") // unknown, or private
+					return apperr.BadRequest("err.groups") // unknown, or private (a synced group is simply left as it is)
 				}
 			}
 		}
@@ -166,7 +174,7 @@ func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT g.id, g.name, (SELECT count(*) FROM user_groups u WHERE u.group_id=g.id),
 		coalesce(array(SELECT role_id FROM role_members m WHERE m.group_id=g.id AND m.list_id IS NULL ORDER BY 1), '{}'),
-		g.owner_id IS NOT NULL, coalesce(nullif(o.name,''), o.email, '')
+		g.owner_id IS NOT NULL, coalesce(nullif(o.name,''), o.email, ''), `+syncedGroup+`
 		FROM groups g LEFT JOIN users o ON o.id=g.owner_id
 		WHERE g.owner_id IS NULL OR g.owner_id=$1 OR $2 ORDER BY g.owner_id IS NOT NULL, lower(g.name) LIMIT 5000`, p.UserID, p.Admin())
 	if err != nil {
@@ -174,7 +182,7 @@ func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 	}
 	gs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles, &g.Private, &g.Owner)
+		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles, &g.Private, &g.Owner, &g.Synced)
 		return g, err
 	})
 	if !p.Admin() {
@@ -199,6 +207,11 @@ func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name st
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO groups (name) VALUES ($1) RETURNING id`, name).Scan(&id)
 		} else {
+			// a group from the directory keeps its name; its roles can be changed
+			var synced bool
+			if e := tx.QueryRow(ctx, `SELECT `+syncedGroup+` FROM groups g WHERE g.id=$1 AND g.name <> $2`, id, name).Scan(&synced); e == nil && synced {
+				return apperr.Conflict("err.group_synced")
+			}
 			err = tx.QueryRow(ctx, `UPDATE groups SET name=$2 WHERE id=$1 RETURNING id`, id, name).Scan(&id)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -235,6 +248,10 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 		return err
 	}
 	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var synced bool
+		if e := tx.QueryRow(ctx, `SELECT `+syncedGroup+` FROM groups g WHERE g.id=$1`, id).Scan(&synced); e == nil && synced {
+			return apperr.Conflict("err.group_synced")
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM groups WHERE id=$1`, id)
 		if err != nil {
 			return err

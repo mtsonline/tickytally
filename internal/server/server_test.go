@@ -33,6 +33,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/directory"
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
@@ -52,6 +53,7 @@ type env struct {
 	sender *mail.Sender
 	push   *push.Service
 	mails  string
+	dir    *fakeDir // the directory the sync reads (TestDirectorySync)
 }
 
 // newEnv needs TT_TEST_DATABASE_URL (a PostgreSQL user that may create databases).
@@ -99,7 +101,9 @@ func newEnv(t *testing.T, registration bool) *env {
 	}
 	e.lists = &lists.Service{Pool: pool, BaseURL: base.String()}
 	e.push = push.New(pool, base.String())
-	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}, Push: e.push}
+	e.dir = &fakeDir{}
+	s := &server.Server{Auth: e.auth, Lists: e.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: "test", Wake: func() {}, Push: e.push,
+		Directory: &directory.Service{Pool: pool, Reader: e.dir}}
 	e.srv.Config.Handler = s.Handler()
 	e.srv.Start()
 	t.Cleanup(e.srv.Close)

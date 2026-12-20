@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=57';
-import { api, get, post, put, del, ApiError } from './api.js?v=57';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=57';
-import * as passkey from './passkey.js?v=57';
-import * as notify from './notify.js?v=57';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=59';
+import { api, get, post, put, del, ApiError } from './api.js?v=59';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=59';
+import * as passkey from './passkey.js?v=59';
+import * as notify from './notify.js?v=59';
 
-export const APP_VERSION = '57';
+export const APP_VERSION = '59';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2830,7 +2830,7 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret, mails, sess, pushU, ls] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days'), get('/push-urgency'), get('/login-settings')]);
+  const [users, groups, roles, trash, ret, mails, sess, pushU, ls, dirSet, dirRuns] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days'), get('/push-urgency'), get('/login-settings'), get('/directory'), get('/directory/runs')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -2869,27 +2869,28 @@ async function adminView() {
     const lng = h('select', {}, ['de', 'en'].map(l => h('option', { value: l, selected: (u?.lang || 'de') === l }, l === 'de' ? 'Deutsch' : 'English')));
     const dis = h('input', { type: 'checkbox', checked: !!u?.disabled });
     const shared = groups.filter(g => !g.private);
-    const gb = shared.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id) }));
+    const gb = shared.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id), disabled: g.synced }));
     const pb = roleBoxes(u?.roles);
     const err = errBox();
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
       field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
-      shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.map((g, i) => field(g.name, gb[i]))) : null,
+      shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.some(g => g.synced) ? h('p', { class: 'help' }, t('directory.groups_help')) : null,
+        shared.map((g, i) => field(g.synced ? `${g.name} (${t('directory.synced')})` : g.name, gb[i]))) : null,
       roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
-          groups: gb.filter(b => b.checked).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
+          groups: gb.filter(b => b.checked && !b.disabled).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(u ? t('saved') : t('admin.welcome_sent', { email: body.email })); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
 
   const groupDialog = (g) => {
-    const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '' });
+    const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '', readonly: !!g?.synced });
     const pb = roleBoxes(g?.roles);
     const err = errBox();
     const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
-      field(t('admin.group_name'), name, { required: true }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
+      field(t('admin.group_name'), name, { required: true, help: g?.synced ? t('directory.group_help') : undefined }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
@@ -2917,11 +2918,11 @@ async function adminView() {
   const gCap = uid('cap');
   const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
     h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.roles'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.name), h('td', {}, String(g.members)),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.synced ? `${g.name} (${t('directory.synced')})` : g.name), h('td', {}, String(g.members)),
       h('td', {}, (g.roles || []).map(id => roleById(id)).filter(Boolean).map(roleName).join(', ')),
       h('td', {}, h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
-        h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
+        g.synced ? null : h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${g.name}`)))))))) : h('p', { class: 'muted' }, t('vis.no_groups'));
   const rCap = uid('cap');
   const rTable = h('table', { 'aria-labelledby': rCap },
@@ -2967,6 +2968,7 @@ async function adminView() {
     try { await put('/push-urgency', { urgency: puSel.value }); formError(puErr, null); announce(t('saved')); } catch (e) { formError(puErr, e); }
   } }, field(t('push.admin_urgency'), puSel, { help: t('push.admin_help') }), puErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
   const lsForm = loginSettingsForm(ls);
+  const dirPart = directoryPart(dirSet, dirRuns);
   const brand = state.site.brand || {};
   const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
@@ -3050,9 +3052,87 @@ async function adminView() {
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
     h('section', {}, h('h2', {}, t('loginset.title')), lsForm),
+    h('section', {}, h('h2', {}, t('directory.title')), dirPart),
     h('section', {}, h('h2', {}, t('session.title')), sessForm),
     h('section', {}, h('h2', {}, t('push.admin_title')), puForm),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
+}
+
+/** Admin: sync of people and groups from a directory (LDAP), with preview, run and the newest runs. */
+function directoryPart(ds, runs) {
+  const text = (v, o = {}) => h('input', { type: 'text', value: v ?? '', autocomplete: 'off', spellcheck: false, ...o });
+  const check = (v) => h('input', { type: 'checkbox', checked: !!v });
+  const num = (v, min, max) => h('input', { type: 'number', inputmode: 'numeric', min: String(min), max: String(max), value: String(v) });
+  const sel = (v, opts, key) => h('select', {}, opts.map(o => h('option', { value: o, selected: v === o }, t(key + o))));
+  const f = {
+    enabled: check(ds.enabled), url: text(ds.url, { type: 'url', placeholder: 'ldaps://ldap.example.com' }), start_tls: check(ds.start_tls),
+    ca_cert: h('textarea', { rows: '4', spellcheck: false }, ds.ca_cert || ''),
+    bind_dn: text(ds.bind_dn, { placeholder: 'cn=tickytally,ou=services,dc=example,dc=com' }),
+    bind_password: h('input', { type: 'password', autocomplete: 'new-password', disabled: ds.password_env }),
+    base_dn: text(ds.base_dn, { placeholder: 'dc=example,dc=com' }), user_filter: text(ds.user_filter), disabled_filter: text(ds.disabled_filter),
+    attr_subject: text(ds.attr_subject), attr_email: text(ds.attr_email), attr_name: text(ds.attr_name),
+    group_mode: sel(ds.group_mode, ['none', 'memberof', 'search'], 'directory.group_mode_'), attr_groups: text(ds.attr_groups),
+    group_base_dn: text(ds.group_base_dn), group_filter: text(ds.group_filter), group_member_attr: text(ds.group_member_attr),
+    group_name_attr: text(ds.group_name_attr), interval_minutes: num(ds.interval_minutes, 5, 10080), create_users: check(ds.create_users),
+    new_kind: sel(ds.new_kind, ['user', 'guest'], 'directory.new_'), disable_missing: check(ds.disable_missing),
+    max_disable_percent: num(ds.max_disable_percent, 0, 100),
+  };
+  const body = () => {
+    const b = {};
+    for (const [k, el] of Object.entries(f)) b[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    return b;
+  };
+  const err = errBox();
+  const result = h('div', { role: 'status' });
+  const counts = (c) => Object.entries(c || {}).filter(([, n]) => n).map(([k, n]) => `${t('directory.count_' + k)}: ${n}`).join(', ');
+  const show = (r) => {
+    result.replaceChildren(h('p', {}, t('directory.status_' + r.status), r.message ? ` ${t(r.message)}` : '', ' ', counts(r.counts)),
+      r.notes?.length ? h('ul', {}, r.notes.map(n => { const [k, v] = n.split(/:(.*)/s); return h('li', {}, t('directory.note_' + k, { v })); })) : null,
+      r.status === 'refused' ? h('button', { class: 'btn danger', type: 'button', onclick: () => run(false, true) }, t('directory.force')) : null);
+  };
+  const run = async (preview, force = false) => {
+    try {
+      const r = await post('/directory/run', { preview, force });
+      formError(err, null); show(r);
+      if (!preview) renderRuns(await get('/directory/runs'));
+    } catch (e) { formError(err, e); }
+  };
+  const save = async () => { await put('/directory', body()); f.bind_password.value = ''; };
+  const pwHelp = ds.password_env ? t('directory.password_env') : ds.password_set ? t('loginset.secret_set') : t('directory.password_help');
+  const when = (x) => x ? fmtDate(x) : '';
+  const runRows = (rs) => rs.map(r => h('li', {}, `${when(r.started_at)}: ${t('directory.status_' + r.status)}`, r.message ? ` ${t(r.message)}` : '',
+    ` (${r.triggered_by || t(r.manual ? 'directory.by_deleted' : 'directory.schedule')})`, counts(r.counts) ? ` – ${counts(r.counts)}` : ''));
+  const runBox = h('div', {});
+  const renderRuns = (rs) => runBox.replaceChildren(rs.length ? h('ul', {}, runRows(rs)) : h('p', { class: 'muted' }, t('directory.no_runs')));
+  renderRuns(runs);
+  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await save(); formError(err, null); announce(t('saved')); } catch (e) { formError(err, e); }
+  } }, h('p', { class: 'help' }, t('directory.help')),
+    field(t('directory.enabled'), f.enabled, { help: t('directory.enabled_help') }),
+    h('fieldset', {}, h('legend', {}, t('directory.connection')),
+      field(t('directory.url'), f.url, { help: t('directory.url_help') }), field(t('directory.start_tls'), f.start_tls),
+      field(t('directory.ca_cert'), f.ca_cert, { help: t('directory.ca_help') }),
+      field(t('directory.bind_dn'), f.bind_dn), field(t('directory.password'), f.bind_password, { help: pwHelp })),
+    h('fieldset', {}, h('legend', {}, t('directory.people')),
+      field(t('directory.base_dn'), f.base_dn), field(t('directory.user_filter'), f.user_filter),
+      field(t('directory.disabled_filter'), f.disabled_filter, { help: t('directory.disabled_help') }),
+      field(t('directory.attr_subject'), f.attr_subject, { help: t('directory.subject_help') }),
+      field(t('directory.attr_email'), f.attr_email), field(t('directory.attr_name'), f.attr_name),
+      field(t('directory.create_users'), f.create_users), field(t('directory.new_kind'), f.new_kind),
+      field(t('directory.disable_missing'), f.disable_missing, { help: t('directory.disable_help') }),
+      field(t('directory.max_disable'), f.max_disable_percent, { help: t('directory.max_disable_help') })),
+    h('fieldset', {}, h('legend', {}, t('directory.groups')),
+      field(t('directory.group_mode'), f.group_mode), field(t('directory.attr_groups'), f.attr_groups),
+      field(t('directory.group_base_dn'), f.group_base_dn, { help: t('directory.group_base_help') }),
+      field(t('directory.group_filter'), f.group_filter), field(t('directory.group_member_attr'), f.group_member_attr),
+      field(t('directory.group_name_attr'), f.group_name_attr)),
+    field(t('directory.interval'), f.interval_minutes, { help: t('directory.interval_help') }),
+    err, h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
+      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await save(); await run(true); } catch (e) { formError(err, e); } } }, t('directory.preview')),
+      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await save(); await run(false); } catch (e) { formError(err, e); } } }, t('directory.run'))),
+    result);
+  return [form, h('h3', {}, t('directory.runs')), runBox];
 }
 
 /** Admin: labels of the login buttons, OpenID Connect and login through a reverse proxy. */

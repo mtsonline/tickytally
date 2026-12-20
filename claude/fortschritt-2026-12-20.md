@@ -37,8 +37,21 @@ Passkey-Knopfs im Admin frei einstellbar.
   - 9 neue Fallen (33 gesamt).
   - Nicht umgesetzt (bei Bedarf): Gruppen aus OIDC-Claims, Back-Channel-/Single-Logout.
 
+- Branch `ldap-sync` (Migration 0025 directory_settings, directory_runs, user_identities.sync_disabled,
+  groups.external_id), Paket internal/directory:
+  - Verwaltung „Verzeichnis (LDAP)“: Adresse (ldaps:// oder StartTLS; unverschlüsselt nur Loopback),
+    CA-Zertifikat, Dienstkonto (Passwort nur schreibbar oder TT_LDAP_BIND_PASSWORD; leeres Passwort
+    abgewiesen), Basis-DN, Filter, Sperr-Filter, Attribute (ID, Mail, Name), Gruppen über memberOf oder
+    Gruppensuche, Abstand 5–10080 Minuten, neue Konten anlegen (voll/eingeschränkt), Fehlende sperren
+    mit Obergrenze in Prozent (Überschreitung: Lauf abgewiesen, „Trotzdem abgleichen“ möglich).
+  - Vorschau (Transaktion wird zurückgerollt), Jetzt abgleichen, letzte 20 Läufe (bis 100 gespeichert),
+    Zeitplan jede Minute geprüft, Advisory-Lock gegen parallele Läufe.
+  - Verknüpfung über Subject (entryUUID), sonst Mail-Adresse; vom Abgleich gesperrte Konten kommen
+    zurück, von der Verwaltung gesperrte nicht. Gesperrte verlieren ihre Sitzungen.
+  - Gruppen aus dem Verzeichnis: Name und Mitglieder schreibgeschützt, Rollen frei, nicht löschbar;
+    ausgeschaltet werden sie zu normalen Gruppen. Namensgleiche eigene Gruppen werden nicht übernommen.
+  - Tests: TestDirectorySync (Fake-Leser), TestLDAPRead mit echtem slapd (CI installiert slapd),
+    6 neue Fallen (39 gesamt), Browser-Test mit axe.
+
 ## Als Nächstes
-- LDAP-Sync (Vorlage enterpriseWiki plugins/auth_ldap/sync.go).
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
-- OIDC + Proxy-Login (Vorlage enterpriseWiki plugins/auth_oidc, plugins/auth_shib), dann LDAP-Sync
-  (plugins/auth_ldap/sync.go).

@@ -25,6 +25,16 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
+      - name: OpenLDAP for the directory sync tests
+        # the Ubuntu AppArmor profile of slapd forbids the test's temporary
+        # configuration; the packaged service is not needed
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd
+          sudo systemctl disable --now slapd || true
+          if [ -e /etc/apparmor.d/usr.sbin.slapd ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd || true
+          fi
       - name: tests (race detector, real PostgreSQL)
         env:
           GITHUB_TOKEN: ${{ github.token }} # tools/releaseage asks the GitHub Advisory Database (rate limit without token)

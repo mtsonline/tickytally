@@ -1,0 +1,430 @@
+package directory
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/mtsonline/tickytally/internal/apperr"
+	"github.com/mtsonline/tickytally/internal/audit"
+	"github.com/mtsonline/tickytally/internal/auth"
+	"github.com/mtsonline/tickytally/internal/db"
+)
+
+// Provider names the directory in user_identities.
+const Provider = "ldap"
+
+// Report is the result of a run. Counts only; Notes name what was skipped
+// and are returned to the admin, never stored.
+type Report struct {
+	ID       int64          `json:"id"`
+	Status   string         `json:"status"` // ok | preview | refused | failed
+	Counts   map[string]int `json:"counts"`
+	Message  string         `json:"message,omitempty"` // translation key
+	Notes    []string       `json:"notes"`
+	Started  time.Time      `json:"started_at"`
+	Finished *time.Time     `json:"finished_at"`
+}
+
+// Run is a stored run (for the list in the administration).
+type Run struct {
+	ID          int64          `json:"id"`
+	Started     time.Time      `json:"started_at"`
+	Finished    *time.Time     `json:"finished_at"`
+	Status      string         `json:"status"`
+	Manual      bool           `json:"manual"`       // false: by the schedule
+	TriggeredBy string         `json:"triggered_by"` // name or address; '' with manual: account deleted since
+	Counts      map[string]int `json:"counts"`
+	Message     string         `json:"message"`
+}
+
+// Runs lists the newest runs (admin).
+func (s *Service) Runs(ctx context.Context, p *auth.Principal) ([]Run, error) {
+	if err := needAdmin(p); err != nil {
+		return nil, err
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT r.id, r.started_at, r.finished_at, r.status, r.manual, coalesce(nullif(u.name,''), u.email, ''), r.counts, r.message
+		FROM directory_runs r LEFT JOIN users u ON u.id=r.triggered_by ORDER BY r.id DESC LIMIT 20`)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) {
+		var x Run
+		err := r.Scan(&x.ID, &x.Started, &x.Finished, &x.Status, &x.Manual, &x.TriggeredBy, &x.Counts, &x.Message)
+		return x, err
+	})
+	if out == nil {
+		out = []Run{}
+	}
+	return out, err
+}
+
+// RunNow runs the sync at once (admin). preview: nothing is changed.
+// force: also when more accounts would be disabled than allowed.
+func (s *Service) RunNow(ctx context.Context, p *auth.Principal, preview, force bool) (*Report, error) {
+	if err := needAdmin(p); err != nil {
+		return nil, err
+	}
+	return s.run(ctx, p.UserID, preview, force)
+}
+
+// RunDue runs the sync when it is on and its interval has passed (the
+// scheduler calls it every minute).
+func (s *Service) RunDue(ctx context.Context) error {
+	var due bool
+	err := s.Pool.QueryRow(ctx, `SELECT enabled AND url <> '' AND (last_run_at IS NULL OR last_run_at < now() - make_interval(mins => interval_minutes))
+		FROM directory_settings`).Scan(&due)
+	if err != nil || !due {
+		return err
+	}
+	rep, err := s.run(ctx, 0, false, false)
+	if err != nil {
+		return err
+	}
+	if rep.Status != "ok" {
+		slog.Warn("directory sync", "status", rep.Status, "message", rep.Message)
+	}
+	return nil
+}
+
+// lockKey keeps two runs from overlapping (several instances, a click while
+// the schedule runs).
+const lockKey = 7_420_515_001
+
+func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*Report, error) {
+	st, err := s.settings(ctx, s.Pool)
+	if err != nil {
+		return nil, err
+	}
+	if st.URL == "" || st.BaseDN == "" {
+		return nil, apperr.BadRequest("err.ldap_incomplete")
+	}
+	rep := &Report{Status: "running", Counts: map[string]int{}, Notes: []string{}, Started: time.Now()}
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO directory_runs (status, manual, triggered_by) VALUES ('running', $1::bigint <> 0, nullif($1::bigint, 0)) RETURNING id`, actor).Scan(&rep.ID); err != nil {
+		return nil, err
+	}
+	finish := func() (*Report, error) {
+		now := time.Now()
+		rep.Finished = &now
+		_, err := s.Pool.Exec(context.WithoutCancel(ctx), `UPDATE directory_runs SET finished_at=now(), status=$2, counts=$3, message=$4 WHERE id=$1;`,
+			rep.ID, rep.Status, rep.Counts, rep.Message)
+		if err == nil && !preview {
+			_, err = s.Pool.Exec(context.WithoutCancel(ctx), `UPDATE directory_settings SET last_run_at=now(); DELETE FROM directory_runs WHERE id <= (SELECT max(id) - 100 FROM directory_runs)`)
+		}
+		return rep, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	entries, disabled, err := s.reader().Read(rctx, st)
+	if err != nil {
+		rep.Status, rep.Message = "failed", apperr.As(err).Message
+		if rep.Message == "err.internal" {
+			slog.Error("directory read", "err", err)
+			rep.Message = "err.ldap_unreachable"
+		}
+		return finish()
+	}
+	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, int64(lockKey)).Scan(&locked); err != nil {
+			return err
+		}
+		if !locked {
+			return apperr.Conflict("err.ldap_running")
+		}
+		if err := s.apply(ctx, tx, st, entries, disabled, force, rep); err != nil {
+			return err
+		}
+		if rep.Status == "refused" {
+			return errDryRun // nothing changes
+		}
+		if err := audit.Log(ctx, tx, actor, "directory.sync", "directory", rep.ID, nil, rep.Counts); err != nil {
+			return err
+		}
+		if preview {
+			return errDryRun
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errDryRun):
+		if rep.Status != "refused" {
+			rep.Status = "preview"
+		}
+	case err != nil:
+		e := apperr.As(err)
+		if e.Message == "err.internal" {
+			slog.Error("directory sync", "err", err)
+		}
+		rep.Status, rep.Message = "failed", e.Message
+	default:
+		rep.Status = "ok"
+	}
+	return finish()
+}
+
+type linked struct {
+	uid          int64
+	disabled     bool // the account is disabled
+	syncDisabled bool // ... by the sync
+}
+
+// apply makes the accounts and groups match the directory (in tx).
+func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []Entry, disabledSubjects []string, force bool, rep *Report) error {
+	c := rep.Counts
+	c["entries"] = len(entries)
+	off := map[string]bool{}
+	for _, d := range disabledSubjects {
+		off[d] = true
+	}
+	// the accounts linked to the directory
+	rows, err := tx.Query(ctx, `SELECT i.subject, u.id, u.disabled_at IS NOT NULL, i.sync_disabled FROM user_identities i JOIN users u ON u.id=i.user_id
+		WHERE i.provider=$1 AND u.kind <> 'deleted'`, Provider)
+	if err != nil {
+		return err
+	}
+	have := map[string]linked{}
+	for rows.Next() {
+		var sub string
+		var l linked
+		if err := rows.Scan(&sub, &l.uid, &l.disabled, &l.syncDisabled); err != nil {
+			rows.Close()
+			return err
+		}
+		have[sub] = l
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// who would be disabled: in the directory as disabled, or no longer there
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Subject] = true
+	}
+	var toDisable []int64
+	active := 0
+	for sub, l := range have {
+		if l.disabled {
+			continue
+		}
+		active++
+		if off[sub] || (st.DisableMissing && !seen[sub]) {
+			toDisable = append(toDisable, l.uid)
+		}
+	}
+	if active > 0 && len(toDisable)*100 > active*st.MaxDisablePercent && !force {
+		rep.Status, rep.Message = "refused", "err.ldap_too_many_disabled"
+		c["would_disable"], c["active"] = len(toDisable), active
+		return nil
+	}
+	members := map[string][]int64{} // group DN -> accounts
+	names := map[string]string{}
+	for _, e := range entries {
+		uid, err := s.account(ctx, tx, st, e, have, off[e.Subject], rep)
+		if err != nil {
+			return err
+		}
+		if uid == 0 {
+			continue
+		}
+		for _, g := range e.Groups {
+			members[g.DN] = append(members[g.DN], uid)
+			names[g.DN] = g.Name
+		}
+	}
+	for _, uid := range toDisable {
+		if err := disable(ctx, tx, uid); err != nil {
+			return err
+		}
+		c["disabled"]++
+	}
+	if st.GroupMode != "none" {
+		if err := syncGroups(ctx, tx, members, names, rep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func disable(ctx context.Context, tx pgx.Tx, uid int64) error {
+	if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at = coalesce(disabled_at, now()) WHERE id=$1;`, uid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=true WHERE user_id=$1 AND provider=$2`, uid, Provider); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, uid); err != nil {
+		return err
+	}
+	return audit.Log(ctx, tx, 0, "user.disable", "user", uid, nil, map[string]any{"via": "directory"})
+}
+
+// account finds, links or creates the account of a directory entry and
+// brings name and address up to date. It returns 0 for entries that are
+// skipped (no valid address, no account and none to be created).
+func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, rep *Report) (int64, error) {
+	c := rep.Counts
+	email, err := auth.NormEmail(e.Email)
+	if l, ok := have[e.Subject]; ok {
+		// known: name and address from the directory (the address only if no other account has it)
+		var curEmail, curName string
+		if err := tx.QueryRow(ctx, `SELECT email, name FROM users WHERE id=$1`, l.uid).Scan(&curEmail, &curName); err != nil {
+			return 0, err
+		}
+		if err == nil && email != curEmail {
+			tag, e2 := tx.Exec(ctx, `UPDATE users SET email=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM users WHERE email=$2)`, l.uid, email)
+			if e2 != nil {
+				return 0, e2
+			}
+			if tag.RowsAffected() == 0 {
+				rep.Notes = append(rep.Notes, "email_taken:"+email)
+			} else {
+				c["updated"]++
+				if e2 = audit.Log(ctx, tx, 0, "user.email", "user", l.uid, map[string]any{"email": curEmail}, map[string]any{"email": email, "via": "directory"}); e2 != nil {
+					return 0, e2
+				}
+			}
+		}
+		if e.Name != "" && e.Name != curName {
+			if _, err := tx.Exec(ctx, `UPDATE users SET name=$2 WHERE id=$1`, l.uid, e.Name); err != nil {
+				return 0, err
+			}
+			c["updated"]++
+		}
+		// back in the directory: an account the sync disabled is enabled again
+		if l.disabled && l.syncDisabled && !off {
+			if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at=NULL WHERE id=$1;`, l.uid); err != nil {
+				return 0, err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=false WHERE user_id=$1 AND provider=$2`, l.uid, Provider); err != nil {
+				return 0, err
+			}
+			if err := audit.Log(ctx, tx, 0, "user.enable", "user", l.uid, nil, map[string]any{"via": "directory"}); err != nil {
+				return 0, err
+			}
+			c["enabled"]++
+		}
+		return l.uid, nil
+	}
+	if err != nil {
+		rep.Notes = append(rep.Notes, "no_email:"+e.Subject)
+		c["skipped"]++
+		return 0, nil
+	}
+	// not linked yet: an account with this address, else a new one
+	var uid int64
+	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE email=$1 AND kind <> 'deleted'`, email).Scan(&uid)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if !st.CreateUsers || off {
+			c["skipped"]++
+			return 0, nil
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO users (email, name, kind) VALUES ($1,$2,$3) RETURNING id`, email, e.Name, st.NewKind).Scan(&uid); err != nil {
+			return 0, err
+		}
+		if err := audit.Log(ctx, tx, 0, "user.create", "user", uid, nil, map[string]any{"email": email, "kind": st.NewKind, "via": "directory"}); err != nil {
+			return 0, err
+		}
+		c["created"]++
+	case err != nil:
+		return 0, err
+	default:
+		c["linked"]++
+		// from now on the directory gives the name
+		if _, err := tx.Exec(ctx, `UPDATE users SET name=$2 WHERE id=$1 AND $2 <> '' AND name <> $2`, uid, e.Name); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1,$2,$3)`, Provider, e.Subject, uid); err != nil {
+		return 0, err
+	}
+	if off {
+		if err := disable(ctx, tx, uid); err != nil {
+			return 0, err
+		}
+		c["disabled"]++
+	}
+	return uid, nil
+}
+
+// syncGroups creates the groups of the directory and sets their members.
+// A group name that a group of the administration already has is not
+// taken over (Notes). Groups no longer in the directory stay without members.
+func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, names map[string]string, rep *Report) error {
+	c := rep.Counts
+	dns := make([]string, 0, len(members))
+	for dn := range members {
+		dns = append(dns, dn)
+	}
+	slices.Sort(dns)
+	for _, dn := range dns {
+		name := strings.TrimSpace(names[dn])
+		if name == "" || len([]rune(name)) > 200 {
+			rep.Notes = append(rep.Notes, "group_name:"+dn)
+			continue
+		}
+		var gid int64
+		var cur string
+		err := tx.QueryRow(ctx, `SELECT id, name FROM groups WHERE external_id=$1`, dn).Scan(&gid, &cur)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE lower(name)=lower($1))`, name).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				rep.Notes = append(rep.Notes, "group_exists:"+name)
+				c["groups_skipped"]++
+				continue
+			}
+			if err := tx.QueryRow(ctx, `INSERT INTO groups (name, external_id) VALUES ($1,$2) RETURNING id`, name, dn).Scan(&gid); err != nil {
+				return err
+			}
+			if err := audit.Log(ctx, tx, 0, "group.save", "group", gid, nil, map[string]any{"name": name, "via": "directory"}); err != nil {
+				return err
+			}
+			c["groups_created"]++
+		} else if err != nil {
+			return err
+		} else if cur != name {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE lower(name)=lower($1) AND id<>$2)`, name, gid).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				rep.Notes = append(rep.Notes, "group_exists:"+name)
+			} else {
+				if _, err := tx.Exec(ctx, `UPDATE groups SET name=$2 WHERE id=$1`, gid, name); err != nil {
+					return err
+				}
+				c["groups_renamed"]++
+			}
+		}
+		want := members[dn]
+		tag, err := tx.Exec(ctx, `DELETE FROM user_groups WHERE group_id=$1 AND NOT (user_id = ANY($2))`, gid, want)
+		if err != nil {
+			return err
+		}
+		c["members_removed"] += int(tag.RowsAffected())
+		tag, err = tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT u, $1 FROM unnest($2::bigint[]) u ON CONFLICT DO NOTHING`, gid, want)
+		if err != nil {
+			return err
+		}
+		c["members_added"] += int(tag.RowsAffected())
+	}
+	// groups no person of the directory is in any more: the group stays (lists
+	// may be shared with it), its members go
+	tag, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE g.id=ug.group_id AND g.external_id IS NOT NULL
+		AND NOT (g.external_id = ANY($1))`, dns)
+	if err != nil {
+		return err
+	}
+	c["members_removed"] += int(tag.RowsAffected())
+	c["groups"] = len(dns)
+	return nil
+}

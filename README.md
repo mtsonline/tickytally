@@ -14,6 +14,12 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   bestätigte Mail-Adresse verknüpft; ob Unbekannte ein Konto bekommen (keins, eingeschränkt, voll) und welche
   Mail-Domänen erlaubt sind, ist einstellbar. Der OIDC-Knopf erscheint nur, wenn OIDC eingeschaltet ist; die Texte
   des OIDC- und des Passkey-Knopfs sind frei wählbar. Redirect-URI beim Anbieter: `<TT_BASE_URL>/api/v1/auth/oidc/callback`.
+- **Verzeichnis-Abgleich (optional, Verwaltung > „Verzeichnis (LDAP)“):** Personen und Gruppen aus LDAP oder Active
+  Directory (ldaps:// oder StartTLS, eigenes CA-Zertifikat möglich; unverschlüsselt nur zum eigenen Rechner). Filter,
+  Attribute (stabile ID wie `entryUUID`/`objectGUID`, Mail, Name) und Gruppen (über `memberOf` oder Gruppensuche)
+  sind einstellbar, ebenso der Abstand der Läufe. Vorschau ohne Änderungen; Konten, die im Verzeichnis fehlen, werden
+  auf Wunsch gesperrt (mit Obergrenze in Prozent) und kommen sie zurück, wieder freigegeben. Gruppen aus dem Verzeichnis
+  sind in Tickytally schreibgeschützt (Name, Mitglieder), Rollen bleiben frei zuweisbar. Passwörter liest der Abgleich nie.
 - **Anmeldelisten:** Spalten frei festlegen (Text, Zahl, E-Mail, Datum, Ja/Nein, Auswahl;
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
 - **Checklisten:** Punkte mit Beschreibung, Fälligkeit und zugewiesenen Personen; abhaken einmal für alle,
@@ -138,6 +144,7 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
 | `TT_OIDC_CLIENT_SECRET` | optional: Client-Secret für OpenID Connect; gilt statt des Secrets aus der Verwaltung (liegt dann nicht in der Datenbank) |
+| `TT_LDAP_BIND_PASSWORD` | optional: Passwort des Dienstkontos für den Verzeichnis-Abgleich; gilt statt des Passworts aus der Verwaltung |
 | `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
 | `TT_PORT` | nur in `.env` für Compose: Port auf 127.0.0.1, Standard `8087` |
 | `TT_SMTP_ON_HOST` | nur in `.env` für Compose: Name des Mailservers, der auf demselben Server läuft |
@@ -182,6 +189,7 @@ Die Tests selbst werden geprüft:
 cmd/tickytally/      Programm: serve, admin, version
 internal/db/         PostgreSQL, Migrationen (migrations/0001_core.sql)
 internal/auth/       Mail-Link, Passkeys, OIDC, Proxy-Login, Sitzungen, API-Schlüssel, Benutzer, Gruppen, Rechte
+internal/directory/  Verzeichnis-Abgleich (LDAP): Einstellungen, Lesen, Abgleich nach Zeitplan
 internal/lists/      Listen-Engine (allgemein für alle Listentypen), CSV-Export
 internal/plugin/     Registry und Manifest-Schema (manifest.schema.json)
 internal/mail/       Postausgang und SMTP-Versand
