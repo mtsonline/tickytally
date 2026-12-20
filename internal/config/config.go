@@ -21,6 +21,7 @@ type Config struct {
 	Registration bool   // TT_REGISTRATION=open lets anyone create an account by e-mail
 	TrustProxy   bool   // TT_TRUST_PROXY=true: client address from X-Forwarded-For (only behind a proxy)
 	AdminEmail   string // TT_ADMIN_EMAIL: becomes administrator at start, but only while there is no administrator yet
+	OIDCSecret   string // TT_OIDC_CLIENT_SECRET: client secret for OpenID Connect (wins over the one in the settings)
 }
 
 func Load() (*Config, error) {
@@ -32,6 +33,7 @@ func Load() (*Config, error) {
 		Registration: os.Getenv("TT_REGISTRATION") == "open",
 		TrustProxy:   os.Getenv("TT_TRUST_PROXY") == "true",
 		AdminEmail:   strings.TrimSpace(os.Getenv("TT_ADMIN_EMAIL")),
+		OIDCSecret:   os.Getenv("TT_OIDC_CLIENT_SECRET"),
 	}
 	var errs []error
 	if c.DatabaseURL == "" {

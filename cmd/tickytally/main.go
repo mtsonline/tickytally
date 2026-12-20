@@ -91,6 +91,7 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	as.OIDCSecret = cfg.OIDCSecret
 	if err := as.EnsureRoles(ctx); err != nil {
 		return nil, nil, err
 	}

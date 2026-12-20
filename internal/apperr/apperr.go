@@ -28,6 +28,7 @@ var (
 	NotFound     = mk(http.StatusNotFound, "not_found")
 	Conflict     = mk(http.StatusConflict, "conflict")
 	RateLimited  = mk(http.StatusTooManyRequests, "rate_limited")
+	Unavailable  = mk(http.StatusBadGateway, "unavailable") // a service this one needs does not answer
 )
 
 // As returns the *Error in err, or an internal error.

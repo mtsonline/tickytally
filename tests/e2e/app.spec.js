@@ -245,7 +245,7 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
 });
 
-test('admin creates a group and a user', async ({ page }) => {
+test('admin creates a group and a user', async ({ page, browser }) => {
   await loginByMail(page, 'admin@example.com');
   // main menu: closed side drawer, keyboard operable
   const menuBtn = page.getByRole('button', { name: 'Menü', exact: true });
@@ -368,6 +368,50 @@ test('admin creates a group and a user', async ({ page }) => {
   await row.getByRole('button', { name: 'Löschen' }).click();
   await dlg.getByRole('button', { name: 'Löschen' }).click();
   await expect(page.getByText('Du hast noch keine eigenen Gruppen.')).toBeVisible();
+  // login settings: OpenID Connect (tests/e2e/fakeidp on another site) and login through a proxy
+  await menu(page, 'Verwaltung');
+  const ls = page.locator('form').filter({ has: page.getByLabel('Anmeldung über OpenID Connect einschalten') });
+  await ls.getByLabel('Passkey-Knopf (Deutsch)').fill('Mit Fingerabdruck anmelden');
+  await ls.getByLabel('Anmeldung über OpenID Connect einschalten').check();
+  await ls.getByLabel('Text des Knopfs (Deutsch)').fill('Mit Firmenkonto anmelden');
+  await ls.getByRole('button', { name: 'Speichern' }).click();
+  await expect(ls.getByRole('alert')).toContainText('braucht es die Adresse des Anbieters');
+  await ls.getByLabel('Adresse des Anbieters (Issuer)').fill('http://127.0.0.1:8092');
+  await ls.getByLabel('Client-ID').fill('tickytally');
+  await ls.getByLabel('Client-Secret').fill('e2e-secret');
+  await ls.getByLabel('Neue Personen über OpenID Connect').selectOption('user');
+  await ls.getByLabel('Anmeldung über den Proxy einschalten').check();
+  await ls.getByLabel('IP-Adressen oder Netze des Proxys').fill('127.0.0.1, ::1');
+  await ls.getByLabel('Neue Personen über den Proxy').selectOption('guest');
+  await ls.getByRole('button', { name: 'Speichern' }).click();
+  await expect(ls.getByLabel('Client-Secret')).toHaveValue(''); // emptied after saving
+  await page.reload();
+  await expect(ls.getByText('Ist gespeichert. Leer lassen, um es zu behalten.')).toBeVisible();
+  await checkA11y(page, 'admin login settings');
+  const sso = await newPage(browser);
+  await sso.goto('/');
+  await expect(sso.getByRole('button', { name: 'Mit Firmenkonto anmelden' })).toBeVisible();
+  await checkA11y(sso, 'login with single sign-on');
+  await sso.getByRole('button', { name: 'Mit Firmenkonto anmelden' }).click();
+  await expect(sso.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
+  await menu(sso, 'Profil');
+  await expect(sso.getByText('Angemeldet als oidc@example.com')).toBeAttached(); // in a folded part
+  // behind the proxy: logged in at once, as a restricted account
+  const behind = await (await track(await browser.newContext({ locale: 'de-AT', extraHTTPHeaders: { 'Remote-User': 'proxy@example.com' } }))).newPage();
+  await behind.goto('/');
+  await expect(behind.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
+  expect(await behind.evaluate(async () => (await (await fetch('api/v1/me')).json()).user)).toMatchObject({ email: 'proxy@example.com', kind: 'guest' });
+  // switch both off again: the other tests see the plain login page
+  await page.reload();
+  await ls.getByLabel('Anmeldung über OpenID Connect einschalten').uncheck();
+  await ls.getByLabel('Anmeldung über den Proxy einschalten').uncheck();
+  await ls.getByRole('button', { name: 'Speichern' }).click();
+  await expect(ls.getByRole('alert')).toBeHidden();
+  const plain = await newPage(browser);
+  await plain.goto('/');
+  await expect(plain.getByRole('button', { name: 'Anmelde-Link senden' })).toBeVisible();
+  await expect(plain.getByRole('button', { name: 'Mit Firmenkonto anmelden' })).toHaveCount(0);
+  await expect(plain.getByRole('button', { name: 'Mit Fingerabdruck anmelden' })).toBeVisible();
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

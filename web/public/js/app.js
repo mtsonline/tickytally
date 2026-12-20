@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=56';
-import { api, get, post, put, del, ApiError } from './api.js?v=56';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=56';
-import * as passkey from './passkey.js?v=56';
-import * as notify from './notify.js?v=56';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=57';
+import { api, get, post, put, del, ApiError } from './api.js?v=57';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=57';
+import * as passkey from './passkey.js?v=57';
+import * as notify from './notify.js?v=57';
 
-export const APP_VERSION = '56';
+export const APP_VERSION = '57';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -320,23 +320,51 @@ function loginForm({ list, invite, next } = {}) {
   field(t('login.email'), email, { required: true, help: t('login.email_help') }),
   err, h('button', { class: 'btn primary', type: 'submit' }, t('login.send')), done);
   const parts = [form];
+  const lg = state.site?.login || {};
+  // set by an admin, per language; empty = the default text
+  const label = (o, key) => (o && (o[lang] || o.de)) || t(key);
+  if (lg.oidc && (!list || invite)) {
+    parts.unshift(h('div', { class: 'card' }, h('button', { class: 'btn primary', type: 'button', onclick: () => {
+      location.assign(`api/v1/auth/oidc/start?next=${encodeURIComponent(next || location.hash.slice(1) || '/')}`);
+    } }, label(lg.oidc_label, 'login.oidc'))));
+  }
   if (passkey.supported() && (!list || invite)) {
     const perr = errBox();
     parts.push(h('div', { class: 'card' }, h('h2', {}, t('login.passkey_heading')), h('p', {}, t('login.passkey_text')), perr,
       h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { await passkey.login(); await refreshMe(); announce(t('logged_in')); await route(); offerPush(); } catch (e) { formError(perr, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
-      } }, t('login.passkey'))));
+      } }, label(lg.passkey_label, 'login.passkey'))));
   }
   return parts;
 }
 
 function loginView() {
-  page(t('login.title'), h('p', {}, t('login.intro')), ...loginForm());
+  const failed = loginError;
+  loginError = '';
+  page(t('login.title'), h('p', {}, t('login.intro')), ...(failed && t(failed) !== failed ? [h('p', { class: 'form-error', role: 'alert' }, t(failed))] : []), ...loginForm());
+  proxyLogin();
   // the big logo above the heading (an uploaded logo of the site replaces it)
   const b = state.site?.brand || {};
   main().prepend(h('img', { class: 'login-logo', src: b.logo ? `logo.png?v=${b.logo}` : `icons/logo.svg?v=${APP_VERSION}`,
     alt: state.site?.brand_name || 'Tickytally', width: '200', height: '200' }));
   document.documentElement.classList.remove('fancy');
+}
+
+// error of a login through OpenID Connect (the server sends /?login_error=err.…); only known keys are shown
+let loginError = (() => {
+  const k = new URLSearchParams(location.search).get('login_error') || '';
+  if (k) history.replaceState(null, '', location.pathname + location.hash);
+  return /^err\.[a-z_]+$/.test(k) ? k : '';
+})();
+
+// behind a reverse proxy that logs people in (REMOTE_USER): try once per tab, so logging out stays logged out
+async function proxyLogin() {
+  if (!state.site?.login?.proxy || sessionStorage.getItem('tt-proxy-tried')) return;
+  sessionStorage.setItem('tt-proxy-tried', '1');
+  try { await post('/auth/proxy'); } catch { return; }
+  await refreshMe();
+  announce(t('logged_in'));
+  await route();
 }
 
 async function loginLink(token) {
@@ -2802,7 +2830,7 @@ async function profile() {
 
 async function adminView() {
   if (!state.admin) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  const [users, groups, roles, trash, ret, mails, sess, pushU] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days'), get('/push-urgency')]);
+  const [users, groups, roles, trash, ret, mails, sess, pushU, ls] = await Promise.all([get('/users'), get('/groups'), get('/roles'), get('/trash'), get('/retention'), get('/mail-templates'), get('/session-days'), get('/push-urgency'), get('/login-settings')]);
   const perms = state.site.permissions;
   const assignable = roles.filter(r => r.scope === 'global' && r.builtin !== 'everyone');
   const roleBoxes = (have) => assignable.map(r => h('input', { type: 'checkbox', value: String(r.id), checked: (have || []).includes(r.id) }));
@@ -2938,6 +2966,7 @@ async function adminView() {
     ev.preventDefault();
     try { await put('/push-urgency', { urgency: puSel.value }); formError(puErr, null); announce(t('saved')); } catch (e) { formError(puErr, e); }
   } }, field(t('push.admin_urgency'), puSel, { help: t('push.admin_help') }), puErr, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+  const lsForm = loginSettingsForm(ls);
   const brand = state.site.brand || {};
   const bName = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v) => h('input', { type: 'text', value: v || '', placeholder: '#2f2a8f', pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
@@ -3020,9 +3049,71 @@ async function adminView() {
     h('section', {}, h('h2', {}, t('brand.title')), brandForm, logoForm),
     h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
       h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
+    h('section', {}, h('h2', {}, t('loginset.title')), lsForm),
     h('section', {}, h('h2', {}, t('session.title')), sessForm),
     h('section', {}, h('h2', {}, t('push.admin_title')), puForm),
     h('section', {}, h('h2', {}, t('retention.title')), retForm));
+}
+
+/** Admin: labels of the login buttons, OpenID Connect and login through a reverse proxy. */
+function loginSettingsForm(ls) {
+  const text = (v, o = {}) => h('input', { type: 'text', value: v || '', autocomplete: 'off', spellcheck: false, ...o });
+  const check = (v) => h('input', { type: 'checkbox', checked: !!v });
+  const newSel = (v) => h('select', {}, ['none', 'guest', 'user'].map(k => h('option', { value: k, selected: v === k }, t('loginset.new_' + k))));
+  const f = {
+    passkey_label_de: text(ls.passkey_label_de, { maxlength: '60', placeholder: t('login.passkey') }),
+    passkey_label_en: text(ls.passkey_label_en, { maxlength: '60' }),
+    oidc_enabled: check(ls.oidc_enabled),
+    oidc_label_de: text(ls.oidc_label_de, { maxlength: '60', placeholder: t('login.oidc') }),
+    oidc_label_en: text(ls.oidc_label_en, { maxlength: '60' }),
+    oidc_issuer: text(ls.oidc_issuer, { type: 'url', placeholder: 'https://login.example.com/realms/firma' }),
+    oidc_client_id: text(ls.oidc_client_id),
+    oidc_client_secret: h('input', { type: 'password', autocomplete: 'new-password', disabled: ls.oidc_secret_env }),
+    oidc_scopes: text(ls.oidc_scopes),
+    oidc_claim_email: text(ls.oidc_claim_email),
+    oidc_claim_name: text(ls.oidc_claim_name),
+    oidc_trust_email: check(ls.oidc_trust_email),
+    oidc_domains: text(ls.oidc_domains, { placeholder: 'example.com' }),
+    oidc_new_accounts: newSel(ls.oidc_new_accounts),
+    proxy_enabled: check(ls.proxy_enabled),
+    proxy_header: text(ls.proxy_header),
+    proxy_name_header: text(ls.proxy_name_header),
+    proxy_email_domain: text(ls.proxy_email_domain, { placeholder: 'example.com' }),
+    proxy_trusted: text(ls.proxy_trusted, { placeholder: '127.0.0.1, 172.17.0.0/16' }),
+    proxy_new_accounts: newSel(ls.proxy_new_accounts),
+  };
+  const secretHelp = ls.oidc_secret_env ? t('loginset.secret_env') : ls.oidc_secret_set ? t('loginset.secret_set') : t('loginset.secret_help');
+  const err = errBox();
+  return h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    const body = {};
+    for (const [k, el] of Object.entries(f)) body[k] = el.type === 'checkbox' ? el.checked : el.value;
+    try {
+      await put('/login-settings', body);
+      f.oidc_client_secret.value = '';
+      state.site = await get('/site');
+      formError(err, null); announce(t('saved'));
+    } catch (e) { formError(err, e); }
+  } }, h('p', { class: 'help' }, t('loginset.help')),
+    h('fieldset', {}, h('legend', {}, t('loginset.buttons')),
+      field(t('loginset.passkey_de'), f.passkey_label_de, { help: t('loginset.label_help') }), field(t('loginset.passkey_en'), f.passkey_label_en)),
+    h('fieldset', {}, h('legend', {}, t('loginset.oidc')),
+      field(t('loginset.oidc_enabled'), f.oidc_enabled, { help: t('loginset.oidc_help') }),
+      field(t('loginset.oidc_de'), f.oidc_label_de, { help: t('loginset.label_help') }), field(t('loginset.oidc_en'), f.oidc_label_en),
+      field(t('loginset.issuer'), f.oidc_issuer, { help: t('loginset.issuer_help') }),
+      h('p', { class: 'help' }, t('loginset.redirect'), ' ', h('code', {}, ls.oidc_redirect_uri)),
+      field(t('loginset.client_id'), f.oidc_client_id), field(t('loginset.secret'), f.oidc_client_secret, { help: secretHelp }),
+      field(t('loginset.scopes'), f.oidc_scopes), field(t('loginset.claim_email'), f.oidc_claim_email), field(t('loginset.claim_name'), f.oidc_claim_name),
+      field(t('loginset.trust_email'), f.oidc_trust_email, { help: t('loginset.trust_email_help') }),
+      field(t('loginset.domains'), f.oidc_domains, { help: t('loginset.domains_help') }),
+      field(t('loginset.oidc_new'), f.oidc_new_accounts)),
+    h('fieldset', {}, h('legend', {}, t('loginset.proxy')),
+      field(t('loginset.proxy_enabled'), f.proxy_enabled, { help: t('loginset.proxy_help') }),
+      field(t('loginset.proxy_trusted'), f.proxy_trusted, { help: t('loginset.proxy_trusted_help') }),
+      field(t('loginset.proxy_header'), f.proxy_header), field(t('loginset.proxy_name_header'), f.proxy_name_header),
+      field(t('loginset.proxy_email_domain'), f.proxy_email_domain, { help: t('loginset.proxy_email_domain_help') }),
+      field(t('loginset.proxy_new'), f.proxy_new_accounts)),
+    err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
 }
 
 // ------------------------------------------------------------ updates

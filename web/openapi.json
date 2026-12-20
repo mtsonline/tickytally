@@ -3589,6 +3589,121 @@
      }
     }
    }
+  },
+  "/login-settings": {
+   "get": {
+    "operationId": "getLoginSettings",
+    "summary": "Login page: button labels, OpenID Connect, proxy login (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginSettings"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "saveLoginSettings",
+    "summary": "Change the login settings (core.admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoginSettings"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/auth/oidc/start": {
+   "get": {
+    "operationId": "oidcStart",
+    "summary": "Start a login with OpenID Connect (browser navigation); redirects to the provider",
+    "security": [],
+    "parameters": [
+     {
+      "name": "next",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "local page after login"
+     }
+    ],
+    "responses": {
+     "303": {
+      "description": "to the provider, or back to /?login_error=<key> on errors"
+     }
+    }
+   }
+  },
+  "/auth/oidc/callback": {
+   "get": {
+    "operationId": "oidcCallback",
+    "summary": "Return from the provider; checks state (bound to the browser), PKCE, ID token and nonce, sets the session cookie",
+    "security": [],
+    "parameters": [
+     {
+      "name": "state",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "code",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "error",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "303": {
+      "description": "to /#<next>, or to /?login_error=<key>"
+     }
+    }
+   }
+  },
+  "/auth/proxy": {
+   "post": {
+    "operationId": "proxyLogin",
+    "summary": "Log in as the person the trusted reverse proxy names in its header; sets the session cookie",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -3663,6 +3778,9 @@
      },
      "theme_color": {
       "type": "string"
+     },
+     "login": {
+      "$ref": "#/components/schemas/PublicLogin"
      }
     }
    },
@@ -5460,6 +5578,140 @@
        "high",
        "normal"
       ]
+     }
+    }
+   },
+   "LoginSettings": {
+    "type": "object",
+    "properties": {
+     "passkey_label_de": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "empty = default text"
+     },
+     "passkey_label_en": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "empty = default text"
+     },
+     "oidc_enabled": {
+      "type": "boolean",
+      "description": "the OpenID Connect button shows only while on"
+     },
+     "oidc_label_de": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "empty = default text"
+     },
+     "oidc_label_en": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "empty = default text"
+     },
+     "oidc_issuer": {
+      "type": "string",
+      "description": "https URL of the provider (discovery)"
+     },
+     "oidc_client_id": {
+      "type": "string"
+     },
+     "oidc_client_secret": {
+      "type": "string",
+      "writeOnly": true,
+      "description": "never returned; empty on save keeps the stored one; TT_OIDC_CLIENT_SECRET wins"
+     },
+     "oidc_secret_set": {
+      "type": "boolean",
+      "readOnly": true
+     },
+     "oidc_secret_env": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_OIDC_CLIENT_SECRET is set"
+     },
+     "oidc_scopes": {
+      "type": "string",
+      "description": "space separated, must contain openid"
+     },
+     "oidc_claim_email": {
+      "type": "string"
+     },
+     "oidc_claim_name": {
+      "type": "string"
+     },
+     "oidc_trust_email": {
+      "type": "boolean",
+      "description": "treat the address as confirmed without email_verified"
+     },
+     "oidc_domains": {
+      "type": "string",
+      "description": "allowed mail domains, comma separated; empty = all"
+     },
+     "oidc_new_accounts": {
+      "type": "string",
+      "enum": [
+       "none",
+       "guest",
+       "user"
+      ],
+      "description": "none: only existing accounts; guest: restricted account (sees only its lists); user: full account"
+     },
+     "oidc_redirect_uri": {
+      "type": "string",
+      "readOnly": true,
+      "description": "to register at the provider"
+     },
+     "proxy_enabled": {
+      "type": "boolean"
+     },
+     "proxy_header": {
+      "type": "string",
+      "description": "header with the user name or address, default Remote-User"
+     },
+     "proxy_name_header": {
+      "type": "string",
+      "description": "optional header with the display name"
+     },
+     "proxy_email_domain": {
+      "type": "string",
+      "description": "appended to user names without @"
+     },
+     "proxy_trusted": {
+      "type": "string",
+      "description": "addresses or networks (CIDR) of the proxy; only direct connections from them count"
+     },
+     "proxy_new_accounts": {
+      "type": "string",
+      "enum": [
+       "none",
+       "guest",
+       "user"
+      ],
+      "description": "none: only existing accounts; guest: restricted account (sees only its lists); user: full account"
+     }
+    }
+   },
+   "PublicLogin": {
+    "type": "object",
+    "properties": {
+     "passkey_label": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "per language, empty = default"
+     },
+     "oidc": {
+      "type": "boolean"
+     },
+     "oidc_label": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "proxy": {
+      "type": "boolean"
      }
     }
    }

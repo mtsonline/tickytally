@@ -20,6 +20,7 @@ type MyData struct {
 	Groups     []string         `json:"groups"`
 	Roles      []map[string]any `json:"roles"`
 	Passkeys   []map[string]any `json:"passkeys"`
+	Identities []map[string]any `json:"identities"` // links to logins through OpenID Connect or a proxy
 	APIKeys    []map[string]any `json:"api_keys"`
 	Devices    []map[string]any `json:"devices"` // devices that get notifications (push service, not the full address)
 	Sessions   []map[string]any `json:"sessions"`
@@ -84,6 +85,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 			FROM role_members m JOIN roles r ON r.id=m.role_id LEFT JOIN lists l ON l.id=m.list_id LEFT JOIN groups g ON g.id=m.group_id
 			WHERE m.user_id=$1 OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=$1) ORDER BY m.id`},
 		{&d.Passkeys, `SELECT name, created_at, last_used FROM passkeys WHERE user_id=$1 ORDER BY created_at`},
+		{&d.Identities, `SELECT provider, subject, created_at, last_login FROM user_identities WHERE user_id=$1 ORDER BY created_at`},
 		{&d.APIKeys, `SELECT name, created_at, last_used FROM api_keys WHERE user_id=$1 ORDER BY created_at`},
 		{&d.Devices, `SELECT substring(endpoint from '^https://[^/]+') AS push_service, created_at, last_ok, urgency FROM push_subscriptions WHERE user_id=$1 ORDER BY created_at`},
 		{&d.Sessions, `SELECT created_at, expires_at FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY created_at`},
