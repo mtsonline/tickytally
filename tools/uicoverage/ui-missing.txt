@@ -1,0 +1,33 @@
+# API routes with a way in the interface that the browser test does not use
+# successfully yet. Checked by tools/uicoverage; this list may only shrink.
+DELETE /api/v1/calendar
+DELETE /api/v1/groups/{gid}
+DELETE /api/v1/lists/{id}
+DELETE /api/v1/lists/{id}/comments/{cid}
+DELETE /api/v1/lists/{id}/invite
+DELETE /api/v1/lists/{id}/items/{iid}
+DELETE /api/v1/lists/{id}/roles/{rid}
+DELETE /api/v1/me
+DELETE /api/v1/me/apikeys/{id}
+DELETE /api/v1/me/passkeys/{id}
+DELETE /api/v1/memberships/{gid}
+DELETE /api/v1/roles/{rid}
+GET /api/v1/lists/{id}/calendar.ics
+GET /api/v1/lists/{id}/event.ics
+GET /api/v1/push/key
+POST /api/v1/auth/logout-all
+POST /api/v1/lists/{id}/join
+POST /api/v1/me/apikeys
+POST /api/v1/me/push
+POST /api/v1/me/push/remove
+POST /api/v1/me/push/status
+POST /api/v1/me/push/urgency
+POST /api/v1/roles
+POST /api/v1/trash/{id}/restore
+POST /api/v1/users/{uid}/welcome
+PUT /api/v1/groups/{gid}
+PUT /api/v1/lists/{id}/roles/{rid}
+PUT /api/v1/my-groups/{gid}
+PUT /api/v1/roles/{rid}
+PUT /api/v1/session-days
+PUT /api/v1/users/{uid}

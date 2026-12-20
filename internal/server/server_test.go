@@ -263,6 +263,13 @@ func TestLoginLink(t *testing.T) {
 	// logout ends the session
 	c.must("POST", "/auth/logout", nil, nil, 200)
 	c.must("GET", "/lists", nil, nil, 401)
+	// at most 5 links an hour per address, with the same answer
+	for range 7 {
+		c.must("POST", "/auth/link", map[string]string{"email": "admin@example.com"}, nil, 200)
+	}
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM login_links WHERE email='admin@example.com' AND created_at > now() - interval '1 hour'`).Scan(&n); err != nil || n != 5 {
+		t.Fatalf("links in the last hour: %d %v", n, err)
+	}
 }
 
 func TestCSRF(t *testing.T) {
@@ -441,9 +448,13 @@ func TestVisibilityAndGroups(t *testing.T) {
 	var me struct{ User auth.Principal }
 	a.must("GET", "/me", nil, &me, 200)
 	a.must("PUT", fmt.Sprintf("/users/%d", me.User.UserID), map[string]any{"roles": []int64{}}, nil, 409)
-	// disabled accounts lose their session
+	// disabled accounts lose their session, and a link sent before no longer works
+	linker := e.client()
+	linker.must("POST", "/auth/link", map[string]string{"email": "chor@example.com"}, nil, 200)
+	tok := e.lastLink("chor@example.com")
 	a.must("PUT", fmt.Sprintf("/users/%d", uid), map[string]any{"disabled": true}, nil, 200)
 	u.must("GET", "/lists", nil, nil, 401)
+	linker.must("POST", "/auth/link/consume", map[string]string{"token": tok}, nil, 403)
 }
 
 func TestGuestSignup(t *testing.T) {
@@ -511,6 +522,7 @@ func TestAPIKey(t *testing.T) {
 	tool.must("POST", "/lists", signupList(nil), nil, 201) // no CSRF header needed with a key
 	tool.bearer = "tt_wrong"
 	tool.must("GET", "/lists", nil, nil, 401)
+	tool.must("GET", "/site", nil, nil, 401) // refused, not treated as no login
 	a.must("DELETE", fmt.Sprintf("/me/apikeys/%d", k.ID), nil, nil, 200)
 	tool.bearer = k.Token
 	tool.must("GET", "/lists", nil, nil, 401)
@@ -1787,6 +1799,11 @@ func TestSessionDays(t *testing.T) {
 	anna.must("POST", "/auth/logout-all", nil, nil, 200)
 	anna2.must("GET", "/me/passkeys", nil, nil, 401)
 	bert.must("GET", "/me/passkeys", nil, nil, 200)
+	// an expired session no longer logs in
+	if _, err := e.pool.Exec(ctx, `UPDATE sessions SET expires_at = now() - interval '1 second' WHERE user_id=(SELECT id FROM users WHERE email='bert@example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	bert.must("GET", "/me/passkeys", nil, nil, 401)
 }
 
 func TestDurationColumn(t *testing.T) {

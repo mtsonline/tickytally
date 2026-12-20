@@ -157,6 +157,18 @@ geschützt und nimmt nur Pull Requests mit grüner CI. Renovate hält alle Abhä
 Sicherheitsupdates sofort, automatisch gemergt bei grüner CI). Täglich prüfen außerdem
 `tools/outdated` (nichts bleibt veraltet) und „Renovate watch“ (hängende Renovate-Pull-Requests als Issue).
 
+Die Tests selbst werden geprüft:
+
+- `tools/traps` baut nacheinander absichtlich Fehler an sicherheitskritischen Stellen ein (CSRF, Anmelde-Links,
+  Sitzungen, Sichtbarkeit von Listen und Einträgen, Rechte, CSV-Export, Push-Ziele; Liste in
+  `tools/traps/traps.go`) und erwartet, dass die zuständigen Tests scheitern (rund eine Minute). Die CI
+  macht das bei jedem Pull Request; der Precheck prüft nur mit `-fit`, dass jede Falle noch zum Code passt
+  (der volle Lauf verlangt unveränderte Dateien: `go run ./tools/traps` nach dem Commit). Jede neue
+  sicherheitskritische Stelle bekommt eine Falle.
+- `tools/uicoverage` prüft, dass der Browser-Test jede API-Route der Oberfläche mindestens einmal erfolgreich
+  benutzt. Routen nur für andere Programme stehen mit Grund in `tools/uicoverage/api-only.txt`; noch nicht
+  abgedeckte in `tools/uicoverage/ui-missing.txt`, die nur kleiner werden darf.
+
 ## Aufbau
 
 ```

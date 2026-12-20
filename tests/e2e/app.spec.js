@@ -1,7 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings } from './helpers.js';
+import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
+
+// API requests of the pages, for the coverage check of the interface (tools/uicoverage)
+test.beforeEach(({ context }) => { track(context); });
+test.afterAll(() => writeRequests());
 
 // if a test fails: show what may block the page (open dialogs, inert content, animations, hit tests)
 test.afterEach(async ({ page }, info) => {
@@ -463,7 +467,7 @@ test('guest signs up on a public list without account', async ({ page, browser }
   await menu(page, 'Listen');
   await page.getByRole('link', { name: 'Sommerfest' }).click();
   const url = page.url();
-  const guest = await (await browser.newContext({ locale: 'de-AT' })).newPage();
+  const guest = await newPage(browser);
   await guest.goto(url);
   await expect(guest.getByRole('heading', { level: 1, name: 'Sommerfest' })).toBeVisible();
   await checkA11y(guest, 'public list (anonymous)');
@@ -490,7 +494,7 @@ test('guest signs up on a public list without account', async ({ page, browser }
   await checkA11y(page, 'edit list with invitation link');
   const inviteUrl = await invite.inputValue();
   expect(inviteUrl).toMatch(/#\/join\/[\w-]+\/[\w-]{20,}$/);
-  const newcomer = await (await browser.newContext({ locale: 'de-AT' })).newPage();
+  const newcomer = await newPage(browser);
   await newcomer.goto(inviteUrl);
   await expect(newcomer.getByRole('heading', { level: 1, name: 'Einladung: Sommerfest' })).toBeVisible();
   await checkA11y(newcomer, 'invitation');
@@ -559,7 +563,7 @@ test('schedule, review link and "all correct"', async ({ page, browser }) => {
   const token = await mailLink('bea@example.com', t0, /#\/review\/([\w-]+)/);
 
   // the link works without login, the entry can still be changed
-  const other = await (await browser.newContext({ locale: 'de-AT' })).newPage();
+  const other = await newPage(browser);
   await other.goto('/#/review/' + token);
   await expect(other.getByRole('heading', { level: 1, name: '„Probenplan“ prüfen' })).toBeVisible();
   await checkA11y(other, 'review page');

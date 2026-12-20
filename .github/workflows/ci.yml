@@ -30,6 +30,8 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: static security analysis (gosec)
         run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-generated ./...
+      - name: deliberate bugs make the tests fail (tools/traps)
+        run: go run ./tools/traps
       # Renovate and npm (.npmrc) wait 3 days before a new version comes in;
       # this checks every lock file change again. Security fixes named in the
       # GitHub Advisory Database pass at once.
@@ -65,6 +67,10 @@ jobs:
         run: npm audit --audit-level=low
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
+        env:
+          TT_E2E_UI_REQUESTS: /tmp/ui-requests.json
+      - name: the interface uses every API route (tools/uicoverage)
+        run: go run ./tools/uicoverage -requests /tmp/ui-requests.json
       - if: failure()
         run: cat test-results/*/error-context.md || true
       - if: failure()

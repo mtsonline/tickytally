@@ -9,6 +9,8 @@ echo "== gofmt"; test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 echo "== go vet"; go vet ./...
 echo "== go test"; go test -race -count=1 ./...
 echo "== gosec"; go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-generated ./...
+echo "== traps fit"; go run ./tools/traps -fit
 echo "== npm audit"; npm audit --audit-level=low
-echo "== browser tests"; npx playwright test
+echo "== browser tests"; TT_E2E_UI_REQUESTS="${TMPDIR:-/tmp}/tt-ui-requests.json" npx playwright test
+echo "== interface coverage"; go run ./tools/uicoverage -requests "${TMPDIR:-/tmp}/tt-ui-requests.json"
 echo "precheck ok"
