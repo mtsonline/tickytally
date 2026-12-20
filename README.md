@@ -14,6 +14,10 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   bestätigte Mail-Adresse verknüpft; ob Unbekannte ein Konto bekommen (keins, eingeschränkt, voll) und welche
   Mail-Domänen erlaubt sind, ist einstellbar. Der OIDC-Knopf erscheint nur, wenn OIDC eingeschaltet ist; die Texte
   des OIDC- und des Passkey-Knopfs sind frei wählbar. Redirect-URI beim Anbieter: `<TT_BASE_URL>/api/v1/auth/oidc/callback`.
+  Gruppen aus einem Claim (z. B. `groups`, optional nur bestimmte) werden bei jeder Anmeldung übernommen und sind dann
+  schreibgeschützt; gleichnamige Gruppen aus Tickytally werden nie übernommen. Abmelden beim Anbieter (RP-Initiated
+  Logout, Rückkehr-Adresse `<TT_BASE_URL>/`) ist einschaltbar; Abmelden durch den Anbieter (Back-Channel Logout) unter
+  `<TT_BASE_URL>/api/v1/auth/oidc/backchannel-logout`.
 - **Verzeichnis-Abgleich (optional, Verwaltung > „Verzeichnis (LDAP)“):** Personen und Gruppen aus LDAP oder Active
   Directory (ldaps:// oder StartTLS, eigenes CA-Zertifikat möglich; unverschlüsselt nur zum eigenen Rechner). Filter,
   Attribute (stabile ID wie `entryUUID`/`objectGUID`, Mail, Name) und Gruppen (über `memberOf` oder Gruppensuche)

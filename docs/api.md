@@ -279,7 +279,12 @@ curl -sf -H "$H" $B/directory/runs            # letzte Läufe
 - Rechte vergibt man nur über Rollen; welche es gibt, nennt `GET /site` (`permissions`).
 - Neue Konten bekommen eine Willkommensmail; erneut senden: `POST /users/{uid}/welcome`.
 - Anmeldung ändern: `PUT /login-settings` mit dem ganzen Datensatz aus `GET` (Secrets leer lassen, dann
-  bleiben die gespeicherten).
+  bleiben die gespeicherten). Für OpenID Connect nennt `GET` die Adressen, die beim Anbieter einzutragen sind:
+  `oidc_redirect_uri`, `oidc_logout_uri` (Rückkehr nach dem Abmelden) und `oidc_backchannel_uri`.
+- Gruppen von OpenID Connect: `oidc_claim_groups` (z. B. `groups`) und optional `oidc_groups_allowed`. Solche
+  Gruppen (in `GET /groups` mit `"synced":true,"source":"oidc"`) haben schreibgeschützte Namen und Mitglieder.
+- `POST /auth/logout` antwortet bei eingeschaltetem `oidc_single_logout` und einer OIDC-Sitzung mit `redirect`:
+  dorthin den Browser schicken, der Anbieter leitet danach zur Startseite zurück.
 - Verzeichnis: `PUT /directory` (ganzer Datensatz), Vorschau ohne Änderungen mit
   `POST /directory/run` und `{"preview":true}`, sofort abgleichen mit `{"preview":false}`.
 - Weitere: Mailtexte (`/mail-templates`), Aussehen (`/branding`, `/branding/logo`), Anmeldedauer

@@ -42,7 +42,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize",
-			"token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
+			"token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "end_session_endpoint": issuer + "/logout", "id_token_signing_alg_values_supported": []string{"RS256"},
 			"response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"}})
 	})
 	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +72,16 @@ func main() {
 		back.RawQuery = v.Encode()
 		http.Redirect(w, r, back.String(), http.StatusFound) // #nosec G710 -- only back to the app under test (checked above)
 	})
+	// single logout: back to the app (only to the app under test)
+	mux.HandleFunc("GET /logout", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		back := q.Get("post_logout_redirect_uri")
+		if q.Get("client_id") != clientID || q.Get("id_token_hint") == "" || !strings.HasPrefix(back, "http://localhost:8091/") {
+			http.Error(w, "bad logout request", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, back, http.StatusFound) // #nosec G710 -- only back to the app under test (checked above)
+	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		id, sec, _ := r.BasicAuth()
@@ -91,7 +101,7 @@ func main() {
 		}
 		head, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "k1"})
 		body, _ := json.Marshal(map[string]any{"iss": issuer, "aud": clientID, "sub": "e2e-" + c.email, "nonce": c.nonce, "email": c.email,
-			"email_verified": true, "name": "Olga OIDC", "iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix()})
+			"email_verified": true, "name": "Olga OIDC", "groups": []string{"E2E-Gruppe"}, "sid": "e2e-session", "iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix()})
 		in := b64(head) + "." + b64(body)
 		h := sha256.Sum256([]byte(in))
 		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, h[:])

@@ -371,7 +371,7 @@ func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, name
 		}
 		var gid int64
 		var cur string
-		err := tx.QueryRow(ctx, `SELECT id, name FROM groups WHERE external_id=$1`, dn).Scan(&gid, &cur)
+		err := tx.QueryRow(ctx, `SELECT id, name FROM groups WHERE external_source='ldap' AND external_id=$1`, dn).Scan(&gid, &cur)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var taken bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE lower(name)=lower($1))`, name).Scan(&taken); err != nil {
@@ -382,7 +382,7 @@ func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, name
 				c["groups_skipped"]++
 				continue
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO groups (name, external_id) VALUES ($1,$2) RETURNING id`, name, dn).Scan(&gid); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO groups (name, external_source, external_id) VALUES ($1,'ldap',$2) RETURNING id`, name, dn).Scan(&gid); err != nil {
 				return err
 			}
 			if err := audit.Log(ctx, tx, 0, "group.save", "group", gid, nil, map[string]any{"name": name, "via": "directory"}); err != nil {
@@ -419,7 +419,7 @@ func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, name
 	}
 	// groups no person of the directory is in any more: the group stays (lists
 	// may be shared with it), its members go
-	tag, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE g.id=ug.group_id AND g.external_id IS NOT NULL
+	tag, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE g.id=ug.group_id AND g.external_source='ldap'
 		AND NOT (g.external_id = ANY($1))`, dns)
 	if err != nil {
 		return err

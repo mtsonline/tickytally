@@ -26,18 +26,21 @@ type User struct {
 	Confirmed bool      `json:"confirmed"` // has logged in at least once
 }
 
-// syncedGroup (SQL on groups g): the group comes from the directory and the
-// sync is on; its name and members are then set by the sync only.
-const syncedGroup = `g.external_id IS NOT NULL AND (SELECT enabled FROM directory_settings)`
+// syncedGroup (SQL on groups g): the group comes from the directory (LDAP) or
+// from the groups claim of OpenID Connect, and that is on; its name and
+// members are then set from there only.
+const syncedGroup = `coalesce(g.external_source = 'ldap' AND (SELECT enabled FROM directory_settings)
+	OR g.external_source = 'oidc' AND (SELECT oidc_enabled AND oidc_claim_groups <> '' FROM login_settings), false)`
 
 type Group struct {
 	ID      int64   `json:"id"`
 	Name    string  `json:"name"`
 	Members int     `json:"members"`
-	Roles   []int64 `json:"roles,omitempty"` // global roles of the group (admins only)
-	Private bool    `json:"private"`         // created by a person for themselves
-	Synced  bool    `json:"synced"`          // from the directory: name and members are set by the sync
-	Owner   string  `json:"owner,omitempty"` // of a private group (admins only)
+	Roles   []int64 `json:"roles,omitempty"`  // global roles of the group (admins only)
+	Private bool    `json:"private"`          // created by a person for themselves
+	Synced  bool    `json:"synced"`           // from the directory or OIDC: name and members are set from there
+	Source  string  `json:"source,omitempty"` // ldap or oidc (while Synced)
+	Owner   string  `json:"owner,omitempty"`  // of a private group (admins only)
 }
 
 func needAdmin(p *Principal) error {
@@ -174,7 +177,7 @@ func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT g.id, g.name, (SELECT count(*) FROM user_groups u WHERE u.group_id=g.id),
 		coalesce(array(SELECT role_id FROM role_members m WHERE m.group_id=g.id AND m.list_id IS NULL ORDER BY 1), '{}'),
-		g.owner_id IS NOT NULL, coalesce(nullif(o.name,''), o.email, ''), `+syncedGroup+`
+		g.owner_id IS NOT NULL, coalesce(nullif(o.name,''), o.email, ''), `+syncedGroup+`, coalesce(g.external_source, '')
 		FROM groups g LEFT JOIN users o ON o.id=g.owner_id
 		WHERE g.owner_id IS NULL OR g.owner_id=$1 OR $2 ORDER BY g.owner_id IS NOT NULL, lower(g.name) LIMIT 5000`, p.UserID, p.Admin())
 	if err != nil {
@@ -182,7 +185,10 @@ func (s *Service) Groups(ctx context.Context, p *Principal) ([]Group, error) {
 	}
 	gs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles, &g.Private, &g.Owner, &g.Synced)
+		err := r.Scan(&g.ID, &g.Name, &g.Members, &g.Roles, &g.Private, &g.Owner, &g.Synced, &g.Source)
+		if !g.Synced {
+			g.Source = ""
+		}
 		return g, err
 	})
 	if !p.Admin() {

@@ -279,7 +279,23 @@
     "summary": "End the session",
     "responses": {
      "200": {
-      "description": "OK"
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "redirect": {
+           "type": "string",
+           "description": "single logout: send the browser here (the provider), it comes back to the start page"
+          }
+         }
+        }
+       }
+      }
      },
      "default": {
       "$ref": "#/components/responses/Error"
@@ -3764,6 +3780,39 @@
      }
     }
    }
+  },
+  "/auth/oidc/backchannel-logout": {
+   "post": {
+    "operationId": "oidcBackchannelLogout",
+    "summary": "OpenID Connect Back-Channel Logout 1.0: the provider ends sessions (form field logout_token, a JWT signed by the provider for this client with the logout event, sub and/or sid, fresh iat, unused jti, no nonce). No login, no CSRF header.",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/x-www-form-urlencoded": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "logout_token"
+        ],
+        "properties": {
+         "logout_token": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "sessions ended"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -4610,6 +4659,13 @@
      "owner": {
       "type": "string",
       "description": "owner of a private group (admins only)"
+     },
+     "source": {
+      "enum": [
+       "ldap",
+       "oidc"
+      ],
+      "description": "only while synced: where name and members come from"
      }
     }
    },
@@ -5748,6 +5804,30 @@
        "user"
       ],
       "description": "none: only existing accounts; guest: restricted account (sees only its lists); user: full account"
+     },
+     "oidc_claim_groups": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "claim with the group names (ID token or userinfo); empty: groups are not taken over. At every login the person becomes a member of exactly these groups; missing ones are created, a group of the same name made in Tickytally is not taken over"
+     },
+     "oidc_groups_allowed": {
+      "type": "string",
+      "maxLength": 5000,
+      "description": "only these group names (comma or line separated, case-insensitive); empty: all"
+     },
+     "oidc_single_logout": {
+      "type": "boolean",
+      "description": "logging out of a session from an OIDC login also logs out at the provider (end_session_endpoint)"
+     },
+     "oidc_logout_uri": {
+      "type": "string",
+      "readOnly": true,
+      "description": "post_logout_redirect_uri to register at the provider"
+     },
+     "oidc_backchannel_uri": {
+      "type": "string",
+      "readOnly": true,
+      "description": "back-channel logout URI to register at the provider"
      }
     }
    },
