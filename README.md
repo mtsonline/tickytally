@@ -65,6 +65,9 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   und bestätigen mit „Alles korrekt“. Listen, in denen alle bestätigt haben, sind in der Übersicht markiert.
 - **Datenschutz (DSGVO):** im Profil „Meine Daten herunterladen“ (JSON) und „Konto löschen“ (Einträge bleiben anonym);
   Aufbewahrungsfristen und Papierkorb mit Wiederherstellen in der Verwaltung.
+- **Protokoll:** Wer wann was geändert hat (vorher und nachher) und welche Mails an wen gingen (nur Empfänger und
+  Betreff), in der Verwaltung unter „Protokoll“ mit Filtern und CSV-Export. Einsehen dürfen Admins und Rollen mit dem
+  Recht „Änderungsprotokoll und gesendete Mails einsehen“; jedes Einsehen wird selbst protokolliert.
 - **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`, Anleitung mit
   Beispielen für alle Listentypen: `docs/api.md`).
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;

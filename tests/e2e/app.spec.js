@@ -302,14 +302,14 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   // every part starts folded; opened parts stay open in this tab (also after a reload)
   const parts = page.locator('main button.fold');
-  await expect(parts).toHaveCount(11);
+  await expect(parts).toHaveCount(12);
   await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Gruppe anlegen' })).toBeHidden();
   await checkA11y(page, 'admin folded');
   for (const p of await parts.all()) await p.click();
   await expect(page.locator('main button.fold[aria-expanded="false"]')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(11);
+  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(12);
   await checkA11y(page, 'admin');
   await page.getByRole('button', { name: 'Gruppe anlegen' }).click();
   const dlg = page.getByRole('dialog');
@@ -478,6 +478,35 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await dir.getByRole('button', { name: 'Jetzt abgleichen' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Fehlgeschlagen.' })).toHaveCount(2); // the preview is recorded too
   await checkA11y(page, 'admin directory');
+  // change log: loaded only on request, filtered, with details of what changed, and as CSV
+  const changes = page.locator('section').filter({ has: page.getByRole('heading', { level: 3, name: 'Änderungen' }) });
+  await expect(changes.getByRole('table')).toHaveCount(0);
+  await changes.getByLabel('Bereich').selectOption({ label: 'Aufbewahrung' });
+  await changes.getByRole('button', { name: 'Anzeigen' }).click();
+  const retRows = changes.getByRole('rowheader', { name: 'Aufbewahrungsfristen gespeichert' });
+  await expect(retRows.first()).toBeVisible();
+  await expect(changes.getByRole('rowheader').filter({ hasNotText: 'Aufbewahrungsfristen gespeichert' })).toHaveCount(0);
+  const details = changes.getByRole('button', { name: /^Details zu Aufbewahrungsfristen gespeichert/ }).first();
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await details.click();
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  await expect(changes.getByRole('rowheader', { name: 'audit_days' })).toBeVisible();
+  await checkA11y(page, 'admin change log');
+  const csvDl = page.waitForEvent('download');
+  await changes.getByRole('button', { name: 'Als CSV exportieren' }).click();
+  expect((await csvDl).suggestedFilename()).toBe('tickytally-protokoll.csv');
+  await changes.getByLabel('Bereich').selectOption({ label: 'Protokoll angesehen' });
+  await changes.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(changes.getByRole('rowheader', { name: 'Protokoll exportiert' })).toBeVisible(); // looking is recorded
+  await changes.getByLabel('Von (Datum)').fill('2999-01-01');
+  await changes.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(changes.getByText('Keine Einträge für diese Auswahl.')).toBeVisible();
+  // sent mails: recipient and subject only
+  const sent = page.locator('section').filter({ has: page.getByRole('heading', { level: 3, name: 'Gesendete Mails' }) });
+  await sent.getByLabel('Suchen (Empfänger oder Betreff)').fill('bea@example.com');
+  await sent.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(sent.getByRole('cell', { name: 'bea@example.com' }).first()).toBeVisible();
+  await checkA11y(page, 'admin sent mails');
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

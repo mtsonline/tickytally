@@ -1139,7 +1139,7 @@ func (s *Service) DeleteEntry(ctx context.Context, p *auth.Principal, pid string
 		if _, err := tx.Exec(ctx, `DELETE FROM entries WHERE id=$1`, eid); err != nil {
 			return err
 		}
-		if err := audit.Log(ctx, tx, p.UserID, "entry.delete", "entry", eid, old, nil); err != nil {
+		if err := audit.LogList(ctx, tx, p.UserID, l.ID, "entry.delete", "entry", eid, old, nil); err != nil {
 			return err
 		}
 		return s.moveUp(ctx, tx, p, l.ID) // a place may be free now

@@ -3813,6 +3813,270 @@
      }
     }
    }
+  },
+  "/audit": {
+   "get": {
+    "operationId": "auditLog",
+    "summary": "Change log, newest first (core.audit.read; admins always)",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only from this time (RFC 3339)"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only before this time (RFC 3339)"
+     },
+     {
+      "name": "person",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "description": "account that acted or whose account was changed"
+     },
+     {
+      "name": "area",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z_]{1,40}$"
+      },
+      "description": "first part of the action, e.g. list, entry, user, role, audit"
+     },
+     {
+      "name": "email",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 320
+      },
+      "description": "like person, by e-mail address"
+     },
+     {
+      "name": "list",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "description": "only what belongs to this list"
+     },
+     {
+      "name": "list_title",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "description": "lists whose title contains this text"
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1
+      },
+      "description": "page of 50 rows; looking at page 1 is logged itself"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuditPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/audit/export.csv": {
+   "get": {
+    "operationId": "auditExport",
+    "summary": "Change log as CSV, at most 100,000 rows (core.audit.read; formulas neutralised; the export is logged)",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only from this time (RFC 3339)"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only before this time (RFC 3339)"
+     },
+     {
+      "name": "person",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "description": "account that acted or whose account was changed"
+     },
+     {
+      "name": "area",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z_]{1,40}$"
+      },
+      "description": "first part of the action, e.g. list, entry, user, role, audit"
+     },
+     {
+      "name": "email",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 320
+      },
+      "description": "like person, by e-mail address"
+     },
+     {
+      "name": "list",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "description": "only what belongs to this list"
+     },
+     {
+      "name": "list_title",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "description": "lists whose title contains this text"
+     },
+     {
+      "name": "sep",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "comma",
+        "semicolon"
+       ]
+      },
+      "description": ""
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "de",
+        "en"
+       ]
+      },
+      "description": "language of the headings and actions"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "CSV",
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/mail-log": {
+   "get": {
+    "operationId": "mailLog",
+    "summary": "Sent and waiting mails: recipient and subject only, never the text (core.audit.read)",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only from this time (RFC 3339)"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "only before this time (RFC 3339)"
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "description": "part of the recipient or the subject"
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1
+      },
+      "description": "page of 50 rows; looking at page 1 is logged itself"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MailLogPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -6100,6 +6364,154 @@
      "manual": {
       "type": "boolean",
       "description": "false: started by the schedule"
+     }
+    }
+   },
+   "AuditEntry": {
+    "type": "object",
+    "required": [
+     "id",
+     "at",
+     "action",
+     "entity"
+    ],
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "actor_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "actor_name": {
+      "type": "string"
+     },
+     "actor_email": {
+      "type": "string"
+     },
+     "action": {
+      "type": "string",
+      "description": "e.g. list.update, user.save, audit.view"
+     },
+     "entity": {
+      "type": "string"
+     },
+     "entity_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "list_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "list_title": {
+      "type": "string"
+     },
+     "target_name": {
+      "type": "string",
+      "description": "the account concerned, when the entity is an account"
+     },
+     "target_email": {
+      "type": "string"
+     },
+     "before": {
+      "description": "state before (JSON) or null; secrets are never stored"
+     },
+     "after": {
+      "description": "state after (JSON) or null"
+     }
+    }
+   },
+   "AuditPage": {
+    "type": "object",
+    "required": [
+     "entries",
+     "more"
+    ],
+    "properties": {
+     "entries": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/AuditEntry"
+      }
+     },
+     "more": {
+      "type": "boolean",
+      "description": "there is a next page"
+     }
+    }
+   },
+   "MailLogEntry": {
+    "type": "object",
+    "required": [
+     "id",
+     "created_at",
+     "to",
+     "subject",
+     "status"
+    ],
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sent_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "to": {
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "attempts": {
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "sent",
+       "pending",
+       "failed"
+      ]
+     },
+     "error": {
+      "type": "string",
+      "description": "last error while sending"
+     }
+    }
+   },
+   "MailLogPage": {
+    "type": "object",
+    "required": [
+     "mails",
+     "more"
+    ],
+    "properties": {
+     "mails": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/MailLogEntry"
+      }
+     },
+     "more": {
+      "type": "boolean"
      }
     }
    }

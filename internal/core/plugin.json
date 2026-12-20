@@ -5,6 +5,7 @@
   "kinds": ["core"],
   "permissions": [
     { "key": "core.admin", "label": { "de": "Administration: Benutzer, Gruppen, Rollen und alle Listen", "en": "Administration: users, groups, roles and all lists" } },
+    { "key": "core.audit.read", "label": { "de": "Änderungsprotokoll und gesendete Mails einsehen und exportieren", "en": "Read and export the change log and the sent mails" } },
     { "key": "core.groups.own", "label": { "de": "Eigene Gruppen anlegen (nur für sich sichtbar)", "en": "Create own groups (visible only to oneself)" } },
     { "key": "core.list.edit", "scope": "list", "label": { "de": "Liste bearbeiten (Spalten, Regeln, Zugriff, Zeitplan)", "en": "Edit the list (columns, rules, access, schedule)" } },
     { "key": "core.list.delete", "scope": "list", "label": { "de": "Liste löschen", "en": "Delete the list" } },
