@@ -2968,7 +2968,7 @@ function auditPanel(hl) {
       ? h('table', { class: 'audit-diff' }, h('caption', { class: 'sr-only' }, t('audit.details', { action, time })),
         h('thead', {}, h('tr', {}, [t('audit.field'), t('audit.before'), t('audit.after')].map(c => h('th', { scope: 'col' }, c)))),
         h('tbody', {}, diff.map(([k, b, a]) => h('tr', {}, h('th', { scope: 'row' }, k || '–'), h('td', {}, auditValue(b)), h('td', {}, auditValue(a))))))
-      : h('p', { class: 'muted' }, t('audit.no_change'))));
+      : h('p', { class: 'muted' }, t(x.before === null && x.after === null ? 'audit.no_fields' : 'audit.no_change'))));
     const btn = h('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', 'aria-controls': det.id, 'aria-label': t('audit.details', { action, time }), onclick: () => {
       const open = btn.getAttribute('aria-expanded') !== 'true';
       btn.setAttribute('aria-expanded', String(open)); det.hidden = !open;
