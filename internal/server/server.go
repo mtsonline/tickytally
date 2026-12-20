@@ -123,7 +123,6 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists/{id}/items", s.user(s.saveItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}", s.user(s.saveItem))
 	h("DELETE /api/v1/lists/{id}/items/{iid}", s.user(s.deleteItem))
-	h("POST /api/v1/lists/{id}/items/{iid}/move", s.user(s.moveItem))
 	h("PUT /api/v1/lists/{id}/items/order", s.user(s.orderItems))
 	h("PUT /api/v1/lists/{id}/items/{iid}/check", s.user(s.checkItem))
 	h("PUT /api/v1/lists/{id}/items/{iid}/answer", s.user(s.answerItem))
@@ -1553,23 +1552,6 @@ func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		return err
 	}
 	if err := s.Lists.DeleteItem(r.Context(), p, r.PathValue("id"), id); err != nil {
-		return err
-	}
-	return writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
-func (s *Server) moveItem(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	id, err := pathID(r, "iid")
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Dir int `json:"dir"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	if err := s.Lists.MoveItem(r.Context(), p, r.PathValue("id"), id, in.Dir); err != nil {
 		return err
 	}
 	return writeJSON(w, 200, map[string]bool{"ok": true})

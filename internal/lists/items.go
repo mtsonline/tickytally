@@ -797,43 +797,6 @@ func (s *Service) DeleteItem(ctx context.Context, p *auth.Principal, pid string,
 	})
 }
 
-// MoveItem moves a point one place up (-1) or down (+1) (managers).
-func (s *Service) MoveItem(ctx context.Context, p *auth.Principal, pid string, id int64, dir int) error {
-	if dir != -1 && dir != 1 {
-		return apperr.BadRequest("err.bad_request")
-	}
-	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		l, err := s.manageItems(ctx, tx, p, pid)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT id FROM list_items WHERE list_id=$1 ORDER BY pos, id`, l.ID)
-		if err != nil {
-			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil {
-			return err
-		}
-		at := -1
-		for i, x := range ids {
-			if x == id {
-				at = i
-			}
-		}
-		if at < 0 {
-			return apperr.NotFound("err.not_found")
-		}
-		to := at + dir
-		if to < 0 || to >= len(ids) {
-			return nil
-		}
-		ids[at], ids[to] = ids[to], ids[at]
-		_, err = tx.Exec(ctx, `UPDATE list_items i SET pos=o.n FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, n) WHERE i.id=o.id`, ids)
-		return err
-	})
-}
-
 // OrderItems sets the order of the points of a list at once (form "Edit list"). ids holds
 // the wanted order; points it leaves out (added meanwhile by others) keep their order after them.
 func (s *Service) OrderItems(ctx context.Context, p *auth.Principal, pid string, ids []int64) error {
