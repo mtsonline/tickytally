@@ -377,4 +377,32 @@ var traps = []trap{
 		New:  "`, uid, uname)",
 		Pkg:  srv, Tests: "^TestUsername$",
 	},
+	{
+		ID: "audit.perm", About: "the change log can be read without core.audit.read",
+		File: "internal/auth/auditlog.go",
+		Old:  "\tif !p.Has(PermAuditRead) {",
+		New:  "\tif !p.Has(PermAuditRead) && false {",
+		Pkg:  srv, Tests: "^TestAuditLog$",
+	},
+	{
+		ID: "audit.view-logged", About: "looking into the change log is not recorded",
+		File: "internal/auth/auditlog.go",
+		Old:  "\t\tif f.Page == 1 {\n\t\t\tif err := audit.LogList(ctx, tx, p.UserID, 0, \"audit.view\"",
+		New:  "\t\tif f.Page == 0 {\n\t\t\tif err := audit.LogList(ctx, tx, p.UserID, 0, \"audit.view\"",
+		Pkg:  srv, Tests: "^TestAuditLog$",
+	},
+	{
+		ID: "audit.csv-formula", About: "the CSV export of the change log keeps spreadsheet formulas",
+		File: "internal/auth/auditlog.go",
+		Old:  "\t\t\t\trec[i] = csvCell(rec[i])\n",
+		New:  "\t\t\t\trec[i] = rec[i] + \"\"\n",
+		Pkg:  srv, Tests: "^TestAuditLog$",
+	},
+	{
+		ID: "audit.entry-list", About: "a deleted entry is no longer found under its list in the change log",
+		File: "internal/lists/lists.go",
+		Old:  "audit.LogList(ctx, tx, p.UserID, l.ID, \"entry.delete\"",
+		New:  "audit.LogList(ctx, tx, p.UserID, 0, \"entry.delete\"",
+		Pkg:  srv, Tests: "^TestAuditLog$",
+	},
 }

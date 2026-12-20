@@ -301,6 +301,25 @@ curl -sf -H "$H" $B/directory/runs            # letzte Läufe
 - Weitere: Mailtexte (`/mail-templates`), Aussehen (`/branding`, `/branding/logo`), Anmeldedauer
   (`/session-days`), Dringlichkeit der Mitteilungen (`/push-urgency`).
 
+## Protokoll (Recht `core.audit.read`, Admins immer)
+
+```sh
+curl -sf -H "$H" "$B/audit?area=user"                          # Änderungen an Konten, neueste zuerst, je 50
+curl -sf -H "$H" "$B/audit?email=bea@example.com&page=2"         # was Bea getan hat oder was an ihrem Konto geändert wurde
+curl -sf -H "$H" "$B/audit?list_title=Ausflug&from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z"
+curl -sf -H "$H" "$B/audit/export.csv?area=list&sep=semicolon&lang=de" -o protokoll.csv
+curl -sf -H "$H" "$B/mail-log?q=bea@example.com"                 # gesendete Mails: Empfänger und Betreff
+```
+
+- Filter (alle freiwillig): `from`, `to` (RFC 3339, `to` ausschließlich), `person` (Konto-Nr.) oder `email`
+  (handelnd oder betroffen), `area` (erster Teil der Aktion, z. B. `list`, `entry`, `user`, `role`, `audit`),
+  `list` (Listen-Nr.) oder `list_title` (Teil des Titels), `page` (je 50, `more` sagt, ob es weitergeht).
+- Jeder Eintrag hat `action` (z. B. `list.update`), `entity`, `entity_id`, die Person (`actor_*`), bei Konten
+  `target_*`, bei Listen `list_id` und `list_title` sowie `before` und `after` (Geheimnisse sind nie gespeichert).
+- Wer die erste Seite abruft oder exportiert, steht selbst im Protokoll (`audit.view`, `audit.export`,
+  `mail_log.view`, mit dem Filter). Der CSV-Export umfasst höchstens 100.000 Zeilen.
+- `GET /mail-log` nennt nie den Mailtext; `status` ist `sent`, `pending` oder `failed`.
+
 ## Änderungen
 
 Innerhalb von v1 kommt nur Neues dazu; nichts wird umbenannt. Entfernt wurde bisher:

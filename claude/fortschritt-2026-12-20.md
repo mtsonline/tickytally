@@ -82,6 +82,11 @@ Passkey-Knopfs im Admin frei einstellbar.
 - Branch `versionsnummer` (Martin 13:57): SemVer in `VERSION`, alte Zählung aufgeteilt (v64 = 0.6.4, v65 = 0.6.5),
   Start 0.6.6, Release v1.0.0 später (Release-Text vorher Martin zeigen). release.mjs patch|minor|major|X.Y.Z,
   `--check` in Precheck und CI; Server-Version X.Y.Z+Commit; Tag vX.Y.Z -> Image-Kennungen X.Y.Z, X.Y, X.
+- PR 82 Anleitung gegliedert (0.6.7). Branch `protokoll` (Martin 16:31 freigegeben, Migration 0028 audit_log.list_id
+  + Indizes): Recht core.audit.read, GET /audit (Filter from/to/person/email/area/list/list_title, je 50), /audit/export.csv,
+  /mail-log; Einsehen wird protokolliert (audit.view, audit.export, mail_log.view); Verwaltung „Protokoll“ (Laden erst
+  mit „Anzeigen“, weil jedes Einsehen protokolliert wird), Menü „Protokoll“ für Nicht-Admins mit dem Recht; TestAuditLog,
+  TestAuditLabels (jede Aktion hat Texte de/en und steht in AUDIT_AREAS), 4 Fallen. Nächste Migration 0029.
 
 ## Als Nächstes
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
