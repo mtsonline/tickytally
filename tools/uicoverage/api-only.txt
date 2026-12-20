@@ -1,3 +1,4 @@
 # API routes without a way in the interface, each with the reason after " -- ".
 # Checked by tools/uicoverage: a route the interface uses must leave this list.
 GET /api/v1/openapi.json -- machine-readable API description for other programs
+POST /api/v1/auth/oidc/backchannel-logout -- called by the OpenID provider from its server (back-channel logout), never by the interface
