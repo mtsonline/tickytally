@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=62';
-import { api, get, post, put, del, ApiError } from './api.js?v=62';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=62';
-import * as passkey from './passkey.js?v=62';
-import * as notify from './notify.js?v=62';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=63';
+import { api, get, post, put, del, ApiError } from './api.js?v=63';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=63';
+import * as passkey from './passkey.js?v=63';
+import * as notify from './notify.js?v=63';
 
-export const APP_VERSION = '62';
+export const APP_VERSION = '63';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2673,7 +2673,7 @@ function fold(key, title, ...content) {
     panel.hidden = !now;
     sessionStorage.setItem(store, now ? '1' : '0');
   } }, title);
-  return h('section', { class: 'card' }, h('h2', {}, btn), panel);
+  return h('section', { class: 'card' }, h('h2', { id: `fold-${key}` }, btn), panel);
 }
 
 async function profile() {
@@ -2690,6 +2690,7 @@ async function profile() {
     ev.preventDefault();
     try { await put('/me', { name: name.value, lang: lng.value, suggest: sug.checked, time_zone: tz.value }); await refreshMe(); announce(t('saved')); profile(); } catch (e) { formError(err, e); }
   } }, h('p', {}, t('profile.email', { email: state.me.email })),
+    state.me.username ? h('p', {}, t('profile.username', { name: state.me.username })) : null,
   field(t('profile.name'), name), field(t('profile.lang'), lng), field(t('profile.zone'), tz, { help: t('profile.zone_help') }), field(t('profile.suggest'), sug, { help: t('profile.suggest_help') }), err, h('button', { class: 'btn primary', type: 'submit' }, t('save'))));
 
   // notifications: by mail, on devices, and this device
@@ -2876,6 +2877,7 @@ async function adminView() {
   const userDialog = (u) => {
     const email = h('input', { type: 'email', value: u?.email || '', disabled: !!u, autocomplete: 'off' });
     const name = h('input', { type: 'text', value: u?.name || '' });
+    const uname = h('input', { type: 'text', value: u?.username || '', maxlength: '100', autocomplete: 'off', spellcheck: false });
     const lng = h('select', {}, ['de', 'en'].map(l => h('option', { value: l, selected: (u?.lang || 'de') === l }, l === 'de' ? 'Deutsch' : 'English')));
     const dis = h('input', { type: 'checkbox', checked: !!u?.disabled });
     const shared = groups.filter(g => !g.private);
@@ -2883,13 +2885,14 @@ async function adminView() {
     const pb = roleBoxes(u?.roles);
     const err = errBox();
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
-      field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name), field(t('profile.lang'), lng),
+      field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name),
+      field(t('admin.username'), uname, { help: t('admin.username_help') }), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
       shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.some(g => g.synced) ? h('p', { class: 'help' }, t('synced.groups_help')) : null,
         shared.map((g, i) => field(g.synced ? `${g.name} (${t('synced.' + g.source)})` : g.name, gb[i]))) : null,
       roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
-        const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
+        const body = { email: email.value.trim(), name: name.value, username: uname.value.trim(), lang: lng.value, disabled: dis.checked,
           groups: gb.filter(b => b.checked && !b.disabled).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(u ? t('saved') : t('admin.welcome_sent', { email: body.email })); adminView(); } catch (e) { formError(err, e); }
       } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
@@ -2909,11 +2912,11 @@ async function adminView() {
 
   const uFilter = h('input', { type: 'search', autocomplete: 'off' });
   const uStatus = h('p', { role: 'status', class: 'sr-only' });
-  const uCap = uid('cap');
+  const uCap = 'fold-admin-users'; // heading of its folded part
   const uTable = h('table', { 'aria-labelledby': uCap },
     h('thead', {}, h('tr', {}, [t('login.email'), t('profile.name'), t('admin.kind'), t('admin.groups'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, users.map(u => h('tr', { dataset: { q: (u.email + ' ' + u.name).toLowerCase() } },
-      h('th', { scope: 'row' }, u.email), h('td', {}, u.name), h('td', {}, u.kind === 'deleted' ? t('admin.kind.deleted') : u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind),
+    h('tbody', {}, users.map(u => h('tr', { dataset: { q: (u.email + ' ' + u.name + ' ' + (u.username || '')).toLowerCase() } },
+      h('th', { scope: 'row' }, u.email), h('td', {}, u.name, u.username ? h('span', { class: 'muted block' }, t('admin.username_is', { name: u.username })) : null), h('td', {}, u.kind === 'deleted' ? t('admin.kind.deleted') : u.disabled ? t('admin.is_disabled') : t('admin.kind.' + u.kind),
         welcomeOpen(u) ? [h('br'), h('span', { class: 'muted' }, t('admin.unconfirmed'))] : null),
       h('td', {}, u.groups.map(id => groups.find(g => g.id === id)?.name).filter(Boolean).join(', ')),
       h('td', {}, h('div', { class: 'row-actions' }, h('button', { class: 'btn small', onclick: () => userDialog(u) }, t('edit'), h('span', { class: 'sr-only' }, ` ${u.email}`)),
@@ -2925,7 +2928,7 @@ async function adminView() {
     for (const tr of uTable.tBodies[0].rows) { const s = tr.dataset.q.includes(q); tr.hidden = !s; n += s; }
     uStatus.textContent = t('filter.count', { n });
   });
-  const gCap = uid('cap');
+  const gCap = 'fold-admin-groups';
   const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
     h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.roles'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.synced ? `${g.name} (${t('synced.' + g.source)})` : g.name), h('td', {}, String(g.members)),
@@ -2934,7 +2937,7 @@ async function adminView() {
         h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
         g.synced ? null : h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('admin.group_delete_title'), t('admin.group_delete_text', { name: g.name }), t('delete'), async () => { await del(`/groups/${g.id}`); adminView(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${g.name}`)))))))) : h('p', { class: 'muted' }, t('vis.no_groups'));
-  const rCap = uid('cap');
+  const rCap = 'fold-admin-roles';
   const rTable = h('table', { 'aria-labelledby': rCap },
     h('thead', {}, h('tr', {}, [t('roles.name'), t('roles.scope'), t('roles.perms'), t('admin.members'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, roles.map(r => h('tr', {}, h('th', { scope: 'row' }, roleName(r)), h('td', {}, t('roles.scope_' + r.scope)),
@@ -2943,7 +2946,7 @@ async function adminView() {
         h('button', { class: 'btn small', onclick: () => roleDialog(r) }, t('edit'), h('span', { class: 'sr-only' }, ` ${roleName(r)}`)),
         r.builtin ? null : h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('roles.delete_title'), t('roles.delete_text', { name: r.name }), t('delete'), async () => { await del(`/roles/${r.id}`); adminView(); }) },
           t('delete'), h('span', { class: 'sr-only' }, ` ${r.name}`))))))));
-  const tCap = uid('cap');
+  const tCap = 'fold-admin-trash';
   const tTable = trash.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': tCap }, h('table', { 'aria-labelledby': tCap },
     h('thead', {}, h('tr', {}, [t('trash.list'), t('trash.owner'), t('trash.entries'), t('trash.deleted_at'), t('trash.purge_at'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, trash.map(l => h('tr', {}, h('th', { scope: 'row' }, l.title), h('td', {}, l.owner || t('entries.deleted_person')), h('td', {}, String(l.entries)),
@@ -3040,7 +3043,7 @@ async function adminView() {
       h('button', { class: 'btn', onclick: () => { subject.value = m.default.subject; body.value = m.default.body; announce(t('mailtpl.default_filled')); } }, t('mailtpl.fill_default')),
       h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
   };
-  const mCap = uid('cap');
+  const mCap = 'fold-admin-mail';
   const mTable = h('table', { 'aria-labelledby': mCap },
     h('thead', {}, h('tr', {}, [t('mailtpl.mail'), t('mailtpl.subject'), t('mailtpl.state'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', {}, mails.map(m => h('tr', {}, h('th', { scope: 'row' }, mailName(m)), h('td', {}, m.text.subject),
@@ -3050,22 +3053,23 @@ async function adminView() {
         m.custom ? h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('mailtpl.reset_title'), t('mailtpl.reset_text', { name: mailName(m) }), t('mailtpl.reset'),
           async () => { await del(`/mail-templates/${m.key}/${m.lang}`); announce(t('mailtpl.reset_done')); adminView(); }) },
           t('mailtpl.reset'), h('span', { class: 'sr-only' }, ` ${mailName(m)}`)) : null))))));
-  page(t('admin.title'),
-    h('section', {}, h('h2', { id: uCap }, t('admin.users')), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
-      field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': uCap }, uTable)),
-    h('section', {}, h('h2', { id: gCap }, t('admin.groups')), h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('admin.group_new')),
-      groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': gCap }, gTable) : gTable),
-    h('section', {}, h('h2', { id: rCap }, t('admin.roles')), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
-      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': rCap }, rTable)),
-    h('section', {}, h('h2', { id: tCap }, t('trash.title')), h('p', { class: 'help' }, t('trash.help')), tTable),
-    h('section', {}, h('h2', {}, t('brand.title')), brandForm, logoForm),
-    h('section', {}, h('h2', { id: mCap }, t('mailtpl.title')), h('p', { class: 'help' }, t('mailtpl.intro')),
-      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': mCap }, mTable)),
-    h('section', {}, h('h2', {}, t('loginset.title')), lsForm),
-    h('section', {}, h('h2', {}, t('directory.title')), dirPart),
-    h('section', {}, h('h2', {}, t('session.title')), sessForm),
-    h('section', {}, h('h2', {}, t('push.admin_title')), puForm),
-    h('section', {}, h('h2', {}, t('retention.title')), retForm));
+  // every part folded (aufgeräumt); open parts stay open in this tab
+  page(t('admin.title'), h('p', { class: 'help' }, t('admin.fold_help')),
+    fold('admin-users', t('admin.users'), h('button', { class: 'btn', onclick: () => userDialog(null) }, t('admin.user_new')),
+      field(t('filter.users'), uFilter), uStatus, h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'fold-admin-users' }, uTable)),
+    fold('admin-groups', t('admin.groups'), h('button', { class: 'btn', onclick: () => groupDialog(null) }, t('admin.group_new')),
+      groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'fold-admin-groups' }, gTable) : gTable),
+    fold('admin-roles', t('admin.roles'), h('p', { class: 'help' }, t('roles.admin_help')), h('button', { class: 'btn', onclick: () => roleDialog(null) }, t('roles.new')),
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'fold-admin-roles' }, rTable)),
+    fold('admin-trash', t('trash.title'), h('p', { class: 'help' }, t('trash.help')), tTable),
+    fold('admin-brand', t('brand.title'), brandForm, logoForm),
+    fold('admin-mail', t('mailtpl.title'), h('p', { class: 'help' }, t('mailtpl.intro')),
+      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'fold-admin-mail' }, mTable)),
+    fold('admin-login', t('loginset.title'), lsForm),
+    fold('admin-directory', t('directory.title'), ...dirPart),
+    fold('admin-session', t('session.title'), sessForm),
+    fold('admin-push', t('push.admin_title'), puForm),
+    fold('admin-retention', t('retention.title'), retForm));
 }
 
 /** Admin: sync of people and groups from a directory (LDAP), with preview, run and the newest runs. */
@@ -3080,7 +3084,7 @@ function directoryPart(ds, runs) {
     bind_dn: text(ds.bind_dn, { placeholder: 'cn=tickytally,ou=services,dc=example,dc=com' }),
     bind_password: h('input', { type: 'password', autocomplete: 'new-password', disabled: ds.password_env }),
     base_dn: text(ds.base_dn, { placeholder: 'dc=example,dc=com' }), user_filter: text(ds.user_filter), disabled_filter: text(ds.disabled_filter),
-    attr_subject: text(ds.attr_subject), attr_email: text(ds.attr_email), attr_name: text(ds.attr_name),
+    attr_subject: text(ds.attr_subject), attr_email: text(ds.attr_email), attr_name: text(ds.attr_name), attr_username: text(ds.attr_username, { placeholder: 'uid' }),
     group_mode: sel(ds.group_mode, ['none', 'memberof', 'search'], 'directory.group_mode_'), attr_groups: text(ds.attr_groups),
     group_base_dn: text(ds.group_base_dn), group_filter: text(ds.group_filter), group_member_attr: text(ds.group_member_attr),
     group_name_attr: text(ds.group_name_attr), interval_minutes: num(ds.interval_minutes, 5, 10080), create_users: check(ds.create_users),
@@ -3129,6 +3133,7 @@ function directoryPart(ds, runs) {
       field(t('directory.disabled_filter'), f.disabled_filter, { help: t('directory.disabled_help') }),
       field(t('directory.attr_subject'), f.attr_subject, { help: t('directory.subject_help') }),
       field(t('directory.attr_email'), f.attr_email), field(t('directory.attr_name'), f.attr_name),
+      field(t('directory.attr_username'), f.attr_username, { help: t('directory.username_help') }),
       field(t('directory.create_users'), f.create_users), field(t('directory.new_kind'), f.new_kind),
       field(t('directory.disable_missing'), f.disable_missing, { help: t('directory.disable_help') }),
       field(t('directory.max_disable'), f.max_disable_percent, { help: t('directory.max_disable_help') })),
@@ -3150,6 +3155,7 @@ function loginSettingsForm(ls) {
   const text = (v, o = {}) => h('input', { type: 'text', value: v || '', autocomplete: 'off', spellcheck: false, ...o });
   const check = (v) => h('input', { type: 'checkbox', checked: !!v });
   const newSel = (v) => h('select', {}, ['none', 'guest', 'user'].map(k => h('option', { value: k, selected: v === k }, t('loginset.new_' + k))));
+  const matchSel = (v) => h('select', {}, ['email', 'username'].map(k => h('option', { value: k, selected: (v || 'email') === k }, t('loginset.match_' + k))));
   const f = {
     passkey_label_de: text(ls.passkey_label_de, { maxlength: '60', placeholder: t('login.passkey') }),
     passkey_label_en: text(ls.passkey_label_en, { maxlength: '60' }),
@@ -3165,6 +3171,8 @@ function loginSettingsForm(ls) {
     oidc_trust_email: check(ls.oidc_trust_email),
     oidc_domains: text(ls.oidc_domains, { placeholder: 'example.com' }),
     oidc_new_accounts: newSel(ls.oidc_new_accounts),
+    oidc_match: matchSel(ls.oidc_match),
+    oidc_claim_username: text(ls.oidc_claim_username),
     oidc_claim_groups: text(ls.oidc_claim_groups, { placeholder: 'groups' }),
     oidc_groups_allowed: h('textarea', { rows: '3', spellcheck: false }, ls.oidc_groups_allowed || ''),
     oidc_single_logout: check(ls.oidc_single_logout),
@@ -3173,6 +3181,8 @@ function loginSettingsForm(ls) {
     proxy_name_header: text(ls.proxy_name_header),
     proxy_email_domain: text(ls.proxy_email_domain, { placeholder: 'example.com' }),
     proxy_trusted: text(ls.proxy_trusted, { placeholder: '127.0.0.1, 172.17.0.0/16' }),
+    proxy_match: matchSel(ls.proxy_match),
+    proxy_email_header: text(ls.proxy_email_header),
     proxy_new_accounts: newSel(ls.proxy_new_accounts),
   };
   const secretHelp = ls.oidc_secret_env ? t('loginset.secret_env') : ls.oidc_secret_set ? t('loginset.secret_set') : t('loginset.secret_help');
@@ -3197,6 +3207,8 @@ function loginSettingsForm(ls) {
       h('p', { class: 'help' }, t('loginset.redirect'), ' ', h('code', {}, ls.oidc_redirect_uri)),
       field(t('loginset.client_id'), f.oidc_client_id), field(t('loginset.secret'), f.oidc_client_secret, { help: secretHelp }),
       field(t('loginset.scopes'), f.oidc_scopes), field(t('loginset.claim_email'), f.oidc_claim_email), field(t('loginset.claim_name'), f.oidc_claim_name),
+      field(t('loginset.claim_username'), f.oidc_claim_username),
+      field(t('loginset.oidc_match'), f.oidc_match, { help: t('loginset.match_help') }),
       field(t('loginset.trust_email'), f.oidc_trust_email, { help: t('loginset.trust_email_help') }),
       field(t('loginset.domains'), f.oidc_domains, { help: t('loginset.domains_help') }),
       field(t('loginset.oidc_new'), f.oidc_new_accounts),
@@ -3208,7 +3220,8 @@ function loginSettingsForm(ls) {
     h('fieldset', {}, h('legend', {}, t('loginset.proxy')),
       field(t('loginset.proxy_enabled'), f.proxy_enabled, { help: t('loginset.proxy_help') }),
       field(t('loginset.proxy_trusted'), f.proxy_trusted, { help: t('loginset.proxy_trusted_help') }),
-      field(t('loginset.proxy_header'), f.proxy_header), field(t('loginset.proxy_name_header'), f.proxy_name_header),
+      field(t('loginset.proxy_header'), f.proxy_header), field(t('loginset.proxy_match'), f.proxy_match, { help: t('loginset.proxy_match_help') }),
+      field(t('loginset.proxy_name_header'), f.proxy_name_header), field(t('loginset.proxy_email_header'), f.proxy_email_header, { help: t('loginset.proxy_email_header_help') }),
       field(t('loginset.proxy_email_domain'), f.proxy_email_domain, { help: t('loginset.proxy_email_domain_help') }),
       field(t('loginset.proxy_new'), f.proxy_new_accounts)),
     err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));

@@ -17,6 +17,7 @@ type User struct {
 	ID        int64     `json:"id"`
 	Email     string    `json:"email"`
 	Name      string    `json:"name"`
+	Username  string    `json:"username"` // optional ("" = none)
 	Kind      string    `json:"kind"`
 	Lang      string    `json:"lang"`
 	Disabled  bool      `json:"disabled"`
@@ -55,7 +56,7 @@ func (s *Service) Users(ctx context.Context, p *Principal) ([]User, error) {
 	if err := needAdmin(p); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT u.id, u.email, u.name, u.kind, u.lang, u.disabled_at IS NOT NULL,
+	rows, err := s.Pool.Query(ctx, `SELECT u.id, u.email, u.name, coalesce(u.username, ''), u.kind, u.lang, u.disabled_at IS NOT NULL,
 		coalesce(array(SELECT group_id FROM user_groups g WHERE g.user_id=u.id ORDER BY 1), '{}'),
 		coalesce(array(SELECT role_id FROM role_members m WHERE m.user_id=u.id AND m.list_id IS NULL ORDER BY 1), '{}'), u.created_at, u.confirmed_at IS NOT NULL
 		FROM users u ORDER BY u.email LIMIT 5000`)
@@ -64,7 +65,7 @@ func (s *Service) Users(ctx context.Context, p *Principal) ([]User, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
-		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Roles, &u.Created, &u.Confirmed)
+		err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Username, &u.Kind, &u.Lang, &u.Disabled, &u.Groups, &u.Roles, &u.Created, &u.Confirmed)
 		return u, err
 	})
 }
@@ -73,6 +74,7 @@ func (s *Service) Users(ctx context.Context, p *Principal) ([]User, error) {
 type UserInput struct {
 	Email    string  `json:"email"`
 	Name     string  `json:"name"`
+	Username *string `json:"username,omitempty"` // missing: keep; "": remove
 	Lang     string  `json:"lang"`
 	Disabled bool    `json:"disabled"`
 	Groups   []int64 `json:"groups"`
@@ -105,7 +107,23 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 		return 0, err
 	}
 	in.Lang = cleanLang(in.Lang)
+	if in.Username != nil {
+		v, ok := ValidUsername(*in.Username)
+		if !ok {
+			return 0, apperr.BadRequest("err.username")
+		}
+		in.Username = &v
+	}
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+		if in.Username != nil && *in.Username != "" {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower($1) AND id<>$2)`, *in.Username, id).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return apperr.Conflict("err.username_taken")
+			}
+		}
 		created := false
 		if id == 0 {
 			email, err := NormEmail(in.Email)
@@ -132,6 +150,14 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 				if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
 					return err
 				}
+			}
+		}
+		if in.Username != nil {
+			if _, err := tx.Exec(ctx, `UPDATE users SET username=nullif($2,'') WHERE id=$1`, id, *in.Username); err != nil {
+				if db.IsUniqueViolation(err) {
+					return apperr.Conflict("err.username_taken")
+				}
+				return err
 			}
 		}
 		// only shared groups: private groups are kept as their owners set them

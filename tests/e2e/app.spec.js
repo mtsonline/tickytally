@@ -277,6 +277,16 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(menuBtn).toBeFocused();
   await menu(page, 'Verwaltung');
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  // every part starts folded; opened parts stay open in this tab (also after a reload)
+  const parts = page.locator('main button.fold');
+  await expect(parts).toHaveCount(11);
+  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gruppe anlegen' })).toBeHidden();
+  await checkA11y(page, 'admin folded');
+  for (const p of await parts.all()) await p.click();
+  await expect(page.locator('main button.fold[aria-expanded="false"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(11);
   await checkA11y(page, 'admin');
   await page.getByRole('button', { name: 'Gruppe anlegen' }).click();
   const dlg = page.getByRole('dialog');

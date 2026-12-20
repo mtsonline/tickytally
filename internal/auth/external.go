@@ -52,6 +52,10 @@ type LoginSettings struct {
 	OIDCSingleLogout bool   `json:"oidc_single_logout"`   // logging out also logs out at the provider
 	OIDCLogoutURI    string `json:"oidc_logout_uri"`      // post logout redirect URI to register (read only)
 	OIDCBackchannel  string `json:"oidc_backchannel_uri"` // back-channel logout URI to register (read only)
+	OIDCMatch        string `json:"oidc_match"`           // email | username: how an account is found the first time
+	OIDCClaimUser    string `json:"oidc_claim_username"`  // claim with the user name
+	ProxyMatch       string `json:"proxy_match"`          // email | username
+	ProxyEmailHeader string `json:"proxy_email_header"`   // header with the address (user names; optional)
 	ProxyEnabled     bool   `json:"proxy_enabled"`
 	ProxyHeader      string `json:"proxy_header"`
 	ProxyNameHeader  string `json:"proxy_name_header"`
@@ -63,14 +67,14 @@ type LoginSettings struct {
 const loginCols = `passkey_label_de, passkey_label_en, oidc_enabled, oidc_label_de, oidc_label_en, oidc_issuer, oidc_client_id,
 	oidc_client_secret, oidc_scopes, oidc_claim_email, oidc_claim_name, oidc_trust_email, oidc_domains, oidc_new_accounts,
 	proxy_enabled, proxy_header, proxy_name_header, proxy_email_domain, proxy_trusted, proxy_new_accounts,
-	oidc_claim_groups, oidc_groups_allowed, oidc_single_logout`
+	oidc_claim_groups, oidc_groups_allowed, oidc_single_logout, oidc_match, oidc_claim_username, proxy_match, proxy_email_header`
 
 func scanLogin(row pgx.Row) (LoginSettings, error) {
 	var l LoginSettings
 	err := row.Scan(&l.PasskeyLabelDE, &l.PasskeyLabelEN, &l.OIDCEnabled, &l.OIDCLabelDE, &l.OIDCLabelEN, &l.OIDCIssuer, &l.OIDCClientID,
 		&l.OIDCClientSecret, &l.OIDCScopes, &l.OIDCClaimEmail, &l.OIDCClaimName, &l.OIDCTrustEmail, &l.OIDCDomains, &l.OIDCNewAccounts,
 		&l.ProxyEnabled, &l.ProxyHeader, &l.ProxyNameHeader, &l.ProxyEmailDomain, &l.ProxyTrusted, &l.ProxyNewAccounts,
-		&l.OIDCClaimGroups, &l.OIDCGroupsAllow, &l.OIDCSingleLogout)
+		&l.OIDCClaimGroups, &l.OIDCGroupsAllow, &l.OIDCSingleLogout, &l.OIDCMatch, &l.OIDCClaimUser, &l.ProxyMatch, &l.ProxyEmailHeader)
 	return l, err
 }
 
@@ -168,6 +172,13 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 	if in.OIDCClaimName = strings.TrimSpace(in.OIDCClaimName); in.OIDCClaimName == "" {
 		in.OIDCClaimName = "name"
 	}
+	if in.OIDCClaimUser = strings.TrimSpace(in.OIDCClaimUser); in.OIDCClaimUser == "" {
+		in.OIDCClaimUser = "preferred_username"
+	}
+	validMatch := func(v string) bool { return v == "email" || v == "username" }
+	if !validMatch(in.OIDCMatch) || !validMatch(in.ProxyMatch) || !validLabel(in.OIDCClaimUser, 100) {
+		return apperr.BadRequest("err.bad_request")
+	}
 	if !validNew(in.OIDCNewAccounts) || !validNew(in.ProxyNewAccounts) {
 		return apperr.BadRequest("err.bad_request")
 	}
@@ -189,7 +200,7 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		len(in.OIDCClientSecret) > 2000 || !validLabel(in.OIDCDomains, 1000) || !validLabel(in.ProxyEmailDomain, 200) {
 		return apperr.BadRequest("err.bad_request")
 	}
-	for _, h := range []*string{&in.ProxyHeader, &in.ProxyNameHeader} {
+	for _, h := range []*string{&in.ProxyHeader, &in.ProxyNameHeader, &in.ProxyEmailHeader} {
 		*h = strings.TrimSpace(*h)
 		if len(*h) > 100 || strings.ContainsAny(*h, " :\r\n\t") {
 			return apperr.BadRequest("err.proxy_header")
@@ -219,12 +230,12 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 			oidc_label_en=$5, oidc_issuer=$6, oidc_client_id=$7, oidc_client_secret=$8, oidc_scopes=$9, oidc_claim_email=$10,
 			oidc_claim_name=$11, oidc_trust_email=$12, oidc_domains=$13, oidc_new_accounts=$14, proxy_enabled=$15, proxy_header=$16,
 			proxy_name_header=$17, proxy_email_domain=$18, proxy_trusted=$19, proxy_new_accounts=$20, oidc_claim_groups=$21,
-			oidc_groups_allowed=$22, oidc_single_logout=$23`,
+			oidc_groups_allowed=$22, oidc_single_logout=$23, oidc_match=$24, oidc_claim_username=$25, proxy_match=$26, proxy_email_header=$27`,
 			strings.TrimSpace(in.PasskeyLabelDE), strings.TrimSpace(in.PasskeyLabelEN), in.OIDCEnabled, strings.TrimSpace(in.OIDCLabelDE),
 			strings.TrimSpace(in.OIDCLabelEN), in.OIDCIssuer, in.OIDCClientID, secret, in.OIDCScopes, in.OIDCClaimEmail,
 			in.OIDCClaimName, in.OIDCTrustEmail, strings.Join(domains(in.OIDCDomains), ", "), in.OIDCNewAccounts, in.ProxyEnabled,
 			in.ProxyHeader, in.ProxyNameHeader, in.ProxyEmailDomain, strings.TrimSpace(in.ProxyTrusted), in.ProxyNewAccounts,
-			in.OIDCClaimGroups, in.OIDCGroupsAllow, in.OIDCSingleLogout); err != nil {
+			in.OIDCClaimGroups, in.OIDCGroupsAllow, in.OIDCSingleLogout, in.OIDCMatch, in.OIDCClaimUser, in.ProxyMatch, in.ProxyEmailHeader); err != nil {
 			return err
 		}
 		s.oidcCache.reset()
@@ -409,6 +420,7 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 	}
 	email, _ := claims[l.OIDCClaimEmail].(string)
 	name, _ := claims[l.OIDCClaimName].(string)
+	username, _ := claims[l.OIDCClaimUser].(string)
 	verified := l.OIDCTrustEmail
 	switch v := claims["email_verified"].(type) {
 	case bool:
@@ -418,7 +430,7 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 	}
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
 		uid, e := s.externalUser(ctx, tx, external{provider: "oidc:" + idt.Issuer, subject: idt.Subject, email: email, name: name,
-			verified: verified, domains: domains(l.OIDCDomains), newAccounts: l.OIDCNewAccounts, via: "oidc"})
+			username: username, match: l.OIDCMatch, verified: verified, domains: domains(l.OIDCDomains), newAccounts: l.OIDCNewAccounts, via: "oidc"})
 		if e != nil {
 			return e
 		}
@@ -466,12 +478,26 @@ func (s *Service) ProxyLogin(ctx context.Context, remoteAddr string, header http
 	if user == "" || len(user) > 254 {
 		return "", apperr.Unauthorized("err.proxy_no_user")
 	}
-	email := strings.ToLower(user)
-	if !strings.Contains(email, "@") {
-		if l.ProxyEmailDomain == "" {
-			return "", apperr.Unauthorized("err.proxy_no_user")
+	x := external{provider: "proxy", verified: true, newAccounts: l.ProxyNewAccounts, via: "proxy", match: l.ProxyMatch}
+	if l.ProxyEmailHeader != "" {
+		x.email = strings.ToLower(strings.TrimSpace(header.Get(l.ProxyEmailHeader)))
+	}
+	if l.ProxyMatch == "username" {
+		// the header names a user name; the address comes from its own header or the domain
+		x.username, x.subject = user, "user:"+strings.ToLower(user)
+		if x.email == "" && l.ProxyEmailDomain != "" && !strings.Contains(user, "@") {
+			x.email = strings.ToLower(user) + "@" + l.ProxyEmailDomain
 		}
-		email += "@" + l.ProxyEmailDomain
+	} else {
+		email := strings.ToLower(user)
+		if !strings.Contains(email, "@") {
+			if l.ProxyEmailDomain == "" {
+				return "", apperr.Unauthorized("err.proxy_no_user")
+			}
+			x.username = user // a user name in the header: kept as the account's user name
+			email += "@" + l.ProxyEmailDomain
+		}
+		x.email, x.subject = email, email
 	}
 	name := ""
 	if l.ProxyNameHeader != "" {
@@ -479,8 +505,8 @@ func (s *Service) ProxyLogin(ctx context.Context, remoteAddr string, header http
 	}
 	var session string
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		uid, e := s.externalUser(ctx, tx, external{provider: "proxy", subject: email, email: email, name: name,
-			verified: true, newAccounts: l.ProxyNewAccounts, via: "proxy"})
+		x.name = name
+		uid, e := s.externalUser(ctx, tx, x)
 		if e != nil {
 			return e
 		}
@@ -503,6 +529,8 @@ func trusted(a netip.Addr, nets []netip.Prefix) bool {
 
 type external struct {
 	provider, subject, email, name string
+	username                       string   // optional user name of the provider
+	match                          string   // email (default) | username: how an unlinked account is found
 	verified                       bool     // the provider confirms the address
 	domains                        []string // allowed mail domains (empty: all)
 	newAccounts                    string   // none | guest | user
@@ -510,10 +538,27 @@ type external struct {
 }
 
 // externalUser finds or creates the account of an external login: first by
-// the stored link to the provider, then by the confirmed mail address (the
-// link is stored then), else a new account if the settings allow it.
-// Disabled and deleted accounts are refused.
+// the stored link to the provider, then by the confirmed mail address or,
+// with match "username", by the user name (the link is stored then), else a
+// new account if the settings allow it. Disabled and deleted accounts are
+// refused. A user name of the provider is kept if the account has none yet.
 func (s *Service) externalUser(ctx context.Context, tx pgx.Tx, x external) (int64, error) {
+	uname, okName := ValidUsername(x.username)
+	if !okName {
+		uname = ""
+	}
+	if x.match == "username" && uname == "" {
+		slog.Warn("external login without a user name", "via", x.via)
+		return 0, apperr.Forbidden("err.external_username")
+	}
+	uid, err := s.externalAccount(ctx, tx, x, uname)
+	if err != nil || uname == "" {
+		return uid, err
+	}
+	return uid, keepUsername(ctx, tx, uid, uname)
+}
+
+func (s *Service) externalAccount(ctx context.Context, tx pgx.Tx, x external, uname string) (int64, error) {
 	var uid int64
 	var disabled bool
 	err := tx.QueryRow(ctx, `SELECT u.id, u.disabled_at IS NOT NULL OR u.kind='deleted' FROM user_identities i JOIN users u ON u.id=i.user_id
@@ -527,6 +572,25 @@ func (s *Service) externalUser(ctx context.Context, tx pgx.Tx, x external) (int6
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
+	}
+	if x.match == "username" {
+		err = tx.QueryRow(ctx, `SELECT id, disabled_at IS NOT NULL FROM users WHERE lower(username)=lower($1) AND kind<>'deleted'`, uname).Scan(&uid, &disabled)
+		switch {
+		case err == nil && disabled:
+			return 0, apperr.Forbidden("err.disabled")
+		case err == nil:
+			return uid, s.linkIdentity(ctx, tx, x, uid)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return 0, err
+		}
+		// no account with this user name: on with the address (an account made by hand
+		// without user name, or a new one); without an address there is nothing more
+		if strings.TrimSpace(x.email) == "" {
+			if x.newAccounts == "user" || x.newAccounts == "guest" {
+				return 0, apperr.Forbidden("err.external_new_email")
+			}
+			return 0, apperr.Forbidden("err.external_no_account")
+		}
 	}
 	email, err := NormEmail(x.email)
 	if err != nil || !x.verified {
@@ -564,10 +628,14 @@ func (s *Service) externalUser(ctx context.Context, tx pgx.Tx, x external) (int6
 	case disabled:
 		return 0, apperr.Forbidden("err.disabled")
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1,$2,$3)`, x.provider, x.subject, uid); err != nil {
-		return 0, err
+	return uid, s.linkIdentity(ctx, tx, x, uid)
+}
+
+func (s *Service) linkIdentity(ctx context.Context, tx pgx.Tx, x external, uid int64) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1,$2,$3)`, x.provider, x.subject, uid); err != nil {
+		return err
 	}
-	return uid, audit.Log(ctx, tx, uid, "user.identity_link", "user", uid, nil, map[string]any{"provider": x.provider, "via": x.via})
+	return audit.Log(ctx, tx, uid, "user.identity_link", "user", uid, nil, map[string]any{"provider": x.provider, "via": x.via})
 }
 
 func isLoopback(h string) bool { return h == "localhost" || h == "127.0.0.1" || h == "::1" }
