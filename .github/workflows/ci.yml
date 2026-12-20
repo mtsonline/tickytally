@@ -76,6 +76,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: lts/*, cache: npm }
       - run: npm ci
+      - name: one version number everywhere (VERSION, index.html, app.js, sw.js)
+        run: node tools/release.mjs --check
       - name: known vulnerabilities in npm packages (npm audit)
         run: npm audit --audit-level=low
       - run: npx playwright install --with-deps chromium
@@ -95,5 +97,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: docker build --build-arg VERSION=${{ github.sha }} -t tickytally:ci .
+      - run: docker build --build-arg VERSION="$(cat VERSION)+${GITHUB_SHA::7}" -t tickytally:ci .
       - run: docker run --rm tickytally:ci version

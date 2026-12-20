@@ -1,16 +1,20 @@
 # Publishes the image to ghcr.io after every green push to main (tags: latest and the commit).
+# A release tag vX.Y.Z (must match the file VERSION) adds the tags X.Y.Z, X.Y and X to the image
+# already built for that commit; latest stays as it is.
 name: Docker publish
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  push:
+    tags: ['v*.*.*']
 permissions:
   contents: read
   packages: write
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -22,6 +26,27 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           img=ghcr.io/${GITHUB_REPOSITORY,,}
-          docker build --build-arg VERSION="$SHA" -t "$img:latest" -t "$img:$SHA" .
+          docker build --build-arg VERSION="$(cat VERSION)+${SHA::7}" --label org.opencontainers.image.revision="$SHA" \
+            -t "$img:latest" -t "$img:$SHA" .
           docker push "$img:latest"
           docker push "$img:$SHA"
+
+  release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Tag the image of this commit with the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v=$(cat VERSION)
+          [[ "$TAG" == "v$v" && "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG does not match VERSION $v"; exit 1; }
+          img=ghcr.io/${GITHUB_REPOSITORY,,}
+          # the commit must be on main and its image published (green CI); wait up to 30 minutes
+          for i in $(seq 60); do docker buildx imagetools inspect "$img:$GITHUB_SHA" >/dev/null 2>&1 && break; sleep 30; done
+          docker buildx imagetools inspect "$img:$GITHUB_SHA" >/dev/null || { echo "no image for $GITHUB_SHA"; exit 1; }
+          IFS=. read -r ma mi pa <<< "$v"
+          docker buildx imagetools create -t "$img:$v" -t "$img:$ma.$mi" -t "$img:$ma" "$img:$GITHUB_SHA"

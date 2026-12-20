@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=65';
-import { api, get, post, put, del, ApiError } from './api.js?v=65';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=65';
-import * as passkey from './passkey.js?v=65';
-import * as notify from './notify.js?v=65';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.6.6';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.6.6';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.6.6';
+import * as passkey from './passkey.js?v=0.6.6';
+import * as notify from './notify.js?v=0.6.6';
 
-export const APP_VERSION = '65';
+export const APP_VERSION = '0.6.6';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2606,7 +2606,9 @@ function helpView() {
 
 /** Short facts about the app: versions, licence, source. */
 function aboutView() {
-  const server = (state.site.version || '').slice(0, 7) || t('about.unknown');
+  // X.Y.Z+commit from the image; older images only had the commit
+  const sv = state.site.version || '';
+  const server = (sv.includes('.') ? sv : sv.slice(0, 7)) || t('about.unknown');
   page(t('about.title'), h('p', {}, t('about.text')),
     h('dl', { class: 'about' },
       h('dt', {}, t('about.version')), h('dd', {}, APP_VERSION),

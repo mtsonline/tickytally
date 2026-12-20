@@ -130,7 +130,7 @@ test('guide in the menu is accessible', async ({ page }) => {
   await page.evaluate(() => sessionStorage.setItem('tt-updated', '1'));
   await page.reload();
   const upd = page.getByRole('dialog', { name: 'Tickytally aktualisiert' });
-  await expect(upd).toContainText(/wurde auf Version \d+ aktualisiert/);
+  await expect(upd).toContainText(/wurde auf Version \d+\.\d+\.\d+ aktualisiert/);
   await expect(upd.getByRole('button', { name: 'OK' })).toBeFocused(); // a reaction is expected: the focus is there
   await checkA11y(page, 'updated dialog');
   await upd.getByRole('button', { name: 'OK' }).click();
@@ -141,7 +141,7 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(upd).toHaveCount(0); // same version again: nothing
   await page.evaluate(() => localStorage.setItem('tt-version', '1'));
   await page.reload();
-  await expect(upd).toContainText(/wurde auf Version \d+ aktualisiert/);
+  await expect(upd).toContainText(/wurde auf Version \d+\.\d+\.\d+ aktualisiert/);
   await upd.getByRole('button', { name: 'OK' }).click();
   await expect(upd).toBeHidden();
   // a tapped notification while the app is open shows its page; foreign addresses are ignored
