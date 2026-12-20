@@ -35,6 +35,9 @@ a { color: var(--accent); text-underline-offset: .15em; }
 .brand { display: inline-flex; align-items: center; gap: .5rem; font-weight: 750; font-size: 1.25rem; color: var(--text); text-decoration: none; min-height: 44px; }
 .brand-logo { height: 32px; width: auto; max-width: 10rem; object-fit: contain; }
 .login-logo { display: block; width: min(200px, 50vw); height: auto; max-height: 200px; object-fit: contain; margin: 1.5rem auto 0; }
+.todo-empty { text-align: center; margin: 1rem 0 1.5rem; }
+.todo-empty .empty-logo { display: block; width: min(200px, 40vw); height: auto; max-height: 200px; object-fit: contain; margin: 0 auto 1rem; }
+.todo-empty .new-list { display: inline-block; text-align: start; }
 /* Menü: eingeklappte Seitenleiste links (wie Notenscanner) */
 .menu-btn, .icon-btn { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; min-width: 44px; justify-content: center;
   padding: .25rem .8rem; font: inherit; font-weight: 650; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }

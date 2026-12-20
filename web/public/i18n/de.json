@@ -1118,7 +1118,7 @@
  "template.title": "Meine Vorlagen",
  "template.use": "Neue Liste daraus",
  "todo.answer": "Terminvorschläge noch nicht beantwortet",
- "todo.empty": "Gerade ist nichts für dich offen.",
+ "todo.empty": "Alles erledigt: Gerade ist nichts für dich offen.",
  "todo.items_1": "1 Punkt für dich offen",
  "todo.items_n": "{n} Punkte für dich offen",
  "todo.signup": "Du hast dich noch nicht eingetragen",

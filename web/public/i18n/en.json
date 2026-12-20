@@ -1118,7 +1118,7 @@
  "template.title": "My templates",
  "template.use": "New list from it",
  "todo.answer": "Proposed dates not answered yet",
- "todo.empty": "Nothing is open for you right now.",
+ "todo.empty": "All done: nothing is open for you right now.",
  "todo.items_1": "1 point open for you",
  "todo.items_n": "{n} points open for you",
  "todo.signup": "You have not signed up yet",
