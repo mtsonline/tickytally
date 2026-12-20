@@ -213,7 +213,7 @@ var traps = []trap{
 		ID: "external.domains", About: "addresses outside the allowed domains can log in",
 		File: "internal/auth/external.go",
 		Old:  "\t\t\tok = ok || dom == d",
-		New:  "\t\t\tok = ok || d != \"\"",
+		New:  "\t\t\tok = ok || len(dom+d) > 0",
 		Pkg:  srv, Tests: "^TestOIDCLogin$",
 	},
 	{
@@ -248,7 +248,7 @@ var traps = []trap{
 		ID: "proxy.untrusted", About: "anybody can log in by sending the proxy header",
 		File: "internal/auth/external.go",
 		Old:  "if err != nil || perr != nil || !trusted(addr.Unmap(), nets) {",
-		New:  "if perr != nil {",
+		New:  "if err != nil || perr != nil || (!trusted(addr.Unmap(), nets) && false) {",
 		Pkg:  srv, Tests: "^TestProxyLogin$",
 	},
 }

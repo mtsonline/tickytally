@@ -250,6 +250,11 @@ func TestOIDCLogin(t *testing.T) {
 	idp.codes["c1"] = idpCode{challenge: q.Get("code_challenge"), nonce: q.Get("nonce")}
 	vh := *victim.hc
 	vh.CheckRedirect = hc.CheckRedirect
+	res, err = vh.Get(e.srv.URL + "/api/v1/auth/oidc/start") // the victim has a login of its own running
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
 	res, err = vh.Get(e.srv.URL + "/api/v1/auth/oidc/callback?code=c1&state=" + url.QueryEscape(q.Get("state")))
 	if err != nil {
 		t.Fatal(err)
