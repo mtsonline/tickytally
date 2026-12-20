@@ -59,6 +59,7 @@ func TestAPIDocs(t *testing.T) {
 	var key struct{ Token string }
 	a.must("POST", "/me/apikeys", map[string]string{"name": "docs"}, &key, 201)
 	cmd := exec.Command("bash", "-c", script.String()) // #nosec G204 -- the script is docs/api.md of this repository
+	cmd.Dir = t.TempDir()                              // files the examples download (-o …) stay out of the repository
 	cmd.Env = append(os.Environ(),
 		"H=Authorization: Bearer "+key.Token,
 		"B="+e.srv.URL+"/api/v1",
