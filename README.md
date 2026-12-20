@@ -161,8 +161,15 @@ Voraussetzungen: Go (neueste Version), Node.js LTS, PostgreSQL (neueste Version)
 export TT_TEST_DATABASE_URL='postgres://tt:tt@localhost:5432/tt?sslmode=disable'  # darf Datenbanken anlegen
 npm ci && npx playwright install chromium
 scripts/precheck.sh        # gofmt, go vet, Go-Tests (echtes PostgreSQL), Browser-Tests mit axe
-node tools/release.mjs     # neue Version der Oberfläche (Cache-Busting, Service Worker)
+node tools/release.mjs     # nächste Version (patch); auch minor, major oder X.Y.Z
 ```
+
+**Versionen:** Die Nummer folgt [SemVer](https://semver.org/lang/de/) und steht in `VERSION`.
+`tools/release.mjs` erhöht sie und trägt sie in Oberfläche und Service Worker ein (neue Nummer = neuer
+Zwischenspeicher, die App aktualisiert sich selbst); der Server bekommt sie beim Docker-Build als
+`X.Y.Z+Commit`. `patch` für Fehlerbehebungen, `minor` für neue Funktionen, `major` für Inkompatibles.
+Ein Release-Tag `vX.Y.Z` (passend zu `VERSION`) gibt dem schon veröffentlichten Image dieses Commits
+zusätzlich die Kennungen `X.Y.Z`, `X.Y` und `X`; `latest` folgt weiter `main`.
 
 Die Browser-Tests prüfen ganze Abläufe (Mail-Link, Passkey mit virtuellem Authenticator, Liste anlegen,
 eintragen, bearbeiten, exportieren, Gast ohne Konto, Verwaltung) und jede Ansicht mit axe nach WCAG 2.2 AA,

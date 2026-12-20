@@ -1,28 +1,57 @@
-// Neue Version setzen: node tools/release.mjs [Nummer]
-// Schreibt die Nummer in index.html, app.js und sw.js und hängt sie als ?v=… an die eigenen
-// Dateiadressen, damit kein Zwischenspeicher alte und neue Dateien mischt (wie im Notenscanner).
+// Neue Version setzen: node tools/release.mjs [patch|minor|major|X.Y.Z]   (ohne Angabe: patch)
+// Die Versionsnummer (SemVer) steht in VERSION. Das Skript erhöht sie, schreibt sie in index.html,
+// app.js und sw.js und hängt sie als ?v=… an die eigenen Dateiadressen, damit kein Zwischenspeicher
+// alte und neue Dateien mischt (wie im Notenscanner). Der Server bekommt sie beim Docker-Build.
+//   patch: Fehlerbehebung und kleine Änderungen   minor: neue Funktionen   major: Inkompatibles
+// node tools/release.mjs --check prüft nur, ob alle Stellen dieselbe Nummer tragen (Exit-Code 1 sonst).
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const pub = new URL('../web/public/', import.meta.url).pathname;
-const current = /APP_VERSION = '(\d+)'/.exec(readFileSync(join(pub, 'js/app.js'), 'utf8'))[1];
-const v = process.argv[2] || String(Number(current) + 1);
-if (!/^\d+$/.test(v)) throw new Error('Version must be a number');
+const root = new URL('../', import.meta.url).pathname;
+const pub = join(root, 'web/public');
+const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+// accepts the former plain numbers (v64) too, so the switch to SemVer rewrites them
+const num = String.raw`(?:\d+\.\d+\.\d+|\d+)`;
+const current = readFileSync(join(root, 'VERSION'), 'utf8').trim();
+if (!semver.test(current)) throw new Error(`VERSION is not X.Y.Z: ${current}`);
+
+if (process.argv[2] === '--check') {
+  const found = [
+    ['index.html', new RegExp(`<meta name="app-version" content="(${num})">`)],
+    ['js/app.js', new RegExp(`APP_VERSION = '(${num})'`)],
+    ['sw.js', new RegExp(`const VERSION = 'tickytally-v(${num})'`)],
+  ].map(([f, re]) => [f, (re.exec(readFileSync(join(pub, f), 'utf8')) || [])[1]]);
+  const wrong = found.filter(([, v]) => v !== current);
+  for (const [f, v] of wrong) console.error(`${f}: ${v ?? 'no version'} instead of ${current} (run node tools/release.mjs ${current})`);
+  process.exit(wrong.length ? 1 : 0);
+}
+
+const arg = process.argv[2] || 'patch';
+let v;
+if (semver.test(arg)) v = arg;
+else {
+  let [ma, mi, pa] = current.split('.').map(Number);
+  if (arg === 'major') { ma++; mi = 0; pa = 0; } else if (arg === 'minor') { mi++; pa = 0; } else if (arg === 'patch') pa++;
+  else throw new Error('Usage: node tools/release.mjs [patch|minor|major|X.Y.Z|--check]');
+  v = `${ma}.${mi}.${pa}`;
+}
 
 function edit(file, fn) {
-  const p = join(pub, file);
+  const p = join(root, file);
   const before = readFileSync(p, 'utf8');
   const after = fn(before);
   if (after !== before) { writeFileSync(p, after); console.log('✓', file); }
 }
 
-edit('index.html', s => s.replace(/\?v=\d+/g, `?v=${v}`).replace(/<meta name="app-version" content="\d+">/, `<meta name="app-version" content="${v}">`));
+edit('VERSION', () => v + '\n');
+edit('web/public/index.html', s => s.replace(new RegExp(`\\?v=${num}`, 'g'), `?v=${v}`)
+  .replace(new RegExp(`<meta name="app-version" content="${num}">`), `<meta name="app-version" content="${v}">`));
 for (const f of readdirSync(join(pub, 'js'))) {
-  edit('js/' + f, s => {
-    s = s.replace(/(from\s+['"]\.\/[\w.-]+\.js)(\?v=\d+)?(['"])/g, `$1?v=${v}$3`);
-    if (f === 'app.js') s = s.replace(/APP_VERSION = '\d+'/, `APP_VERSION = '${v}'`);
+  edit('web/public/js/' + f, s => {
+    s = s.replace(new RegExp(String.raw`(from\s+['"]\.\/[\w.-]+\.js)(\?v=${num})?(['"])`, 'g'), `$1?v=${v}$3`);
+    if (f === 'app.js') s = s.replace(new RegExp(`APP_VERSION = '${num}'`), `APP_VERSION = '${v}'`);
     return s;
   });
 }
-edit('sw.js', s => s.replace(/const VERSION = 'tickytally-v\d+'/, `const VERSION = 'tickytally-v${v}'`));
+edit('web/public/sw.js', s => s.replace(new RegExp(`const VERSION = 'tickytally-v${num}'`), `const VERSION = 'tickytally-v${v}'`));
 console.log(`Version ${v} gesetzt.`);

@@ -78,6 +78,10 @@ Passkey-Knopfs im Admin frei einstellbar.
     oder Benutzername; Anbieter setzt Benutzernamen nur, wenn das Konto keinen hat und niemand sonst ihn hat.
   - LDAP `attr_username`; vergebener Name -> Hinweis `username_taken`, ungültiger -> `username_invalid`.
   - Test TestUsername, 4 neue Fallen (51 insgesamt), docs/api.md, README, Anleitung s10. Nächste Migration 0028.
+- PR 79 (Benutzername) gemergt. PR 80: Anleitung als Akkordeon (Martin 13:46 freigegeben), Satz zu OIDC-Gruppen.
+- Branch `versionsnummer` (Martin 13:57): SemVer in `VERSION`, alte Zählung aufgeteilt (v64 = 0.6.4, v65 = 0.6.5),
+  Start 0.6.6, Release v1.0.0 später (Release-Text vorher Martin zeigen). release.mjs patch|minor|major|X.Y.Z,
+  `--check` in Precheck und CI; Server-Version X.Y.Z+Commit; Tag vX.Y.Z -> Image-Kennungen X.Y.Z, X.Y, X.
 
 ## Als Nächstes
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
