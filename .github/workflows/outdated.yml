@@ -1,0 +1,21 @@
+# Daily check that every component is on its newest stable version (Go
+# toolchain, Go modules, npm packages of the browser tests). Renovate updates
+# them automatically; this job fails when an update is stuck for more than
+# 7 days (e.g. a Renovate pull request with failing CI), so nothing stays
+# outdated. (Template: enterpriseWiki.)
+name: Outdated components
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  outdated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version-file: go.mod }
+      - name: newest stable versions
+        run: go run ./tools/outdated

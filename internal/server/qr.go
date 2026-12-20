@@ -37,7 +37,7 @@ func (s *Server) listQR(w http.ResponseWriter, r *http.Request) error {
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", `attachment; filename="tickytally-qr.svg"`)
 	}
-	_, err = w.Write([]byte(svg))
+	_, err = w.Write([]byte(svg)) // #nosec G705 -- generated QR code: only rectangles, no text from the request
 	return err
 }
 

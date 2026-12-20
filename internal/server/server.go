@@ -603,7 +603,7 @@ func (s *Server) setSession(w http.ResponseWriter, r *http.Request, token string
 	if age <= 0 {
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		Secure: s.Auth.BaseURL.Scheme == "https", MaxAge: int(age.Seconds()),
 	})
@@ -613,7 +613,7 @@ func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request, p *auth.Princ
 	if err := s.Auth.LogoutAll(r.Context(), p); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -672,7 +672,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if c, err := r.Cookie(cookieName); err == nil {
 		_ = s.Auth.Logout(r.Context(), c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1289,7 +1289,7 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	if err := s.Auth.DeleteSelf(r.Context(), p, in.Confirm); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -1547,7 +1547,7 @@ func writeICS(w http.ResponseWriter, ics, name string) error {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	_, err := w.Write([]byte(ics))
+	_, err := w.Write([]byte(ics)) // #nosec G705 -- text/calendar as attachment (nosniff), values escaped by the calendar writer
 	return err
 }
 

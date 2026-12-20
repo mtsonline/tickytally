@@ -150,7 +150,7 @@ func serve(ctx context.Context) error {
 		TrustProxy: cfg.TrustProxy, Wake: wake, Push: a.push}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
-	go func() {
+	go func() { // #nosec G118 -- shutdown after the signal: the request contexts are already gone
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
