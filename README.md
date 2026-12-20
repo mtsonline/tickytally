@@ -150,6 +150,13 @@ Die Browser-Tests prüfen ganze Abläufe (Mail-Link, Passkey mit virtuellem Auth
 eintragen, bearbeiten, exportieren, Gast ohne Konto, Verwaltung) und jede Ansicht mit axe nach WCAG 2.2 AA,
 auch im Dunkelmodus, auf Englisch und mit 320 px Breite.
 
+Die CI (GitHub Actions) prüft jeden Pull Request: gofmt, go vet, Go-Tests mit Race-Detector und echtem
+PostgreSQL, bekannte Schwachstellen (govulncheck, npm audit), statische Sicherheitsanalyse (gosec),
+Mindestalter neuer npm-Versionen (`tools/releaseage`), Browser-Tests und den Docker-Build; `main` ist
+geschützt und nimmt nur Pull Requests mit grüner CI. Renovate hält alle Abhängigkeiten aktuell (täglich,
+Sicherheitsupdates sofort, automatisch gemergt bei grüner CI). Täglich prüfen außerdem
+`tools/outdated` (nichts bleibt veraltet) und „Renovate watch“ (hängende Renovate-Pull-Requests als Issue).
+
 ## Aufbau
 
 ```

@@ -89,7 +89,10 @@ func encryptWith(ua *ecdh.PublicKey, authSecret, plaintext, salt []byte, as *ecd
 	out := make([]byte, 0, 16+4+1+len(asPublic)+len(plaintext)+1+gcm.Overhead())
 	out = append(out, salt...)
 	out = binary.BigEndian.AppendUint32(out, recordSize)
-	out = append(out, byte(len(asPublic)))
+	if len(asPublic) > 255 { // the key id length is one byte (RFC 8188); P-256 keys have 65
+		return nil, errors.New("push: server key too long")
+	}
+	out = append(out, byte(len(asPublic))) // #nosec G115 -- checked above
 	out = append(out, asPublic...)
 	padded := append(append([]byte{}, plaintext...), 0x02) // 0x02: last record, no padding
 	return gcm.Seal(out, nonce, padded, nil), nil

@@ -396,7 +396,7 @@ func (s *Service) deliver(ctx context.Context, key *ecdsa.PrivateKey, d device, 
 		slog.Warn("push: not sent", "device", d.id, "err", err)
 		return retry
 	}
-	res.Body.Close()
+	_ = res.Body.Close() // only the status counts
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
 		slog.Info("push sent", "device", d.id)

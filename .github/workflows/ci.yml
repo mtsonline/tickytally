@@ -28,6 +28,20 @@ jobs:
       - run: go test -race -count=1 ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: static security analysis (gosec)
+        run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-generated ./...
+      # Renovate and npm (.npmrc) wait 3 days before a new version comes in;
+      # this checks every lock file change again. Security fixes named in the
+      # GitHub Advisory Database pass at once.
+      - name: new npm package versions are at least 3 days old
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show FETCH_HEAD:package-lock.json > /tmp/old-lock.json
+          go run ./tools/releaseage -old /tmp/old-lock.json -new package-lock.json
 
   e2e:
     name: Browser tests (Playwright, axe WCAG 2.2 AA)
@@ -47,6 +61,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: lts/*, cache: npm }
       - run: npm ci
+      - name: known vulnerabilities in npm packages (npm audit)
+        run: npm audit --audit-level=low
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - if: failure()
