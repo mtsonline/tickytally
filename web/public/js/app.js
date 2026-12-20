@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=61';
-import { api, get, post, put, del, ApiError } from './api.js?v=61';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=61';
-import * as passkey from './passkey.js?v=61';
-import * as notify from './notify.js?v=61';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=62';
+import { api, get, post, put, del, ApiError } from './api.js?v=62';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=62';
+import * as passkey from './passkey.js?v=62';
+import * as notify from './notify.js?v=62';
 
-export const APP_VERSION = '61';
+export const APP_VERSION = '62';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -447,8 +447,16 @@ async function overview() {
     h('h2', {}, t('todo.title'), ' ', h('span', { class: 'muted' }, `(${todo.length})`)),
     todo.length ? h('ul', { class: 'cards' }, todo.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title),
       h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : ''))))
-      : h('p', { class: 'muted' }, t('todo.empty'))),
+      : emptyOverview()),
     h('p', {}, h('a', { href: '#/lists' }, t('overview.all_lists'))));
+}
+
+/** Nothing open: the big logo (decoration only, empty alt text), a short sentence and "New list". */
+function emptyOverview() {
+  const b = state.site?.brand || {};
+  return h('div', { class: 'todo-empty' },
+    h('img', { class: 'empty-logo', src: b.logo ? `logo.png?v=${b.logo}` : `icons/logo.svg?v=${APP_VERSION}`, alt: '', width: '200', height: '200' }),
+    h('p', {}, t('todo.empty')), newListBox());
 }
 
 /** All lists I can see, with search and filter. */
@@ -3249,10 +3257,15 @@ function applyUpdate() {
   location.reload();
 }
 
-/** After an update: a dialog with heading says which version now runs; the focus is on "OK". */
+/** After an update: a dialog with heading says which version now runs; the focus is on "OK".
+ * Also when the new version came with a reload by hand (F5) or in a new tab: the device keeps
+ * the last version it showed. The first start on a device shows nothing. */
 function showUpdated() {
-  if (sessionStorage.getItem('tt-updated') !== '1') return;
+  const reloaded = sessionStorage.getItem('tt-updated') === '1';
   sessionStorage.removeItem('tt-updated');
+  let seen = null;
+  try { seen = localStorage.getItem('tt-version'); localStorage.setItem('tt-version', String(APP_VERSION)); } catch { /* storage off */ }
+  if (!reloaded && (seen === null || seen === String(APP_VERSION))) return;
   const dlg = dialog(t('update.done_title'), [h('p', {}, t('update.done', { version: APP_VERSION }))],
     [h('button', { class: 'btn primary', onclick: () => dlg.close() }, t('update.ok'))]);
   dlg.addEventListener('close', () => setTimeout(() => main().focus()));

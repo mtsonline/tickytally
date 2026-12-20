@@ -122,6 +122,14 @@ test('guide in the menu is accessible', async ({ page }) => {
   await upd.getByRole('button', { name: 'OK' }).click();
   await expect(upd).toBeHidden();
   await expect(page.locator('main')).toBeFocused();
+  // a new version loaded by hand (F5): the device still knows the older one, so the dialog comes too
+  await page.reload();
+  await expect(upd).toHaveCount(0); // same version again: nothing
+  await page.evaluate(() => localStorage.setItem('tt-version', '1'));
+  await page.reload();
+  await expect(upd).toContainText(/wurde auf Version \d+ aktualisiert/);
+  await upd.getByRole('button', { name: 'OK' }).click();
+  await expect(upd).toBeHidden();
   // a tapped notification while the app is open shows its page; foreign addresses are ignored
   const sendOpen = (url) => page.evaluate((u) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open', url: u } })), url);
   await sendOpen('https://evil.example.com/#/help');
@@ -256,7 +264,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('link', { name: 'Übersicht' })).toBeFocused();
   // "Neue Liste" opens the list types in alphabetical order
-  const newList = page.getByRole('button', { name: 'Neue Liste' });
+  const newList = page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('button', { name: 'Neue Liste' });
   await expect(newList).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('link', { name: 'Neue Anmeldeliste' })).toBeHidden();
   await newList.click();
@@ -436,6 +444,11 @@ test('admin creates a group and a user', async ({ page, browser }) => {
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {
   await loginByMail(page, 'admin@example.com');
+  // nothing open yet: the big logo as decoration (empty alt text), a sentence and "New list"
+  const empty = page.locator('.todo-empty');
+  await expect(empty.getByText('Alles erledigt: Gerade ist nichts für dich offen.')).toBeVisible();
+  await expect(empty.locator('img')).toHaveAttribute('alt', '');
+  await expect(empty.getByRole('button', { name: 'Neue Liste' })).toBeVisible();
   await checkA11y(page, 'home');
   await menu(page, 'Neue Anmeldeliste');
   await expect(page.getByRole('heading', { level: 1, name: 'Neue Anmeldeliste' })).toBeVisible();
