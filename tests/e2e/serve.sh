@@ -9,5 +9,8 @@ rm -rf "${TT_E2E_MAILDIR:-/tmp/tt-e2e-mail}"
 export TT_DATABASE_URL="$DB_URL" TT_BASE_URL="http://localhost:8091" TT_LISTEN="localhost:8091" \
   TT_SMTP_URL="file://${TT_E2E_MAILDIR:-/tmp/tt-e2e-mail}" TT_MAIL_FROM="Tickytally <noreply@example.com>"
 go build -o /tmp/tickytally-e2e ./cmd/tickytally
+# OpenID provider for the login test, on 127.0.0.1:8092 (another site than localhost)
+go build -o /tmp/tt-fakeidp ./tests/e2e/fakeidp
+/tmp/tt-fakeidp &
 /tmp/tickytally-e2e admin admin@example.com "Ada Admin"
 exec /tmp/tickytally-e2e serve

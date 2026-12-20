@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"strings"
@@ -92,6 +93,11 @@ type Service struct {
 	BaseURL      *url.URL
 	Registration bool
 	WA           *webauthn.WebAuthn
+	// OIDCSecret (TT_OIDC_CLIENT_SECRET) wins over the secret stored in the settings.
+	OIDCSecret string
+	// HTTPClient for the calls to the OIDC provider (nil: default with time limit).
+	HTTPClient *http.Client
+	oidcCache  oidcCache
 }
 
 func New(pool *pgxpool.Pool, sender *imail.Sender, base *url.URL, registration bool) (*Service, error) {
@@ -497,6 +503,7 @@ func (s *Service) NewAPIKey(ctx context.Context, p *Principal, name string) (int
 func (s *Service) Cleanup(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now();
 		DELETE FROM login_links WHERE expires_at < now() - interval '1 day';
-		DELETE FROM webauthn_challenges WHERE expires_at < now()`)
+		DELETE FROM webauthn_challenges WHERE expires_at < now();
+		DELETE FROM oidc_states WHERE expires_at < now()`)
 	return err
 }

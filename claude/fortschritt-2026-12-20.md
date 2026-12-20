@@ -21,7 +21,24 @@ Passkey-Knopfs im Admin frei einstellbar.
   Gefunden: `POST /lists/{id}/items/{iid}/move` wird von der Oberfläche nicht mehr benutzt (seit
   PUT items/order) -> vorerst als „nur API“ geführt, Martin gefragt, ob entfernen.
 
+- PR 73 (ci-fallen) gemergt.
+- Branch `oidc` (Migration 0024 login_settings, user_identities, oidc_states):
+  - Verwaltung „Anmeldung“: Texte von Passkey- und OIDC-Knopf (de/en, leer = Standard), OIDC (Issuer,
+    Client-ID, Secret nur schreibbar oder TT_OIDC_CLIENT_SECRET, Scopes, Claims, erlaubte Domänen,
+    neue Personen keins/eingeschränkt/voll, Adresse ohne email_verified vertrauen), Proxy-Login
+    (Kopfzeile, Namens-Kopfzeile, Mail-Domäne für Benutzernamen, vertrauenswürdige Adressen Pflicht).
+  - OIDC: Code-Flow mit PKCE, Nonce, State an Browser-Cookie gebunden (SameSite=Lax, Pfad
+    /api/v1/auth/oidc/), Fehler zurück auf /?login_error=err.… (nur bekannte Schlüssel angezeigt).
+  - Verknüpfung: erst über Anbieter+Subject, sonst bestätigte Mail-Adresse; gesperrte/gelöschte Konten
+    abgewiesen. Datenauskunft „identities“, Kontolöschung löscht Verknüpfungen.
+  - Proxy: POST /auth/proxy, nur direkte Verbindung (RemoteAddr) von eingetragenen Adressen; die
+    Login-Seite versucht es einmal pro Tab (nach Abmelden nicht wieder).
+  - Browser-Test mit eigenem OIDC-Anbieter tests/e2e/fakeidp (127.0.0.1:8092, andere Site).
+  - 9 neue Fallen (33 gesamt).
+  - Nicht umgesetzt (bei Bedarf): Gruppen aus OIDC-Claims, Back-Channel-/Single-Logout.
+
 ## Als Nächstes
+- LDAP-Sync (Vorlage enterpriseWiki plugins/auth_ldap/sync.go).
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
 - OIDC + Proxy-Login (Vorlage enterpriseWiki plugins/auth_oidc, plugins/auth_shib), dann LDAP-Sync
   (plugins/auth_ldap/sync.go).

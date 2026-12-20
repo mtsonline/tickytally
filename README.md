@@ -8,6 +8,12 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
 - **Anmeldung ohne Passwort:** Anmelde-Link per Mail (gilt einmal und 15 Minuten, wird erst
   durch einen Klick auf der Seite eingelöst, damit Mail-Scanner ihn nicht verbrauchen) und
   **Passkeys** (Fingerabdruck, Gesicht, Geräte-PIN). Den Mail-Link braucht man dann nur auf neuen Geräten.
+- **Single Sign-on (optional, in der Verwaltung unter „Anmeldung“):** OpenID Connect (Keycloak, Microsoft Entra ID,
+  Authentik …; Code-Flow mit PKCE, Nonce, an den Browser gebundener State) und Anmeldung über einen vorgeschalteten
+  Proxy (Kopfzeile wie `Remote-User`, nur von eingetragenen Proxy-Adressen). Vorhandene Konten werden über die
+  bestätigte Mail-Adresse verknüpft; ob Unbekannte ein Konto bekommen (keins, eingeschränkt, voll) und welche
+  Mail-Domänen erlaubt sind, ist einstellbar. Der OIDC-Knopf erscheint nur, wenn OIDC eingeschaltet ist; die Texte
+  des OIDC- und des Passkey-Knopfs sind frei wählbar. Redirect-URI beim Anbieter: `<TT_BASE_URL>/api/v1/auth/oidc/callback`.
 - **Anmeldelisten:** Spalten frei festlegen (Text, Zahl, E-Mail, Datum, Ja/Nein, Auswahl;
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.
 - **Checklisten:** Punkte mit Beschreibung, Fälligkeit und zugewiesenen Personen; abhaken einmal für alle,
@@ -131,6 +137,7 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
+| `TT_OIDC_CLIENT_SECRET` | optional: Client-Secret für OpenID Connect; gilt statt des Secrets aus der Verwaltung (liegt dann nicht in der Datenbank) |
 | `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
 | `TT_PORT` | nur in `.env` für Compose: Port auf 127.0.0.1, Standard `8087` |
 | `TT_SMTP_ON_HOST` | nur in `.env` für Compose: Name des Mailservers, der auf demselben Server läuft |
@@ -174,7 +181,7 @@ Die Tests selbst werden geprüft:
 ```
 cmd/tickytally/      Programm: serve, admin, version
 internal/db/         PostgreSQL, Migrationen (migrations/0001_core.sql)
-internal/auth/       Mail-Link, Passkeys, Sitzungen, API-Schlüssel, Benutzer, Gruppen, Rechte
+internal/auth/       Mail-Link, Passkeys, OIDC, Proxy-Login, Sitzungen, API-Schlüssel, Benutzer, Gruppen, Rechte
 internal/lists/      Listen-Engine (allgemein für alle Listentypen), CSV-Export
 internal/plugin/     Registry und Manifest-Schema (manifest.schema.json)
 internal/mail/       Postausgang und SMTP-Versand

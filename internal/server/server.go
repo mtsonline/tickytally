@@ -89,6 +89,11 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/push-urgency", s.user(s.getPushUrgency))
 	h("PUT /api/v1/push-urgency", s.user(s.savePushUrgency))
 	h("POST /api/v1/auth/logout", s.logout)
+	h("GET /api/v1/login-settings", s.user(s.getLoginSettings))
+	h("PUT /api/v1/login-settings", s.user(s.saveLoginSettings))
+	h("GET /api/v1/auth/oidc/start", s.limited(s.oidcStart))
+	h("GET /api/v1/auth/oidc/callback", s.limitedTokens(s.oidcCallback))
+	h("POST /api/v1/auth/proxy", s.limited(s.proxyLogin))
 	h("POST /api/v1/auth/passkey/begin", s.limitedTokens(s.passkeyLoginBegin))
 	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
 	h("GET /api/v1/me/export", s.user(s.exportMine))
@@ -374,10 +379,14 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	login, err := s.Auth.Public(r.Context())
+	if err != nil {
+		return err
+	}
 	return writeJSON(w, 200, map[string]any{
 		"version": s.Version, "registration": s.Auth.Registration,
 		"list_types": types, "permissions": plugin.Permissions(),
-		"brand": b, "brand_name": b.DisplayName(), "theme_color": b.ThemeColor(),
+		"brand": b, "brand_name": b.DisplayName(), "theme_color": b.ThemeColor(), "login": login,
 	})
 }
 
@@ -614,6 +623,82 @@ func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) getLoginSettings(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	l, err := s.Auth.GetLoginSettings(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, 200, l)
+}
+
+func (s *Server) saveLoginSettings(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in auth.LoginSettings
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.Auth.SaveLoginSettings(r.Context(), p, in); err != nil {
+		return err
+	}
+	return writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// oidcCookie binds a started OIDC login to the browser. SameSite=Lax: the
+// provider sends the browser back with a top-level GET from its own site.
+const oidcCookie = "tt_oidc"
+
+func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) error {
+	to, browser, err := s.Auth.OIDCStart(r.Context(), r.URL.Query().Get("next"))
+	if err != nil {
+		s.loginErrorRedirect(w, r, err)
+		return nil
+	}
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
+		Name: oidcCookie, Value: browser, Path: "/api/v1/auth/oidc/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: s.Auth.BaseURL.Scheme == "https", MaxAge: int(auth.OIDCStateTTL.Seconds()),
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- the authorization endpoint of the configured provider, not from the request
+	return nil
+}
+
+func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
+	browser := ""
+	if c, err := r.Cookie(oidcCookie); err == nil {
+		browser = c.Value
+	}
+	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/v1/auth/oidc/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
+	q := r.URL.Query()
+	token, next, err := s.Auth.OIDCCallback(r.Context(), browser, q.Get("state"), q.Get("code"), q.Get("error"))
+	if err != nil {
+		s.loginErrorRedirect(w, r, err)
+		return nil
+	}
+	s.setSession(w, r, token)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/#"+next, http.StatusSeeOther) // #nosec G710 -- next went through auth.SafeNext (local paths only)
+	return nil
+}
+
+// loginErrorRedirect sends the browser back to the login page with the
+// error key (the page shows it as text; only keys of err.*).
+func (s *Server) loginErrorRedirect(w http.ResponseWriter, r *http.Request, err error) {
+	e := apperr.As(err)
+	if e.Status >= 500 {
+		slog.Error("external login", "err", err)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/?login_error="+url.QueryEscape(e.Message)+"#/", http.StatusSeeOther)
+}
+
+func (s *Server) proxyLogin(w http.ResponseWriter, r *http.Request) error {
+	token, err := s.Auth.ProxyLogin(r.Context(), r.RemoteAddr, r.Header)
+	if err != nil {
+		return err
+	}
+	s.setSession(w, r, token)
 	return writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

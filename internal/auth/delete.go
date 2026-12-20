@@ -36,6 +36,7 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 				WHERE l.id=e.list_id AND c->>'type' IN ('text', 'email')), '{}') WHERE e.user_id=$1`,
 			`DELETE FROM sessions WHERE user_id=$1`,
 			`DELETE FROM passkeys WHERE user_id=$1`,
+			`DELETE FROM user_identities WHERE user_id=$1`, // links to OIDC / proxy logins
 			`DELETE FROM api_keys WHERE user_id=$1`,
 			`DELETE FROM list_templates WHERE owner_id=$1`,
 			`DELETE FROM push_subscriptions WHERE user_id=$1`,
