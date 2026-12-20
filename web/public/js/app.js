@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.6.6';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.6.6';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.6.6';
-import * as passkey from './passkey.js?v=0.6.6';
-import * as notify from './notify.js?v=0.6.6';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.6.7';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.6.7';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.6.7';
+import * as passkey from './passkey.js?v=0.6.7';
+import * as notify from './notify.js?v=0.6.7';
 
-export const APP_VERSION = '0.6.6';
+export const APP_VERSION = '0.6.7';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2575,13 +2575,32 @@ async function joinView(id, token) {
 
 // ------------------------------------------------------------ guide
 
+/**
+ * Guide text as blocks: a line "### …" is a sub-heading (h3), lines "- …" in a row form a list,
+ * every other line is a paragraph. The text comes from the translation files only.
+ */
+function helpBlocks(text) {
+  const out = [];
+  let list = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('- ')) {
+      if (!list) out.push(list = h('ul', {}));
+      list.append(h('li', {}, line.slice(2)));
+      continue;
+    }
+    list = null;
+    out.push(line.startsWith('### ') ? h('h3', {}, line.slice(4)) : h('p', {}, line));
+  }
+  return out;
+}
+
 function helpView() {
   const n = Number(t('help.count'));
   const secs = Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, '0'));
   // accordion: each heading opens its text right below it; opening one closes the others
   const store = 'tt-help-open';
   const parts = secs.map(k => {
-    const panel = h('div', { id: `help-text-${k}`, class: 'fold-body', hidden: true }, ...t(`help.s${k}.text`).split('\n').map(p => h('p', {}, p)));
+    const panel = h('div', { id: `help-text-${k}`, class: 'fold-body', hidden: true }, ...helpBlocks(t(`help.s${k}.text`)));
     const btn = h('button', { type: 'button', class: 'fold', 'aria-expanded': 'false', 'aria-controls': panel.id }, t(`help.s${k}.title`));
     return { k, panel, btn, el: h('section', { class: 'card' }, h('h2', { id: `help-${k}` }, btn), panel) };
   });
