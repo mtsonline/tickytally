@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=64';
-import { api, get, post, put, del, ApiError } from './api.js?v=64';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=64';
-import * as passkey from './passkey.js?v=64';
-import * as notify from './notify.js?v=64';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=65';
+import { api, get, post, put, del, ApiError } from './api.js?v=65';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=65';
+import * as passkey from './passkey.js?v=65';
+import * as notify from './notify.js?v=65';
 
-export const APP_VERSION = '64';
+export const APP_VERSION = '65';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -2578,12 +2578,30 @@ async function joinView(id, token) {
 function helpView() {
   const n = Number(t('help.count'));
   const secs = Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, '0'));
-  const toc = h('nav', { 'aria-label': t('help.title') }, h('ul', {}, secs.map(k => h('li', {}, h('a', { href: `#/help`, onclick: (ev) => {
-    ev.preventDefault(); const el = document.getElementById(`help-${k}`); el.scrollIntoView(); el.focus();
-  } }, t(`help.s${k}.title`))))));
-  page(t('help.title'), toc, ...secs.map(k => h('section', { 'aria-labelledby': `help-${k}` },
-    h('h2', { id: `help-${k}`, tabindex: '-1' }, t(`help.s${k}.title`)),
-    ...t(`help.s${k}.text`).split('\n').map(p => h('p', {}, p)))));
+  // accordion: each heading opens its text right below it; opening one closes the others
+  const store = 'tt-help-open';
+  const parts = secs.map(k => {
+    const panel = h('div', { id: `help-text-${k}`, class: 'fold-body', hidden: true }, ...t(`help.s${k}.text`).split('\n').map(p => h('p', {}, p)));
+    const btn = h('button', { type: 'button', class: 'fold', 'aria-expanded': 'false', 'aria-controls': panel.id }, t(`help.s${k}.title`));
+    return { k, panel, btn, el: h('section', { class: 'card' }, h('h2', { id: `help-${k}` }, btn), panel) };
+  });
+  const show = (key) => {
+    for (const x of parts) {
+      x.btn.setAttribute('aria-expanded', String(x.k === key));
+      x.panel.hidden = x.k !== key;
+    }
+    sessionStorage.setItem(store, key || '');
+  };
+  for (const x of parts) {
+    x.btn.addEventListener('click', () => {
+      const open = x.btn.getAttribute('aria-expanded') === 'true';
+      show(open ? '' : x.k);
+      // a section above may have closed: keep the heading in view
+      if (!open) x.el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  page(t('help.title'), h('p', { class: 'help' }, t('help.intro')), ...parts.map(x => x.el));
+  show(sessionStorage.getItem(store) || '');
 }
 
 /** Short facts about the app: versions, licence, source. */

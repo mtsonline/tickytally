@@ -105,9 +105,23 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Seite nicht gefunden' })).toHaveCount(0);
   await menu(page, 'Anleitung');
   await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
-  await page.getByRole('link', { name: 'Gruppen' }).click();
-  await expect(page.getByRole('heading', { level: 2, name: 'Gruppen' })).toBeFocused();
+  // accordion: one section open at a time, the text right below its heading
+  const gBtn = page.getByRole('button', { name: 'Gruppen', exact: true });
+  const aBtn = page.getByRole('button', { name: 'Anmelden', exact: true });
+  await expect(gBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText(/Eigene Gruppen anlegen/)).toBeHidden();
   await checkA11y(page, 'guide');
+  await gBtn.click();
+  await expect(gBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(gBtn).toBeFocused();
+  await expect(page.getByText(/Eigene Gruppen anlegen/)).toBeVisible();
+  await aBtn.press('Enter');
+  await expect(aBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(gBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText(/Eigene Gruppen anlegen/)).toBeHidden();
+  await checkA11y(page, 'guide open');
+  await aBtn.click();
+  await expect(aBtn).toHaveAttribute('aria-expanded', 'false');
   // about: versions; after an update the app says which version now runs
   await menu(page, 'Über');
   await expect(page.getByRole('heading', { level: 1, name: 'Über Tickytally' })).toBeVisible();

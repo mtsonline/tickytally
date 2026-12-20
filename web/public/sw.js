@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien offline bereithalten und Updates selbst übernehmen.
 // Strategie wie im Notenscanner: zuerst aus dem Netz (immer aktuell), offline aus dem Speicher.
 // Die API (/api/) und Kalender-Abos (/cal/) werden nie zwischengespeichert. VERSION setzt tools/release.mjs.
-const VERSION = 'tickytally-v64';
+const VERSION = 'tickytally-v65';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'js/app.js', 'js/api.js', 'js/dom.js', 'js/i18n.js', 'js/passkey.js', 'js/notify.js',
   'i18n/de.json', 'i18n/en.json', 'icons/icon.svg', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
