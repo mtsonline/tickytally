@@ -22,6 +22,7 @@ type Config struct {
 	TrustProxy   bool   // TT_TRUST_PROXY=true: client address from X-Forwarded-For (only behind a proxy)
 	AdminEmail   string // TT_ADMIN_EMAIL: becomes administrator at start, but only while there is no administrator yet
 	OIDCSecret   string // TT_OIDC_CLIENT_SECRET: client secret for OpenID Connect (wins over the one in the settings)
+	LDAPPassword string // TT_LDAP_BIND_PASSWORD: password of the directory service account (wins over the one in the settings)
 }
 
 func Load() (*Config, error) {
@@ -34,6 +35,7 @@ func Load() (*Config, error) {
 		TrustProxy:   os.Getenv("TT_TRUST_PROXY") == "true",
 		AdminEmail:   strings.TrimSpace(os.Getenv("TT_ADMIN_EMAIL")),
 		OIDCSecret:   os.Getenv("TT_OIDC_CLIENT_SECRET"),
+		LDAPPassword: os.Getenv("TT_LDAP_BIND_PASSWORD"),
 	}
 	var errs []error
 	if c.DatabaseURL == "" {

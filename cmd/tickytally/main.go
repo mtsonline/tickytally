@@ -15,6 +15,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/config"
 	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/directory"
 	"github.com/mtsonline/tickytally/internal/lists"
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/plugin"
@@ -63,6 +64,7 @@ type app struct {
 	lists  *lists.Service
 	sender *mail.Sender
 	push   *push.Service
+	dir    *directory.Service
 }
 
 func setup(ctx context.Context) (*config.Config, *app, error) {
@@ -96,7 +98,8 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 		return nil, nil, err
 	}
 	ps := push.New(pool, cfg.BaseURL.Scheme+"://"+cfg.BaseURL.Host)
-	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender, push: ps}, nil
+	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender, push: ps,
+		dir: &directory.Service{Pool: pool, Password: cfg.LDAPPassword}}, nil
 }
 
 func serve(ctx context.Context) error {
@@ -114,6 +117,20 @@ func serve(ctx context.Context) error {
 	go a.sender.Run(ctx)
 	go a.push.Run(ctx)
 	wake := func() { a.sender.Wake(); a.push.Wake() }
+	go func() { // directory sync on its schedule (off until an admin switches it on)
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			if err := a.dir.RunDue(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("directory sync", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go func() { // reminders before lists close
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -148,7 +165,7 @@ func serve(ctx context.Context) error {
 		}
 	}()
 	s := &server.Server{Auth: a.auth, Lists: a.lists, Web: web.Public(), OpenAPI: web.OpenAPI, Version: version,
-		TrustProxy: cfg.TrustProxy, Wake: wake, Push: a.push}
+		TrustProxy: cfg.TrustProxy, Wake: wake, Push: a.push, Directory: a.dir}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() { // #nosec G118 -- shutdown after the signal: the request contexts are already gone

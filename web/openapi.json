@@ -3704,6 +3704,113 @@
      }
     }
    }
+  },
+  "/directory": {
+   "get": {
+    "operationId": "getDirectory",
+    "summary": "LDAP directory sync settings (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DirectorySettings"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "saveDirectory",
+    "summary": "Change the LDAP directory sync settings (core.admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DirectorySettings"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/directory/runs": {
+   "get": {
+    "operationId": "directoryRuns",
+    "summary": "Recent sync runs (core.admin)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DirectoryRun"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/directory/run": {
+   "post": {
+    "operationId": "directoryRun",
+    "summary": "Run the sync now, or preview it without changes (core.admin)",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "preview": {
+          "type": "boolean"
+         },
+         "force": {
+          "type": "boolean",
+          "description": "ignore max_disable_percent once"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DirectoryReport"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -5712,6 +5819,208 @@
      },
      "proxy": {
       "type": "boolean"
+     }
+    }
+   },
+   "DirectorySettings": {
+    "type": "object",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "scheduled sync runs only while on"
+     },
+     "url": {
+      "type": "string",
+      "description": "ldaps://host:636, or ldap:// with start_tls; plain ldap only to loopback"
+     },
+     "start_tls": {
+      "type": "boolean"
+     },
+     "ca_cert": {
+      "type": "string",
+      "description": "PEM certificate(s) of the CA; empty = system roots"
+     },
+     "bind_dn": {
+      "type": "string"
+     },
+     "bind_password": {
+      "type": "string",
+      "writeOnly": true,
+      "description": "never returned; empty on save keeps the stored one; TT_LDAP_BIND_PASSWORD wins"
+     },
+     "password_set": {
+      "type": "boolean",
+      "readOnly": true
+     },
+     "password_env": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_LDAP_BIND_PASSWORD is set"
+     },
+     "base_dn": {
+      "type": "string"
+     },
+     "user_filter": {
+      "type": "string",
+      "description": "LDAP filter for the people to sync"
+     },
+     "disabled_filter": {
+      "type": "string",
+      "description": "LDAP filter for disabled people; empty = none"
+     },
+     "attr_subject": {
+      "type": "string",
+      "description": "stable id, e.g. entryUUID or objectGUID"
+     },
+     "attr_email": {
+      "type": "string"
+     },
+     "attr_name": {
+      "type": "string"
+     },
+     "group_mode": {
+      "type": "string",
+      "enum": [
+       "none",
+       "memberof",
+       "search"
+      ]
+     },
+     "attr_groups": {
+      "type": "string",
+      "description": "memberOf attribute (group_mode memberof)"
+     },
+     "group_base_dn": {
+      "type": "string"
+     },
+     "group_filter": {
+      "type": "string"
+     },
+     "group_member_attr": {
+      "type": "string"
+     },
+     "group_name_attr": {
+      "type": "string"
+     },
+     "interval_minutes": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 10080
+     },
+     "create_users": {
+      "type": "boolean",
+      "description": "create accounts for unknown people"
+     },
+     "new_kind": {
+      "type": "string",
+      "enum": [
+       "user",
+       "guest"
+      ]
+     },
+     "disable_missing": {
+      "type": "boolean",
+      "description": "disable synced accounts that are gone from the directory"
+     },
+     "max_disable_percent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "refuse a run that would disable more"
+     },
+     "last_run_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "readOnly": true
+     }
+    }
+   },
+   "DirectoryReport": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "preview",
+       "refused",
+       "failed"
+      ]
+     },
+     "counts": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "message": {
+      "type": "string",
+      "description": "translation key"
+     },
+     "notes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "started_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "finished_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    }
+   },
+   "DirectoryRun": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "started_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "finished_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "running",
+       "ok",
+       "preview",
+       "refused",
+       "failed"
+      ]
+     },
+     "triggered_by": {
+      "type": "string",
+      "description": "name or address; empty = schedule"
+     },
+     "counts": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "message": {
+      "type": "string"
      }
     }
    }
