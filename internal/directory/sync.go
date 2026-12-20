@@ -36,7 +36,8 @@ type Run struct {
 	Started     time.Time      `json:"started_at"`
 	Finished    *time.Time     `json:"finished_at"`
 	Status      string         `json:"status"`
-	TriggeredBy string         `json:"triggered_by"` // name or address; '' = schedule
+	Manual      bool           `json:"manual"`       // false: by the schedule
+	TriggeredBy string         `json:"triggered_by"` // name or address; '' with manual: account deleted since
 	Counts      map[string]int `json:"counts"`
 	Message     string         `json:"message"`
 }
@@ -46,14 +47,14 @@ func (s *Service) Runs(ctx context.Context, p *auth.Principal) ([]Run, error) {
 	if err := needAdmin(p); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT r.id, r.started_at, r.finished_at, r.status, coalesce(nullif(u.name,''), u.email, ''), r.counts, r.message
+	rows, err := s.Pool.Query(ctx, `SELECT r.id, r.started_at, r.finished_at, r.status, r.manual, coalesce(nullif(u.name,''), u.email, ''), r.counts, r.message
 		FROM directory_runs r LEFT JOIN users u ON u.id=r.triggered_by ORDER BY r.id DESC LIMIT 20`)
 	if err != nil {
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) {
 		var x Run
-		err := r.Scan(&x.ID, &x.Started, &x.Finished, &x.Status, &x.TriggeredBy, &x.Counts, &x.Message)
+		err := r.Scan(&x.ID, &x.Started, &x.Finished, &x.Status, &x.Manual, &x.TriggeredBy, &x.Counts, &x.Message)
 		return x, err
 	})
 	if out == nil {
@@ -103,11 +104,7 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 		return nil, apperr.BadRequest("err.ldap_incomplete")
 	}
 	rep := &Report{Status: "running", Counts: map[string]int{}, Notes: []string{}, Started: time.Now()}
-	var by *int64
-	if actor != 0 {
-		by = &actor
-	}
-	if err := s.Pool.QueryRow(ctx, `INSERT INTO directory_runs (status, triggered_by) VALUES ('running', $1) RETURNING id`, by).Scan(&rep.ID); err != nil {
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO directory_runs (status, manual, triggered_by) VALUES ('running', $1::bigint <> 0, nullif($1::bigint, 0)) RETURNING id`, actor).Scan(&rep.ID); err != nil {
 		return nil, err
 	}
 	finish := func() (*Report, error) {

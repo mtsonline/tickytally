@@ -37,7 +37,8 @@ CREATE TABLE directory_runs (
   started_at   timestamptz NOT NULL DEFAULT now(),
   finished_at  timestamptz,
   status       text NOT NULL CHECK (status IN ('running', 'ok', 'preview', 'refused', 'failed')),
-  triggered_by bigint REFERENCES users ON DELETE SET NULL, -- NULL = Zeitplan
+  manual       boolean NOT NULL DEFAULT false, -- false = Zeitplan
+  triggered_by bigint REFERENCES users ON DELETE SET NULL, -- NULL bei manual: Konto inzwischen gelöscht
   counts       jsonb NOT NULL DEFAULT '{}',
   message      text NOT NULL DEFAULT ''
 );

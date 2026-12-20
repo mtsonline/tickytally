@@ -35,6 +35,7 @@ services:
       TT_ADMIN_EMAIL: ${TT_ADMIN_EMAIL:-}
       TT_REGISTRATION: ${TT_REGISTRATION:-closed}
       TT_OIDC_CLIENT_SECRET: ${TT_OIDC_CLIENT_SECRET:-}
+      TT_LDAP_BIND_PASSWORD: ${TT_LDAP_BIND_PASSWORD:-}
       TT_TRUST_PROXY: "true"
     # Läuft der Mailserver auf demselben Server, zeigt sein Name (TT_SMTP_ON_HOST) im Container auf den
     # Server selbst; so passt das Zertifikat. localhost wäre im Container der Container selbst.

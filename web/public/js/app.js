@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=58';
-import { api, get, post, put, del, ApiError } from './api.js?v=58';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=58';
-import * as passkey from './passkey.js?v=58';
-import * as notify from './notify.js?v=58';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=59';
+import { api, get, post, put, del, ApiError } from './api.js?v=59';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=59';
+import * as passkey from './passkey.js?v=59';
+import * as notify from './notify.js?v=59';
 
-export const APP_VERSION = '58';
+export const APP_VERSION = '59';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -3101,7 +3101,7 @@ function directoryPart(ds, runs) {
   const pwHelp = ds.password_env ? t('directory.password_env') : ds.password_set ? t('loginset.secret_set') : t('directory.password_help');
   const when = (x) => x ? fmtDate(x) : '';
   const runRows = (rs) => rs.map(r => h('li', {}, `${when(r.started_at)}: ${t('directory.status_' + r.status)}`, r.message ? ` ${t(r.message)}` : '',
-    ` (${r.triggered_by || t('directory.schedule')})`, counts(r.counts) ? ` – ${counts(r.counts)}` : ''));
+    ` (${r.triggered_by || t(r.manual ? 'directory.by_deleted' : 'directory.schedule')})`, counts(r.counts) ? ` – ${counts(r.counts)}` : ''));
   const runBox = h('div', {});
   const renderRuns = (rs) => runBox.replaceChildren(rs.length ? h('ul', {}, runRows(rs)) : h('p', { class: 'muted' }, t('directory.no_runs')));
   renderRuns(runs);

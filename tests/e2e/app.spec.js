@@ -412,6 +412,19 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(plain.getByRole('button', { name: 'Anmelde-Link senden' })).toBeVisible();
   await expect(plain.getByRole('button', { name: 'Mit Firmenkonto anmelden' })).toHaveCount(0);
   await expect(plain.getByRole('button', { name: 'Mit Fingerabdruck anmelden' })).toBeVisible();
+  // directory (LDAP): no server in the browser tests, so preview and run fail visibly
+  const dir = page.locator('form').filter({ has: page.getByLabel('Adresse des Verzeichnisses') });
+  await expect(page.getByText('Noch keine Läufe.')).toBeVisible();
+  await dir.getByLabel('Adresse des Verzeichnisses').fill('ldap://ldap.example.com');
+  await dir.getByLabel('Basis-DN der Personen').fill('dc=example,dc=com');
+  await dir.getByRole('button', { name: 'Speichern' }).click();
+  await expect(dir.getByRole('alert')).toContainText('Unverschlüsselt (ldap:// ohne StartTLS) nur zum eigenen Rechner');
+  await dir.getByLabel('Adresse des Verzeichnisses').fill('ldaps://127.0.0.1:9');
+  await dir.getByRole('button', { name: 'Vorschau (ändert nichts)' }).click();
+  await expect(dir.getByText('Fehlgeschlagen. Das Verzeichnis ist nicht erreichbar')).toBeVisible();
+  await dir.getByRole('button', { name: 'Jetzt abgleichen' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Fehlgeschlagen.' })).toHaveCount(2); // the preview is recorded too
+  await checkA11y(page, 'admin directory');
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {

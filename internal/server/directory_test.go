@@ -205,8 +205,21 @@ func TestDirectorySync(t *testing.T) {
 	}
 	var runs []directory.Run
 	a.must("GET", "/directory/runs", nil, &runs, 200)
-	if len(runs) < 6 || runs[0].Status != "failed" || runs[0].TriggeredBy == "" {
+	if len(runs) < 6 || runs[0].Status != "failed" || runs[0].TriggeredBy == "" || !runs[0].Manual {
 		t.Fatalf("runs: %+v", runs)
+	}
+	// the schedule: only when due; shown without a person
+	sched := &directory.Service{Pool: e.pool, Reader: e.dir}
+	if err := sched.RunDue(ctx); err != nil || count(`SELECT count(*) FROM directory_runs`) != len(runs) {
+		t.Fatalf("ran before it was due: %v", err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE directory_settings SET last_run_at = now() - interval '1 day'`); err != nil {
+		t.Fatal(err)
+	}
+	_ = sched.RunDue(ctx) // fails (directory unreadable), but is recorded
+	a.must("GET", "/directory/runs", nil, &runs, 200)
+	if runs[0].Manual || runs[0].TriggeredBy != "" || runs[0].Status != "failed" {
+		t.Fatalf("scheduled run: %+v", runs[0])
 	}
 	// switched off: the groups become ordinary ones
 	a.must("GET", "/directory", nil, &s, 200)

@@ -6011,7 +6011,7 @@
      },
      "triggered_by": {
       "type": "string",
-      "description": "name or address; empty = schedule"
+      "description": "name or address; empty with manual: the account was deleted since"
      },
      "counts": {
       "type": "object",
@@ -6021,6 +6021,10 @@
      },
      "message": {
       "type": "string"
+     },
+     "manual": {
+      "type": "boolean",
+      "description": "false: started by the schedule"
      }
     }
    }
