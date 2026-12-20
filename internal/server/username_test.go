@@ -125,6 +125,10 @@ func TestUsername(t *testing.T) {
 	if c, who := proxy("dora", ""); c != 200 || who != "dora@example.com" || username("dora@example.com") != "dora" {
 		t.Fatalf("email mode: %d %s", c, who)
 	}
+	// a user name the account already has (set by the admin) is kept
+	if c, who := proxy("anna", ""); c != 200 || who != "anna@example.com" || username("anna@example.com") != "anna.a" {
+		t.Fatalf("kept user name: %d %s %s", c, who, username("anna@example.com"))
+	}
 
 	// OpenID Connect by user name: preferred_username finds the account, the address may differ
 	idp := newIdP(t)

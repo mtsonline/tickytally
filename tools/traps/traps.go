@@ -350,10 +350,10 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestOIDCGroupsAndLogout$",
 	},
 	{
-		ID: "username.unique", About: "the admin can give two accounts the same user name (differing in case)",
+		ID: "username.unique", About: "a user name that another account has (differing in case) is not refused as taken",
 		File: "internal/auth/admin.go",
-		Old:  "\t\t\t\treturn apperr.Conflict(\"err.username_taken\")\n\t\t\t}\n",
-		New:  "\t\t\t\t_ = apperr.Conflict\n\t\t\t}\n",
+		Old:  "\t\t\t\tif db.IsUniqueViolation(err) {\n\t\t\t\t\treturn apperr.Conflict(\"err.username_taken\")\n\t\t\t\t}\n",
+		New:  "",
 		Pkg:  srv, Tests: "^TestUsername$",
 	},
 	{

@@ -115,15 +115,6 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 		in.Username = &v
 	}
 	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		if in.Username != nil && *in.Username != "" {
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower($1) AND id<>$2)`, *in.Username, id).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return apperr.Conflict("err.username_taken")
-			}
-		}
 		created := false
 		if id == 0 {
 			email, err := NormEmail(in.Email)
