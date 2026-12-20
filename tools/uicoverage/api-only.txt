@@ -1,0 +1,4 @@
+# API routes without a way in the interface, each with the reason after " -- ".
+# Checked by tools/uicoverage: a route the interface uses must leave this list.
+GET /api/v1/openapi.json -- machine-readable API description for other programs
+POST /api/v1/lists/{id}/items/{iid}/move -- for API clients; the interface saves the whole order with PUT /lists/{id}/items/order

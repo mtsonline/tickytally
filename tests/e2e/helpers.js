@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
@@ -73,4 +73,25 @@ export async function menu(page, name, role = 'link') {
 export async function moreSettings(page) {
   const d = page.locator('details.more-settings');
   if (!(await d.evaluate(el => el.open))) await d.locator('summary').click();
+}
+
+const uiRequests = [];
+
+/** Records the API requests of a page or browser context for tools/uicoverage. */
+export function track(target) {
+  target.on('response', res => {
+    const u = new URL(res.url());
+    if (u.pathname.startsWith('/api/')) uiRequests.push({ method: res.request().method(), path: u.pathname, status: res.status() });
+  });
+  return target;
+}
+
+/** Opens a page in a new browser context whose API requests are recorded. */
+export async function newPage(browser) {
+  return (await track(await browser.newContext({ locale: 'de-AT' }))).newPage();
+}
+
+/** Writes the recorded requests to TT_E2E_UI_REQUESTS (if set). */
+export function writeRequests() {
+  if (process.env.TT_E2E_UI_REQUESTS) writeFileSync(process.env.TT_E2E_UI_REQUESTS, JSON.stringify(uiRequests));
 }
