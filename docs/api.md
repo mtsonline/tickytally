@@ -263,8 +263,9 @@ bekommen eine Einladung mit eingeschränktem Konto. Selbst austreten: `DELETE /m
 
 ```sh
 G=$(curl -sf -H "$H" -X POST $B/groups -d '{"name":"Vorstand","roles":[]}' | jq -r .id)
-U=$(curl -sf -H "$H" -X POST $B/users -d '{"email":"bea@example.com","name":"Bea","lang":"de","groups":['$G'],"roles":[]}' | jq -r .id)
-curl -sf -H "$H" -X PUT $B/users/$U -d '{"name":"Bea Berger","groups":['$G'],"roles":[],"disabled":false}'
+U=$(curl -sf -H "$H" -X POST $B/users -d '{"email":"bea@example.com","name":"Bea","username":"bea.b","lang":"de","groups":['$G'],"roles":[]}' | jq -r .id)
+curl -sf -H "$H" -X PUT $B/users/$U -d '{"name":"Bea Berger","groups":['$G'],"roles":[],"disabled":false}'   # ohne username: bleibt
+curl -sf -H "$H" -X PUT $B/users/$U -d '{"name":"Bea Berger","username":"","groups":['$G'],"roles":[]}'   # "": Benutzername entfernen
 R=$(curl -sf -H "$H" -X POST $B/roles -d '{"name":"Listen anlegen","scope":"global","perms":["signup.create","poll.create"]}' | jq -r .id)
 curl -sf -H "$H" -X PUT $B/groups/$G -d '{"name":"Vorstand","roles":['$R']}'
 curl -sf -H "$H" $B/users                     # alle Konten
@@ -281,10 +282,20 @@ curl -sf -H "$H" $B/directory/runs            # letzte Läufe
 - Anmeldung ändern: `PUT /login-settings` mit dem ganzen Datensatz aus `GET` (Secrets leer lassen, dann
   bleiben die gespeicherten). Für OpenID Connect nennt `GET` die Adressen, die beim Anbieter einzutragen sind:
   `oidc_redirect_uri`, `oidc_logout_uri` (Rückkehr nach dem Abmelden) und `oidc_backchannel_uri`.
+- Benutzername (`username`) ist freiwillig: bis 100 Zeichen, Buchstaben, Ziffern und `. _ - @ \`, eindeutig ohne
+  Rücksicht auf Groß- und Kleinschreibung (sonst `409 err.username_taken`). Anmelden kann man sich damit nicht direkt;
+  er dient der Zuordnung bei OpenID Connect und Proxy-Login.
+- Zuordnung beim ersten Anmelden: `oidc_match` bzw. `proxy_match` ist `email` (Standard, über die bestätigte
+  Mail-Adresse) oder `username` (über den Benutzernamen; bei OIDC aus dem Claim `oidc_claim_username`, Standard
+  `preferred_username`; beim Proxy aus der Kopfzeile, die Mail-Adresse für neue Konten optional aus
+  `proxy_email_header`). Bringt der Anbieter einen Benutzernamen mit, bekommt ihn ein Konto ohne Benutzernamen, wenn
+  ihn niemand sonst hat; ein vorhandener wird nie überschrieben.
 - Gruppen von OpenID Connect: `oidc_claim_groups` (z. B. `groups`) und optional `oidc_groups_allowed`. Solche
   Gruppen (in `GET /groups` mit `"synced":true,"source":"oidc"`) haben schreibgeschützte Namen und Mitglieder.
 - `POST /auth/logout` antwortet bei eingeschaltetem `oidc_single_logout` und einer OIDC-Sitzung mit `redirect`:
   dorthin den Browser schicken, der Anbieter leitet danach zur Startseite zurück.
+- Verzeichnis: `attr_username` (z. B. `uid` oder `sAMAccountName`, leer = keiner) übernimmt den Benutzernamen aus
+  dem Verzeichnis; hat ihn schon ein anderes Konto, bleibt er weg und der Lauf nennt das in `notes`.
 - Verzeichnis: `PUT /directory` (ganzer Datensatz), Vorschau ohne Änderungen mit
   `POST /directory/run` und `{"preview":true}`, sofort abgleichen mit `{"preview":false}`.
 - Weitere: Mailtexte (`/mail-templates`), Aussehen (`/branding`, `/branding/logo`), Anmeldedauer

@@ -297,9 +297,14 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Benutzer anlegen' }).click();
   await dlg.getByLabel('E-Mail-Adresse').fill('bea@example.com');
   await dlg.getByLabel('Name', { exact: true }).fill('Bea');
+  await dlg.getByLabel('Benutzername (freiwillig)').fill('bea.b');
   await dlg.getByLabel('Chor').check();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   const beaRow = page.getByRole('row', { name: /bea@example.com/ });
+  await expect(beaRow).toContainText('Benutzername: bea.b');
+  // login matching: by mail address unless chosen otherwise
+  await expect(page.getByLabel('Konten finden über')).toHaveValue('email');
+  await expect(page.getByLabel('Die Kopfzeile enthält')).toHaveValue('email');
   await expect(beaRow).toContainText('Noch nicht bestätigt');
   await expect(beaRow.getByRole('button', { name: 'Willkommensmail erneut senden bea@example.com' })).toBeVisible();
   await page.getByRole('button', { name: 'Rolle anlegen' }).click();

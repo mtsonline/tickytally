@@ -10,8 +10,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   **Passkeys** (Fingerabdruck, Gesicht, Geräte-PIN). Den Mail-Link braucht man dann nur auf neuen Geräten.
 - **Single Sign-on (optional, in der Verwaltung unter „Anmeldung“):** OpenID Connect (Keycloak, Microsoft Entra ID,
   Authentik …; Code-Flow mit PKCE, Nonce, an den Browser gebundener State) und Anmeldung über einen vorgeschalteten
-  Proxy (Kopfzeile wie `Remote-User`, nur von eingetragenen Proxy-Adressen). Vorhandene Konten werden über die
-  bestätigte Mail-Adresse verknüpft; ob Unbekannte ein Konto bekommen (keins, eingeschränkt, voll) und welche
+  Proxy (Kopfzeile wie `Remote-User`, nur von eingetragenen Proxy-Adressen). Vorhandene Konten werden wahlweise über die
+  bestätigte Mail-Adresse oder über den (freiwilligen) Benutzernamen verknüpft; ob Unbekannte ein Konto bekommen (keins, eingeschränkt, voll) und welche
   Mail-Domänen erlaubt sind, ist einstellbar. Der OIDC-Knopf erscheint nur, wenn OIDC eingeschaltet ist; die Texte
   des OIDC- und des Passkey-Knopfs sind frei wählbar. Redirect-URI beim Anbieter: `<TT_BASE_URL>/api/v1/auth/oidc/callback`.
   Gruppen aus einem Claim (z. B. `groups`, optional nur bestimmte) werden bei jeder Anmeldung übernommen und sind dann
@@ -20,7 +20,7 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   `<TT_BASE_URL>/api/v1/auth/oidc/backchannel-logout`.
 - **Verzeichnis-Abgleich (optional, Verwaltung > „Verzeichnis (LDAP)“):** Personen und Gruppen aus LDAP oder Active
   Directory (ldaps:// oder StartTLS, eigenes CA-Zertifikat möglich; unverschlüsselt nur zum eigenen Rechner). Filter,
-  Attribute (stabile ID wie `entryUUID`/`objectGUID`, Mail, Name) und Gruppen (über `memberOf` oder Gruppensuche)
+  Attribute (stabile ID wie `entryUUID`/`objectGUID`, Mail, Name, optional Benutzername wie `uid`/`sAMAccountName`) und Gruppen (über `memberOf` oder Gruppensuche)
   sind einstellbar, ebenso der Abstand der Läufe. Vorschau ohne Änderungen; Konten, die im Verzeichnis fehlen, werden
   auf Wunsch gesperrt (mit Obergrenze in Prozent) und kommen sie zurück, wieder freigegeben. Gruppen aus dem Verzeichnis
   sind in Tickytally schreibgeschützt (Name, Mitglieder), Rollen bleiben frei zuweisbar. Passwörter liest der Abgleich nie.

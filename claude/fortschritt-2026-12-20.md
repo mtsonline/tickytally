@@ -69,5 +69,15 @@ Passkey-Knopfs im Admin frei einstellbar.
     (Signatur, iss, aud, exp, Event, kein nonce, sub/sid, iat frisch, jti einmalig).
   - Test TestOIDCGroupsAndLogout, 8 neue Fallen, Browser-Test (fakeidp mit end_session_endpoint und groups).
 
+- PR 77 und PR 78 (Update-Hinweis nach F5 über localStorage `tt-version`, großes Logo bei leerer Übersicht) gemergt.
+- Branch `verwaltung-benutzername` (Martin 13:03, Migration 0027):
+  - Verwaltung: alle Bereiche als eingeklappte Abschnitte (fold, Zustand in sessionStorage).
+  - users.username freiwillig (1–100, Buchstaben/Ziffern/. _ - @ \\, eindeutig ohne Groß/Klein); Admin-Dialog,
+    Tabelle, Profil, Datenauskunft. Weglassen behält, "" entfernt.
+  - OIDC (`oidc_match`, `oidc_claim_username`) und Proxy (`proxy_match`, `proxy_email_header`): Zuordnung über Mail
+    oder Benutzername; Anbieter setzt Benutzernamen nur, wenn das Konto keinen hat und niemand sonst ihn hat.
+  - LDAP `attr_username`; vergebener Name -> Hinweis `username_taken`, ungültiger -> `username_invalid`.
+  - Test TestUsername, 4 neue Fallen (51 insgesamt), docs/api.md, README, Anleitung s10. Nächste Migration 0028.
+
 ## Als Nächstes
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).
