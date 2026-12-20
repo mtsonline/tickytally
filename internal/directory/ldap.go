@@ -20,10 +20,11 @@ import (
 
 // Entry is one person of the directory.
 type Entry struct {
-	Subject string // stable id (entryUUID, objectGUID) or the DN
-	Email   string
-	Name    string
-	Groups  []Group
+	Subject  string // stable id (entryUUID, objectGUID) or the DN
+	Email    string
+	Name     string
+	Username string // optional (attribute attr_username)
+	Groups   []Group
 }
 
 // Group of the directory: DN (normalized) and shown name.
@@ -190,6 +191,9 @@ func (LDAP) Read(ctx context.Context, s Settings) ([]Entry, []string, error) {
 		return res.Entries, nil
 	}
 	attrs := []string{s.AttrEmail, s.AttrName}
+	if s.AttrUsername != "" {
+		attrs = append(attrs, s.AttrUsername)
+	}
 	if s.AttrSubject != "" {
 		attrs = append(attrs, s.AttrSubject)
 	}
@@ -226,6 +230,9 @@ func (LDAP) Read(ctx context.Context, s Settings) ([]Entry, []string, error) {
 	for _, e := range people {
 		en := Entry{Subject: subjectOf(e, s.AttrSubject), Email: strings.TrimSpace(e.GetAttributeValue(s.AttrEmail)),
 			Name: cleanName(e.GetAttributeValue(s.AttrName))}
+		if s.AttrUsername != "" {
+			en.Username = strings.TrimSpace(e.GetAttributeValue(s.AttrUsername))
+		}
 		if en.Subject == "" {
 			continue // without a stable id the person could not be found again
 		}

@@ -268,6 +268,38 @@ func disable(ctx context.Context, tx pgx.Tx, uid int64) error {
 // brings name and address up to date. It returns 0 for entries that are
 // skipped (no valid address, no account and none to be created).
 func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, rep *Report) (int64, error) {
+	uname, ok := auth.ValidUsername(e.Username)
+	if !ok {
+		rep.Notes = append(rep.Notes, "username_invalid:"+e.Subject)
+		uname = ""
+	}
+	uid, err := s.findAccount(ctx, tx, st, e, uname, have, off, rep)
+	if err != nil || uid == 0 || uname == "" {
+		return uid, err
+	}
+	// the directory gives the user name (unless another account has it)
+	tag, err := tx.Exec(ctx, `UPDATE users SET username=$2 WHERE id=$1 AND username IS DISTINCT FROM $2
+		AND NOT EXISTS (SELECT 1 FROM users o WHERE lower(o.username)=lower($2) AND o.id<>$1)`, uid, uname)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() == 0 {
+		var cur *string
+		if err := tx.QueryRow(ctx, `SELECT username FROM users WHERE id=$1`, uid).Scan(&cur); err != nil {
+			return 0, err
+		}
+		if cur == nil || !strings.EqualFold(*cur, uname) {
+			rep.Notes = append(rep.Notes, "username_taken:"+uname)
+		} else if *cur != uname { // only the case differs
+			if _, err := tx.Exec(ctx, `UPDATE users SET username=$2 WHERE id=$1`, uid, uname); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return uid, nil
+}
+
+func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, rep *Report) (int64, error) {
 	c := rep.Counts
 	email, err := auth.NormEmail(e.Email)
 	if l, ok := have[e.Subject]; ok {
@@ -316,9 +348,12 @@ func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, 
 		c["skipped"]++
 		return 0, nil
 	}
-	// not linked yet: an account with this address, else a new one
+	// not linked yet: an account with this address or user name, else a new one
 	var uid int64
 	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE email=$1 AND kind <> 'deleted'`, email).Scan(&uid)
+	if errors.Is(err, pgx.ErrNoRows) && uname != "" {
+		err = tx.QueryRow(ctx, `SELECT id FROM users WHERE lower(username)=lower($1) AND kind <> 'deleted'`, uname).Scan(&uid)
+	}
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if !st.CreateUsers || off {

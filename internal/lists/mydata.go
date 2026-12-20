@@ -60,7 +60,7 @@ func (s *Service) ExportMine(ctx context.Context, p *auth.Principal) (*MyData, e
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	d := &MyData{ExportedAt: time.Now().UTC()}
-	acc, err := rowsToMaps(tx.Query(ctx, `SELECT email, name, kind, lang, time_zone, suggest, notify_mail, notify_push, created_at, confirmed_at, calendar_created FROM users WHERE id=$1`, p.UserID))
+	acc, err := rowsToMaps(tx.Query(ctx, `SELECT email, name, username, kind, lang, time_zone, suggest, notify_mail, notify_push, created_at, confirmed_at, calendar_created FROM users WHERE id=$1`, p.UserID))
 	if err != nil || len(acc) != 1 {
 		return nil, err
 	}

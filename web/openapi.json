@@ -3932,6 +3932,10 @@
        "time_zone": {
         "type": "string",
         "description": "IANA time zone; empty = automatic"
+       },
+       "username": {
+        "type": "string",
+        "description": "optional user name ('' = none); set by an admin, the directory or an external login"
        }
       }
      },
@@ -4597,6 +4601,11 @@
      "confirmed": {
       "type": "boolean",
       "description": "has logged in at least once"
+     },
+     "username": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "optional user name (letters, digits and . _ - @ \\); unique without regard to case; empty = none"
      }
     }
    },
@@ -4631,6 +4640,11 @@
        "type": "integer"
       },
       "description": "global roles"
+     },
+     "username": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "optional user name; missing keeps it, empty removes it; 409 err.username_taken if another account has it"
      }
     }
    },
@@ -5828,6 +5842,30 @@
       "type": "string",
       "readOnly": true,
       "description": "back-channel logout URI to register at the provider"
+     },
+     "oidc_match": {
+      "enum": [
+       "email",
+       "username"
+      ],
+      "description": "how an account is found at the first OIDC login (then the link counts); username falls back to the e-mail address"
+     },
+     "oidc_claim_username": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "claim with the user name (default preferred_username)"
+     },
+     "proxy_match": {
+      "enum": [
+       "email",
+       "username"
+      ],
+      "description": "the proxy header holds an e-mail address (a name without @ gets proxy_email_domain) or a user name"
+     },
+     "proxy_email_header": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "optional header with the e-mail address (for new accounts with proxy_match username)"
      }
     }
    },
@@ -5968,6 +6006,10 @@
       ],
       "format": "date-time",
       "readOnly": true
+     },
+     "attr_username": {
+      "type": "string",
+      "description": "optional attribute for the user name, e.g. uid or sAMAccountName"
      }
     }
    },

@@ -40,6 +40,7 @@ type Settings struct {
 	AttrSubject       string     `json:"attr_subject"`
 	AttrEmail         string     `json:"attr_email"`
 	AttrName          string     `json:"attr_name"`
+	AttrUsername      string     `json:"attr_username"` // optional, e.g. uid or sAMAccountName
 	GroupMode         string     `json:"group_mode"`
 	AttrGroups        string     `json:"attr_groups"`
 	GroupBaseDN       string     `json:"group_base_dn"`
@@ -56,13 +57,13 @@ type Settings struct {
 
 const cols = `enabled, url, start_tls, ca_cert, bind_dn, bind_password, base_dn, user_filter, disabled_filter, attr_subject,
 	attr_email, attr_name, group_mode, attr_groups, group_base_dn, group_filter, group_member_attr, group_name_attr,
-	interval_minutes, create_users, new_kind, disable_missing, max_disable_percent, last_run_at`
+	interval_minutes, create_users, new_kind, disable_missing, max_disable_percent, last_run_at, attr_username`
 
 func scan(row pgx.Row) (Settings, error) {
 	var s Settings
 	err := row.Scan(&s.Enabled, &s.URL, &s.StartTLS, &s.CACert, &s.BindDN, &s.BindPassword, &s.BaseDN, &s.UserFilter, &s.DisabledFilter,
 		&s.AttrSubject, &s.AttrEmail, &s.AttrName, &s.GroupMode, &s.AttrGroups, &s.GroupBaseDN, &s.GroupFilter, &s.GroupMemberAttr,
-		&s.GroupNameAttr, &s.IntervalMinutes, &s.CreateUsers, &s.NewKind, &s.DisableMissing, &s.MaxDisablePercent, &s.LastRunAt)
+		&s.GroupNameAttr, &s.IntervalMinutes, &s.CreateUsers, &s.NewKind, &s.DisableMissing, &s.MaxDisablePercent, &s.LastRunAt, &s.AttrUsername)
 	return s, err
 }
 
@@ -179,7 +180,7 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 	}
 	trim := func(v *string) { *v = strings.TrimSpace(*v) }
 	for _, v := range []*string{&in.URL, &in.BindDN, &in.BaseDN, &in.UserFilter, &in.DisabledFilter, &in.AttrSubject, &in.AttrEmail,
-		&in.AttrName, &in.AttrGroups, &in.GroupBaseDN, &in.GroupFilter, &in.GroupMemberAttr, &in.GroupNameAttr} {
+		&in.AttrName, &in.AttrGroups, &in.GroupBaseDN, &in.GroupFilter, &in.GroupMemberAttr, &in.GroupNameAttr, &in.AttrUsername} {
 		trim(v)
 	}
 	in.CACert = strings.TrimSpace(in.CACert)
@@ -208,7 +209,7 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 		return apperr.BadRequest("err.ldap_dn")
 	case !validFilter(in.UserFilter) || !validFilter(in.DisabledFilter) || !validFilter(in.GroupFilter):
 		return apperr.BadRequest("err.ldap_filter")
-	case in.AttrSubject != "" && !validAttr(in.AttrSubject), !validAttr(in.AttrEmail), !validAttr(in.AttrName), !validAttr(in.AttrGroups),
+	case in.AttrSubject != "" && !validAttr(in.AttrSubject), in.AttrUsername != "" && !validAttr(in.AttrUsername), !validAttr(in.AttrEmail), !validAttr(in.AttrName), !validAttr(in.AttrGroups),
 		!validAttr(in.GroupMemberAttr), !validAttr(in.GroupNameAttr):
 		return apperr.BadRequest("err.ldap_attr")
 	case in.GroupMode != "none" && in.GroupMode != "memberof" && in.GroupMode != "search",
@@ -236,10 +237,10 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 		if _, err := tx.Exec(ctx, `UPDATE directory_settings SET enabled=$1, url=$2, start_tls=$3, ca_cert=$4, bind_dn=$5, bind_password=$6,
 			base_dn=$7, user_filter=$8, disabled_filter=$9, attr_subject=$10, attr_email=$11, attr_name=$12, group_mode=$13, attr_groups=$14,
 			group_base_dn=$15, group_filter=$16, group_member_attr=$17, group_name_attr=$18, interval_minutes=$19, create_users=$20,
-			new_kind=$21, disable_missing=$22, max_disable_percent=$23`,
+			new_kind=$21, disable_missing=$22, max_disable_percent=$23, attr_username=$24`,
 			in.Enabled, in.URL, in.StartTLS, in.CACert, in.BindDN, pw, in.BaseDN, in.UserFilter, in.DisabledFilter, in.AttrSubject,
 			in.AttrEmail, in.AttrName, in.GroupMode, in.AttrGroups, in.GroupBaseDN, in.GroupFilter, in.GroupMemberAttr, in.GroupNameAttr,
-			in.IntervalMinutes, in.CreateUsers, in.NewKind, in.DisableMissing, in.MaxDisablePercent); err != nil {
+			in.IntervalMinutes, in.CreateUsers, in.NewKind, in.DisableMissing, in.MaxDisablePercent, in.AttrUsername); err != nil {
 			return err
 		}
 		// the password never goes into the audit log, only whether there is one

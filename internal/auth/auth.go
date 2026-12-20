@@ -38,8 +38,10 @@ type Principal struct {
 	UserID int64  `json:"id"`
 	Email  string `json:"email"`
 	Name   string `json:"name"`
-	Kind   string `json:"kind"` // user | guest
-	Lang   string `json:"lang"`
+	// Username: optional, set by an admin, the directory or an external login ('' = none)
+	Username string `json:"username"`
+	Kind     string `json:"kind"` // user | guest
+	Lang     string `json:"lang"`
 	// TimeZone: IANA name; '' = automatic (device in the app, default zone in mails)
 	TimeZone string  `json:"time_zone"`
 	Groups   []int64 `json:"groups"`
@@ -446,8 +448,8 @@ func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, err
 func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	p := &Principal{UserID: uid, perms: map[string]bool{}, Groups: []int64{}}
 	var disabled *time.Time
-	if err := s.Pool.QueryRow(ctx, `SELECT email, name, kind, lang, time_zone, suggest, notify_mail, notify_push, push_asked, disabled_at FROM users WHERE id=$1`, uid).
-		Scan(&p.Email, &p.Name, &p.Kind, &p.Lang, &p.TimeZone, &p.Suggest, &p.NotifyMail, &p.NotifyPush, &p.PushAsked, &disabled); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT email, name, coalesce(username, ''), kind, lang, time_zone, suggest, notify_mail, notify_push, push_asked, disabled_at FROM users WHERE id=$1`, uid).
+		Scan(&p.Email, &p.Name, &p.Username, &p.Kind, &p.Lang, &p.TimeZone, &p.Suggest, &p.NotifyMail, &p.NotifyPush, &p.PushAsked, &disabled); err != nil {
 		return nil, err
 	}
 	if disabled != nil {

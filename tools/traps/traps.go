@@ -349,4 +349,32 @@ var traps = []trap{
 		New:  "",
 		Pkg:  srv, Tests: "^TestOIDCGroupsAndLogout$",
 	},
+	{
+		ID: "username.unique", About: "a user name that another account has (differing in case) is not refused as taken",
+		File: "internal/auth/admin.go",
+		Old:  "\t\t\t\tif db.IsUniqueViolation(err) {\n\t\t\t\t\treturn apperr.Conflict(\"err.username_taken\")\n\t\t\t\t}\n",
+		New:  "",
+		Pkg:  srv, Tests: "^TestUsername$",
+	},
+	{
+		ID: "username.keep", About: "a provider overwrites a user name the account already has",
+		File: "internal/auth/username.go",
+		Old:  "WHERE id=$1 AND username IS NULL\n",
+		New:  "WHERE id=$1\n",
+		Pkg:  srv, Tests: "^TestUsername$",
+	},
+	{
+		ID: "username.match", About: "matching by user name ignores the setting and finds the account by mail",
+		File: "internal/auth/external.go",
+		Old:  "\tif x.match == \"username\" && uname == \"\" {",
+		New:  "\tif x.match == \"username\" && uname == \"\" && false {",
+		Pkg:  srv, Tests: "^TestUsername$",
+	},
+	{
+		ID: "username.ldap-taken", About: "the directory sync takes a user name another account already has",
+		File: "internal/directory/sync.go",
+		Old:  "\t\tAND NOT EXISTS (SELECT 1 FROM users o WHERE lower(o.username)=lower($2) AND o.id<>$1)`, uid, uname)",
+		New:  "`, uid, uname)",
+		Pkg:  srv, Tests: "^TestUsername$",
+	},
 }
