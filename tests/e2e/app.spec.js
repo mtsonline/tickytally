@@ -380,6 +380,8 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await ls.getByLabel('Client-ID').fill('tickytally');
   await ls.getByLabel('Client-Secret').fill('e2e-secret');
   await ls.getByLabel('Neue Personen über OpenID Connect').selectOption('user');
+  await ls.getByLabel('Claim mit den Gruppen').fill('groups');
+  await ls.getByLabel('Beim Abmelden auch beim Anbieter abmelden').check();
   await ls.getByLabel('Anmeldung über den Proxy einschalten').check();
   await ls.getByLabel('IP-Adressen oder Netze des Proxys').fill('127.0.0.1, ::1');
   await ls.getByLabel('Neue Personen über den Proxy').selectOption('guest');
@@ -396,6 +398,10 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(sso.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
   await menu(sso, 'Profil');
   await expect(sso.getByText('Angemeldet als oidc@example.com')).toBeAttached(); // in a folded part
+  // single logout: through the provider back to the login page
+  await menu(sso, 'Abmelden', 'button');
+  await expect(sso.getByRole('button', { name: 'Mit Firmenkonto anmelden' })).toBeVisible();
+  expect(await sso.evaluate(async () => (await (await fetch('api/v1/me')).json()).user)).toBeNull();
   // behind the proxy: logged in at once, as a restricted account
   const behind = await (await track(await browser.newContext({ locale: 'de-AT', extraHTTPHeaders: { 'Remote-User': 'proxy@example.com' } }))).newPage();
   await behind.goto('/');
@@ -403,6 +409,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   expect(await behind.evaluate(async () => (await (await fetch('api/v1/me')).json()).user)).toMatchObject({ email: 'proxy@example.com', kind: 'guest' });
   // switch both off again: the other tests see the plain login page
   await page.reload();
+  await expect(page.getByRole('rowheader', { name: 'E2E-Gruppe (von OpenID Connect)' })).toBeVisible(); // group from the claim
   await ls.getByLabel('Anmeldung über OpenID Connect einschalten').uncheck();
   await ls.getByLabel('Anmeldung über den Proxy einschalten').uncheck();
   await ls.getByRole('button', { name: 'Speichern' }).click();

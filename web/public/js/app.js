@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=59';
-import { api, get, post, put, del, ApiError } from './api.js?v=59';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=59';
-import * as passkey from './passkey.js?v=59';
-import * as notify from './notify.js?v=59';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=61';
+import { api, get, post, put, del, ApiError } from './api.js?v=61';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=61';
+import * as passkey from './passkey.js?v=61';
+import * as notify from './notify.js?v=61';
 
-export const APP_VERSION = '59';
+export const APP_VERSION = '61';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -175,7 +175,9 @@ function markCurrent() {
 }
 
 async function logout() {
-  await post('/auth/logout');
+  const r = await post('/auth/logout');
+  // single logout: on to the provider, which sends the browser back to the start page
+  if (r?.redirect && /^https?:\/\//.test(r.redirect)) { location.assign(r.redirect); return; }
   await refreshMe();
   announce(t('logged_out'));
   if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
@@ -2875,8 +2877,8 @@ async function adminView() {
     const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
       field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
-      shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.some(g => g.synced) ? h('p', { class: 'help' }, t('directory.groups_help')) : null,
-        shared.map((g, i) => field(g.synced ? `${g.name} (${t('directory.synced')})` : g.name, gb[i]))) : null,
+      shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.some(g => g.synced) ? h('p', { class: 'help' }, t('synced.groups_help')) : null,
+        shared.map((g, i) => field(g.synced ? `${g.name} (${t('synced.' + g.source)})` : g.name, gb[i]))) : null,
       roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { email: email.value.trim(), name: name.value, lang: lng.value, disabled: dis.checked,
@@ -2890,7 +2892,7 @@ async function adminView() {
     const pb = roleBoxes(g?.roles);
     const err = errBox();
     const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
-      field(t('admin.group_name'), name, { required: true, help: g?.synced ? t('directory.group_help') : undefined }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
+      field(t('admin.group_name'), name, { required: true, help: g?.synced ? t('synced.' + g.source + '_help') : undefined }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
       h('button', { class: 'btn primary', onclick: async () => {
         const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
         try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
@@ -2918,7 +2920,7 @@ async function adminView() {
   const gCap = uid('cap');
   const gTable = groups.length ? h('table', { 'aria-labelledby': gCap },
     h('thead', {}, h('tr', {}, [t('admin.group_name'), t('admin.members'), t('admin.roles'), t('entries.actions')].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.synced ? `${g.name} (${t('directory.synced')})` : g.name), h('td', {}, String(g.members)),
+    h('tbody', {}, groups.map(g => h('tr', {}, h('th', { scope: 'row' }, g.private ? t('groups.private_of', { name: g.name, owner: g.owner }) : g.synced ? `${g.name} (${t('synced.' + g.source)})` : g.name), h('td', {}, String(g.members)),
       h('td', {}, (g.roles || []).map(id => roleById(id)).filter(Boolean).map(roleName).join(', ')),
       h('td', {}, h('div', { class: 'row-actions' },
         h('button', { class: 'btn small', onclick: () => groupDialog(g) }, t('edit'), h('span', { class: 'sr-only' }, ` ${g.name}`)),
@@ -3155,6 +3157,9 @@ function loginSettingsForm(ls) {
     oidc_trust_email: check(ls.oidc_trust_email),
     oidc_domains: text(ls.oidc_domains, { placeholder: 'example.com' }),
     oidc_new_accounts: newSel(ls.oidc_new_accounts),
+    oidc_claim_groups: text(ls.oidc_claim_groups, { placeholder: 'groups' }),
+    oidc_groups_allowed: h('textarea', { rows: '3', spellcheck: false }, ls.oidc_groups_allowed || ''),
+    oidc_single_logout: check(ls.oidc_single_logout),
     proxy_enabled: check(ls.proxy_enabled),
     proxy_header: text(ls.proxy_header),
     proxy_name_header: text(ls.proxy_name_header),
@@ -3186,7 +3191,12 @@ function loginSettingsForm(ls) {
       field(t('loginset.scopes'), f.oidc_scopes), field(t('loginset.claim_email'), f.oidc_claim_email), field(t('loginset.claim_name'), f.oidc_claim_name),
       field(t('loginset.trust_email'), f.oidc_trust_email, { help: t('loginset.trust_email_help') }),
       field(t('loginset.domains'), f.oidc_domains, { help: t('loginset.domains_help') }),
-      field(t('loginset.oidc_new'), f.oidc_new_accounts)),
+      field(t('loginset.oidc_new'), f.oidc_new_accounts),
+      field(t('loginset.claim_groups'), f.oidc_claim_groups, { help: t('loginset.claim_groups_help') }),
+      field(t('loginset.groups_allowed'), f.oidc_groups_allowed, { help: t('loginset.groups_allowed_help') }),
+      field(t('loginset.single_logout'), f.oidc_single_logout, { help: t('loginset.single_logout_help') }),
+      h('p', { class: 'help' }, t('loginset.logout_uri'), ' ', h('code', {}, ls.oidc_logout_uri)),
+      h('p', { class: 'help' }, t('loginset.backchannel'), ' ', h('code', {}, ls.oidc_backchannel_uri))),
     h('fieldset', {}, h('legend', {}, t('loginset.proxy')),
       field(t('loginset.proxy_enabled'), f.proxy_enabled, { help: t('loginset.proxy_help') }),
       field(t('loginset.proxy_trusted'), f.proxy_trusted, { help: t('loginset.proxy_trusted_help') }),

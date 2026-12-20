@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/auth/oidc/start", s.limited(s.oidcStart))
 	h("GET /api/v1/auth/oidc/callback", s.limitedTokens(s.oidcCallback))
 	h("POST /api/v1/auth/proxy", s.limited(s.proxyLogin))
+	h("POST /api/v1/auth/oidc/backchannel-logout", s.limited(s.oidcBackchannel)) // = auth.OIDCBackchannelPath
 	h("POST /api/v1/auth/passkey/begin", s.limitedTokens(s.passkeyLoginBegin))
 	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
 	h("GET /api/v1/me/export", s.user(s.exportMine))
@@ -223,8 +224,10 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 			}
 		} else {
 			// Cookie or no login: writes need the CSRF header (a cross-site
-			// form cannot set it) and, when sent, a matching Origin.
-			if !safe && strings.HasPrefix(r.URL.Path, "/api/") {
+			// form cannot set it) and, when sent, a matching Origin. The
+			// provider posts logout tokens from its server: the token is
+			// signed, the handler uses no login.
+			if !safe && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != auth.OIDCBackchannelPath {
 				if r.Header.Get(csrfHeader) != csrfValue || !s.sameOrigin(r) {
 					writeErr(w, r, apperr.Forbidden("err.csrf"))
 					return
@@ -827,11 +830,32 @@ func (s *Server) consumeLink(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
+	out := map[string]any{"ok": true}
 	if c, err := r.Cookie(cookieName); err == nil {
-		_ = s.Auth.Logout(r.Context(), c.Value)
+		// single logout: the browser goes on to the provider (only after the session is gone here)
+		if to := s.Auth.LogoutRedirect(r.Context(), c.Value); to != "" {
+			out["redirect"] = to
+		}
+		if err := s.Auth.Logout(r.Context(), c.Value); err != nil {
+			return err
+		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Auth.BaseURL.Scheme == "https"}) // #nosec G124 -- Secure with https (TT_BASE_URL); plain http only for local development
-	return writeJSON(w, 200, map[string]bool{"ok": true})
+	return writeJSON(w, 200, out)
+}
+
+// oidcBackchannel: the provider ends sessions (OpenID Connect Back-Channel
+// Logout 1.0, form field logout_token). No login, no CSRF header.
+func (s *Server) oidcBackchannel(w http.ResponseWriter, r *http.Request) error {
+	if err := r.ParseForm(); err != nil {
+		return apperr.BadRequest("err.bad_request")
+	}
+	if _, err := s.Auth.OIDCBackchannel(r.Context(), r.PostForm.Get("logout_token")); err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	return nil
 }
 
 func (s *Server) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) error {

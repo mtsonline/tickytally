@@ -58,6 +58,16 @@ Passkey-Knopfs im Admin frei einstellbar.
   Verwaltung, Abschnitt „Änderungen“. `TestAPIDocs` führt alle sh-Blöcke mit curl+jq gegen einen echten
   Server aus. Martin (dauerhaft): API-Doku immer aktuell mit Beispielen halten.
 
+- Branch `oidc-gruppen` (Migration 0026: login_settings.oidc_claim_groups/oidc_groups_allowed/oidc_single_logout,
+  groups.external_source ldap|oidc mit Index (external_source, external_id), sessions.oidc_issuer/subject/sid/id_token,
+  oidc_logout_tokens):
+  - Gruppen aus Claim (auch userinfo), nur erlaubte (Komma/Zeile, ohne Groß/Klein), höchstens 200; fehlende werden
+    angelegt, gleichnamige Tickytally-Gruppen nie übernommen; bei jeder Anmeldung genau diese Mitgliedschaften.
+  - RP-Initiated Logout (Einstellung, Standard aus): POST /auth/logout gibt `redirect` zum end_session_endpoint mit
+    client_id, id_token_hint, post_logout_redirect_uri = TT_BASE_URL/.
+  - Back-Channel Logout: POST /api/v1/auth/oidc/backchannel-logout (ohne CSRF-Kopf), Prüfung wie enterpriseWiki
+    (Signatur, iss, aud, exp, Event, kein nonce, sub/sid, iat frisch, jti einmalig).
+  - Test TestOIDCGroupsAndLogout, 8 neue Fallen, Browser-Test (fakeidp mit end_session_endpoint und groups).
+
 ## Als Nächstes
-- OIDC: Gruppen aus Claim, Abmelden beim Anbieter (RP-initiated) und Back-Channel-Logout (Martin 12:47 freigegeben).
 - ui-missing.txt schrittweise abbauen (Browser-Test ergänzen).

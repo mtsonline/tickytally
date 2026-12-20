@@ -504,6 +504,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now();
 		DELETE FROM login_links WHERE expires_at < now() - interval '1 day';
 		DELETE FROM webauthn_challenges WHERE expires_at < now();
-		DELETE FROM oidc_states WHERE expires_at < now()`)
+		DELETE FROM oidc_states WHERE expires_at < now();
+		DELETE FROM oidc_logout_tokens WHERE expires_at < now()`)
 	return err
 }

@@ -46,7 +46,12 @@ type LoginSettings struct {
 	OIDCTrustEmail   bool   `json:"oidc_trust_email"`
 	OIDCDomains      string `json:"oidc_domains"`
 	OIDCNewAccounts  string `json:"oidc_new_accounts"`
-	OIDCRedirectURI  string `json:"oidc_redirect_uri"` // to register at the provider (read only)
+	OIDCRedirectURI  string `json:"oidc_redirect_uri"`    // to register at the provider (read only)
+	OIDCClaimGroups  string `json:"oidc_claim_groups"`    // empty: groups are not taken over
+	OIDCGroupsAllow  string `json:"oidc_groups_allowed"`  // only these group names (empty: all)
+	OIDCSingleLogout bool   `json:"oidc_single_logout"`   // logging out also logs out at the provider
+	OIDCLogoutURI    string `json:"oidc_logout_uri"`      // post logout redirect URI to register (read only)
+	OIDCBackchannel  string `json:"oidc_backchannel_uri"` // back-channel logout URI to register (read only)
 	ProxyEnabled     bool   `json:"proxy_enabled"`
 	ProxyHeader      string `json:"proxy_header"`
 	ProxyNameHeader  string `json:"proxy_name_header"`
@@ -57,13 +62,15 @@ type LoginSettings struct {
 
 const loginCols = `passkey_label_de, passkey_label_en, oidc_enabled, oidc_label_de, oidc_label_en, oidc_issuer, oidc_client_id,
 	oidc_client_secret, oidc_scopes, oidc_claim_email, oidc_claim_name, oidc_trust_email, oidc_domains, oidc_new_accounts,
-	proxy_enabled, proxy_header, proxy_name_header, proxy_email_domain, proxy_trusted, proxy_new_accounts`
+	proxy_enabled, proxy_header, proxy_name_header, proxy_email_domain, proxy_trusted, proxy_new_accounts,
+	oidc_claim_groups, oidc_groups_allowed, oidc_single_logout`
 
 func scanLogin(row pgx.Row) (LoginSettings, error) {
 	var l LoginSettings
 	err := row.Scan(&l.PasskeyLabelDE, &l.PasskeyLabelEN, &l.OIDCEnabled, &l.OIDCLabelDE, &l.OIDCLabelEN, &l.OIDCIssuer, &l.OIDCClientID,
 		&l.OIDCClientSecret, &l.OIDCScopes, &l.OIDCClaimEmail, &l.OIDCClaimName, &l.OIDCTrustEmail, &l.OIDCDomains, &l.OIDCNewAccounts,
-		&l.ProxyEnabled, &l.ProxyHeader, &l.ProxyNameHeader, &l.ProxyEmailDomain, &l.ProxyTrusted, &l.ProxyNewAccounts)
+		&l.ProxyEnabled, &l.ProxyHeader, &l.ProxyNameHeader, &l.ProxyEmailDomain, &l.ProxyTrusted, &l.ProxyNewAccounts,
+		&l.OIDCClaimGroups, &l.OIDCGroupsAllow, &l.OIDCSingleLogout)
 	return l, err
 }
 
@@ -78,8 +85,16 @@ func (s *Service) loginSettings(ctx context.Context, q db.Querier) (LoginSetting
 // OIDCCallbackPath is the redirect URI below TT_BASE_URL.
 const OIDCCallbackPath = "/api/v1/auth/oidc/callback"
 
+// OIDCBackchannelPath receives logout tokens from the provider.
+const OIDCBackchannelPath = "/api/v1/auth/oidc/backchannel-logout"
+
 func (s *Service) callbackURL() string {
 	return strings.TrimRight(s.BaseURL.String(), "/") + OIDCCallbackPath
+}
+
+// logoutReturnURL is where the provider sends the browser after logging out.
+func (s *Service) logoutReturnURL() string {
+	return strings.TrimRight(s.BaseURL.String(), "/") + "/"
 }
 
 // GetLoginSettings returns the settings of the login page (admin).
@@ -90,6 +105,8 @@ func (s *Service) GetLoginSettings(ctx context.Context, p *Principal) (LoginSett
 	l, err := s.loginSettings(ctx, s.Pool)
 	l.OIDCSecretSet, l.OIDCSecretEnv, l.OIDCClientSecret = l.OIDCClientSecret != "", s.OIDCSecret != "", ""
 	l.OIDCRedirectURI = s.callbackURL()
+	l.OIDCLogoutURI = s.logoutReturnURL()
+	l.OIDCBackchannel = strings.TrimRight(s.BaseURL.String(), "/") + OIDCBackchannelPath
 	return l, err
 }
 
@@ -163,6 +180,11 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 	if in.OIDCEnabled && (in.OIDCIssuer == "" || in.OIDCClientID == "" || !strings.Contains(" "+in.OIDCScopes+" ", " openid ")) {
 		return apperr.BadRequest("err.oidc_incomplete")
 	}
+	in.OIDCClaimGroups = strings.TrimSpace(in.OIDCClaimGroups)
+	in.OIDCGroupsAllow = strings.Join(groupNames(in.OIDCGroupsAllow), ", ")
+	if !validLabel(in.OIDCClaimGroups, 100) || utf8.RuneCountInString(in.OIDCGroupsAllow) > 5000 {
+		return apperr.BadRequest("err.bad_request")
+	}
 	if !validLabel(in.OIDCScopes, 500) || !validLabel(in.OIDCClaimEmail, 100) || !validLabel(in.OIDCClaimName, 100) || len(in.OIDCClientID) > 500 ||
 		len(in.OIDCClientSecret) > 2000 || !validLabel(in.OIDCDomains, 1000) || !validLabel(in.ProxyEmailDomain, 200) {
 		return apperr.BadRequest("err.bad_request")
@@ -196,11 +218,13 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		if _, err := tx.Exec(ctx, `UPDATE login_settings SET passkey_label_de=$1, passkey_label_en=$2, oidc_enabled=$3, oidc_label_de=$4,
 			oidc_label_en=$5, oidc_issuer=$6, oidc_client_id=$7, oidc_client_secret=$8, oidc_scopes=$9, oidc_claim_email=$10,
 			oidc_claim_name=$11, oidc_trust_email=$12, oidc_domains=$13, oidc_new_accounts=$14, proxy_enabled=$15, proxy_header=$16,
-			proxy_name_header=$17, proxy_email_domain=$18, proxy_trusted=$19, proxy_new_accounts=$20`,
+			proxy_name_header=$17, proxy_email_domain=$18, proxy_trusted=$19, proxy_new_accounts=$20, oidc_claim_groups=$21,
+			oidc_groups_allowed=$22, oidc_single_logout=$23`,
 			strings.TrimSpace(in.PasskeyLabelDE), strings.TrimSpace(in.PasskeyLabelEN), in.OIDCEnabled, strings.TrimSpace(in.OIDCLabelDE),
 			strings.TrimSpace(in.OIDCLabelEN), in.OIDCIssuer, in.OIDCClientID, secret, in.OIDCScopes, in.OIDCClaimEmail,
 			in.OIDCClaimName, in.OIDCTrustEmail, strings.Join(domains(in.OIDCDomains), ", "), in.OIDCNewAccounts, in.ProxyEnabled,
-			in.ProxyHeader, in.ProxyNameHeader, in.ProxyEmailDomain, strings.TrimSpace(in.ProxyTrusted), in.ProxyNewAccounts); err != nil {
+			in.ProxyHeader, in.ProxyNameHeader, in.ProxyEmailDomain, strings.TrimSpace(in.ProxyTrusted), in.ProxyNewAccounts,
+			in.OIDCClaimGroups, in.OIDCGroupsAllow, in.OIDCSingleLogout); err != nil {
 			return err
 		}
 		s.oidcCache.reset()
@@ -368,8 +392,10 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 	if err := idt.Claims(&claims); err != nil {
 		return "", "", err
 	}
-	// some providers send the address only in userinfo
-	if _, has := claims[l.OIDCClaimEmail]; !has {
+	// some providers send the address or the groups only in userinfo
+	_, hasEmail := claims[l.OIDCClaimEmail]
+	_, hasGroups := claims[l.OIDCClaimGroups]
+	if !hasEmail || l.OIDCClaimGroups != "" && !hasGroups {
 		if ui, err := prov.UserInfo(tctx, oauth2.StaticTokenSource(tok)); err == nil && ui.Subject == idt.Subject {
 			extra := map[string]any{}
 			if ui.Claims(&extra) == nil {
@@ -396,7 +422,17 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 		if e != nil {
 			return e
 		}
-		session, e = s.newSession(ctx, tx, uid, false)
+		if l.OIDCClaimGroups != "" {
+			if e := s.oidcGroups(ctx, tx, uid, claims[l.OIDCClaimGroups], l.OIDCGroupsAllow); e != nil {
+				return e
+			}
+		}
+		if session, e = s.newSession(ctx, tx, uid, false); e != nil {
+			return e
+		}
+		sid, _ := claims["sid"].(string)
+		_, e = tx.Exec(ctx, `UPDATE sessions SET oidc_issuer=$2, oidc_subject=$3, oidc_sid=nullif($4,''), oidc_id_token=$5 WHERE token_hash=$1`,
+			Hash(session), idt.Issuer, idt.Subject, sid, raw)
 		return e
 	})
 	return session, next, err
