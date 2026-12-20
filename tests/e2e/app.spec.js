@@ -115,11 +115,20 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(gBtn).toHaveAttribute('aria-expanded', 'true');
   await expect(gBtn).toBeFocused();
   await expect(page.getByText(/Eigene Gruppen anlegen/)).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Eigene Gruppen anlegen' })).toBeVisible();
   await aBtn.press('Enter');
   await expect(aBtn).toHaveAttribute('aria-expanded', 'true');
   await expect(gBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText(/Eigene Gruppen anlegen/)).toBeHidden();
   await checkA11y(page, 'guide open');
+  // list types: one sub-heading per type, the complex survey included
+  const tBtn = page.getByRole('button', { name: 'Listentypen', exact: true });
+  await tBtn.click();
+  for (const name of ['Anmeldeliste', 'Checkliste', 'Terminfindung', 'Umfrage (einfach)', 'Umfrage (komplex)', 'Abstimmung', 'Fragebogen']) {
+    await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible();
+  }
+  await checkA11y(page, 'guide list types');
+  await aBtn.click();
   await aBtn.click();
   await expect(aBtn).toHaveAttribute('aria-expanded', 'false');
   // about: versions; after an update the app says which version now runs

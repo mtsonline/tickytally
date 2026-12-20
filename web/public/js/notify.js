@@ -1,6 +1,6 @@
 // Notifications on this device (Web Push). The browser asks for permission
 // only after a tap; the server sends through the browser's push service.
-import { get, post } from './api.js?v=0.6.6';
+import { get, post } from './api.js?v=0.6.7';
 
 const key = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), c => c.charCodeAt(0));
 
