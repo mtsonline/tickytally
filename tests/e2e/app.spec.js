@@ -458,7 +458,9 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('rowheader', { name: 'E2E-Gruppe (von OpenID Connect)' })).toBeVisible(); // group from the claim
   await ls.getByLabel('Anmeldung über OpenID Connect einschalten').uncheck();
   await ls.getByLabel('Anmeldung über den Proxy einschalten').uncheck();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/login-settings') && r.request().method() === 'PUT');
   await ls.getByRole('button', { name: 'Speichern' }).click();
+  expect((await saved).status()).toBe(200); // the login page is opened next: not before it is saved
   await expect(ls.getByRole('alert')).toBeHidden();
   const plain = await newPage(browser);
   await plain.goto('/');
