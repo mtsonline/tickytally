@@ -39,7 +39,9 @@ type LoginSettings struct {
 	OIDCClientID     string `json:"oidc_client_id"`
 	OIDCClientSecret string `json:"oidc_client_secret,omitempty"`
 	OIDCSecretSet    bool   `json:"oidc_secret_set"`
-	OIDCSecretEnv    bool   `json:"oidc_secret_env"` // TT_OIDC_CLIENT_SECRET is set and wins
+	OIDCSecretEnv    bool   `json:"oidc_secret_env"`     // TT_OIDC_CLIENT_SECRET is set and wins
+	OIDCIssuerEnv    bool   `json:"oidc_issuer_env"`     // TT_OIDC_ISSUER is set too: the issuer is fixed
+	OIDCIssuerLack   bool   `json:"oidc_issuer_missing"` // TT_OIDC_CLIENT_SECRET without TT_OIDC_ISSUER: the login is off
 	OIDCScopes       string `json:"oidc_scopes"`
 	OIDCClaimEmail   string `json:"oidc_claim_email"`
 	OIDCClaimName    string `json:"oidc_claim_name"`
@@ -78,12 +80,22 @@ func scanLogin(row pgx.Row) (LoginSettings, error) {
 	return l, err
 }
 
+// loginSettings returns the settings as they apply. A client secret from
+// the environment is only ever used with the issuer from the environment:
+// whoever may change the settings cannot have it sent anywhere else.
 func (s *Service) loginSettings(ctx context.Context, q db.Querier) (LoginSettings, error) {
 	l, err := scanLogin(q.QueryRow(ctx, `SELECT `+loginCols+` FROM login_settings`))
 	if err == nil && s.OIDCSecret != "" {
-		l.OIDCClientSecret = s.OIDCSecret
+		l.OIDCClientSecret, l.OIDCIssuer = s.OIDCSecret, s.OIDCIssuer
+		l.OIDCEnabled = l.OIDCEnabled && s.OIDCIssuer != ""
 	}
 	return l, err
+}
+
+// ValidIssuer: https, plain http only to the own machine (tests).
+func ValidIssuer(v string) bool {
+	u, err := url.Parse(v)
+	return err == nil && u.Host != "" && u.User == nil && (u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname()))
 }
 
 // OIDCCallbackPath is the redirect URI below TT_BASE_URL.
@@ -106,8 +118,13 @@ func (s *Service) GetLoginSettings(ctx context.Context, p *Principal) (LoginSett
 	if err := needAdmin(p); err != nil {
 		return LoginSettings{}, err
 	}
-	l, err := s.loginSettings(ctx, s.Pool)
-	l.OIDCSecretSet, l.OIDCSecretEnv, l.OIDCClientSecret = l.OIDCClientSecret != "", s.OIDCSecret != "", ""
+	l, err := scanLogin(s.Pool.QueryRow(ctx, `SELECT `+loginCols+` FROM login_settings`)) // as saved, also while the login is off
+	l.OIDCSecretEnv = s.OIDCSecret != ""
+	l.OIDCIssuerEnv, l.OIDCIssuerLack = l.OIDCSecretEnv && s.OIDCIssuer != "", l.OIDCSecretEnv && s.OIDCIssuer == ""
+	if l.OIDCIssuerEnv {
+		l.OIDCIssuer = s.OIDCIssuer
+	}
+	l.OIDCSecretSet, l.OIDCClientSecret = l.OIDCClientSecret != "" || l.OIDCSecretEnv, ""
 	l.OIDCRedirectURI = s.callbackURL()
 	l.OIDCLogoutURI = s.logoutReturnURL()
 	l.OIDCBackchannel = strings.TrimRight(s.BaseURL.String(), "/") + OIDCBackchannelPath
@@ -182,11 +199,11 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 	if !validNew(in.OIDCNewAccounts) || !validNew(in.ProxyNewAccounts) {
 		return apperr.BadRequest("err.bad_request")
 	}
-	if in.OIDCIssuer != "" {
-		u, err := url.Parse(in.OIDCIssuer)
-		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
-			return apperr.BadRequest("err.oidc_issuer")
-		}
+	if s.OIDCSecret != "" && s.OIDCIssuer != "" {
+		in.OIDCIssuer = s.OIDCIssuer // fixed on the server
+	}
+	if in.OIDCIssuer != "" && !ValidIssuer(in.OIDCIssuer) {
+		return apperr.BadRequest("err.oidc_issuer")
 	}
 	if in.OIDCEnabled && (in.OIDCIssuer == "" || in.OIDCClientID == "" || !strings.Contains(" "+in.OIDCScopes+" ", " openid ")) {
 		return apperr.BadRequest("err.oidc_incomplete")
@@ -248,6 +265,7 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		// the secret never goes into the audit log, only whether there is one
 		before.OIDCSecretSet, in.OIDCSecretSet = before.OIDCClientSecret != "", secret != ""
 		before.OIDCClientSecret, in.OIDCClientSecret = "", ""
+		in.OIDCSecretEnv, in.OIDCIssuerEnv, in.OIDCIssuerLack = false, false, false // read only, not settings
 		return audit.Log(ctx, tx, p.UserID, "login_settings.save", "login_settings", 0, before, in)
 	})
 }

@@ -114,7 +114,7 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 		}
 		in.Username = &v
 	}
-	err = db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = s.adminTx(ctx, func(tx pgx.Tx) error {
 		created := false
 		if id == 0 {
 			email, err := NormEmail(in.Email)
@@ -225,7 +225,7 @@ func (s *Service) SaveGroup(ctx context.Context, p *Principal, id int64, name st
 	if name == "" || len([]rune(name)) > 200 {
 		return 0, apperr.BadRequest("err.name")
 	}
-	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.adminTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO groups (name) VALUES ($1) RETURNING id`, name).Scan(&id)
@@ -270,7 +270,7 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 	if err := needAdmin(p); err != nil {
 		return err
 	}
-	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.adminTx(ctx, func(tx pgx.Tx) error {
 		var synced bool
 		if e := tx.QueryRow(ctx, `SELECT `+syncedGroup+` FROM groups g WHERE g.id=$1`, id).Scan(&synced); e == nil && synced {
 			return apperr.Conflict("err.group_synced")

@@ -183,6 +183,12 @@ func TestOIDCGroupsAndLogout(t *testing.T) {
 	if out.Redirect != "" {
 		t.Fatalf("single logout off: %s", out.Redirect)
 	}
+	// no groups any more: all of the provider's are left, not those made here
+	idp.claims = gina("s-3")
+	idp.login(e.client(), "/")
+	if member("gina@example.com", "Chor") || !member("gina@example.com", "Technik") {
+		t.Fatal("login without groups: the old ones are kept")
+	}
 	// claim switched off: the groups become ordinary ones (name editable)
 	a.must("PUT", "/login-settings", settings(map[string]any{"oidc_claim_groups": ""}), nil, 200)
 	a.must("PUT", fmt.Sprintf("/groups/%d", chor), map[string]any{"name": "Chor alt", "roles": []int64{}}, nil, 200)

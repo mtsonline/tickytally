@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
-	"github.com/mtsonline/tickytally/internal/db"
 )
 
 // DeleteSelf deletes the own account (GDPR Art. 17). Entries stay in the
@@ -23,7 +22,7 @@ func (s *Service) DeleteSelf(ctx context.Context, p *Principal, confirm string) 
 	if email, err := NormEmail(confirm); err != nil || email != p.Email {
 		return apperr.BadRequest("err.delete_confirm")
 	}
-	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.adminTx(ctx, func(tx pgx.Tx) error {
 		var owned int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM lists WHERE owner_id=$1 AND deleted_at IS NULL`, p.UserID).Scan(&owned); err != nil {
 			return err

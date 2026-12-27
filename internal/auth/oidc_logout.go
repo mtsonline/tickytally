@@ -72,13 +72,14 @@ func claimGroups(v any) []string {
 // oidcGroups makes the person a member of exactly the groups the provider
 // names (only the allowed ones, if a list is set). Missing groups are
 // created; a name that an ordinary group already has is skipped, so a
-// provider can never take over a group made in Tickytally.
+// provider can never take over a group made in Tickytally. The last
+// administrator keeps the group that makes them one.
 func (s *Service) oidcGroups(ctx context.Context, tx pgx.Tx, uid int64, claim any, allowed string) error {
 	allow := map[string]bool{}
 	for _, a := range groupNames(allowed) {
 		allow[strings.ToLower(a)] = true
 	}
-	var gids []int64
+	gids := []int64{} // not nil: with NULL the DELETE below would keep every group
 	for _, name := range claimGroups(claim) {
 		if len(allow) > 0 && !allow[strings.ToLower(name)] {
 			continue
@@ -105,12 +106,40 @@ func (s *Service) oidcGroups(ctx context.Context, tx pgx.Tx, uid int64, claim an
 		}
 		gids = append(gids, gid)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE ug.user_id=$1 AND g.id=ug.group_id
-		AND g.external_source='oidc' AND NOT (g.id = ANY($2))`, uid, gids); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT $1, g FROM unnest($2::bigint[]) g ON CONFLICT DO NOTHING`, uid, gids); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO user_groups (user_id, group_id) SELECT $1, g FROM unnest($2::bigint[]) g ON CONFLICT DO NOTHING`, uid, gids)
-	return err
+	// the others go, first those that make nobody an administrator
+	const leave = `DELETE FROM user_groups ug USING groups g WHERE ug.user_id=$1 AND g.id=ug.group_id
+		AND g.external_source='oidc' AND NOT (g.id = ANY($2))`
+	if _, err := tx.Exec(ctx, leave+` AND g.id NOT IN (`+adminGroups+`)`, uid, gids); err != nil {
+		return err
+	}
+	var more bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_groups ug JOIN groups g ON g.id=ug.group_id WHERE ug.user_id=$1
+		AND g.external_source='oidc' AND NOT (g.id = ANY($2)))`, uid, gids).Scan(&more); err != nil || !more {
+		return err
+	}
+	if err := LockAdmins(ctx, tx); err != nil {
+		return err
+	}
+	had := hasAdmin(ctx, tx)
+	try, err := tx.Begin(ctx) // savepoint
+	if err != nil {
+		return err
+	}
+	if _, err := try.Exec(ctx, leave, uid, gids); err != nil {
+		return err
+	}
+	if !had || hasAdmin(ctx, try) {
+		return try.Commit(ctx)
+	}
+	// nobody would be left: the last administrator keeps the group until there is another one
+	if err := try.Rollback(ctx); err != nil {
+		return err
+	}
+	slog.Warn("OIDC groups: the last administrator keeps the administration", "user", uid)
+	return LogAdminKept(ctx, tx, uid, "oidc")
 }
 
 // LogoutRedirect returns where to send the browser after the session ends:

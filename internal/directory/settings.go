@@ -34,6 +34,8 @@ type Settings struct {
 	BindPassword      string     `json:"bind_password,omitempty"`
 	PasswordSet       bool       `json:"password_set"`
 	PasswordEnv       bool       `json:"password_env"` // TT_LDAP_BIND_PASSWORD is set and wins
+	URLEnv            bool       `json:"url_env"`      // TT_LDAP_URL is set too: the address is fixed
+	URLMissing        bool       `json:"url_missing"`  // TT_LDAP_BIND_PASSWORD without TT_LDAP_URL: the sync does not run
 	BaseDN            string     `json:"base_dn"`
 	UserFilter        string     `json:"user_filter"`
 	DisabledFilter    string     `json:"disabled_filter"`
@@ -70,8 +72,10 @@ func scan(row pgx.Row) (Settings, error) {
 // Service syncs the directory.
 type Service struct {
 	Pool *pgxpool.Pool
-	// Password (TT_LDAP_BIND_PASSWORD) wins over the one in the settings.
+	// Password (TT_LDAP_BIND_PASSWORD) wins over the one in the settings. It
+	// is only sent to URL (TT_LDAP_URL); without it the sync does not run.
 	Password string
+	URL      string
 	// Reader reads the directory (nil: LDAP).
 	Reader Reader
 }
@@ -83,13 +87,22 @@ func (s *Service) reader() Reader {
 	return LDAP{}
 }
 
+// settings returns the settings as they apply. A password from the
+// environment is only ever used with the address from the environment:
+// whoever may change the settings cannot have it sent anywhere else.
 func (s *Service) settings(ctx context.Context, q db.Querier) (Settings, error) {
 	st, err := scan(q.QueryRow(ctx, `SELECT `+cols+` FROM directory_settings`))
 	if err == nil && s.Password != "" {
-		st.BindPassword = s.Password
+		st.PasswordEnv, st.URLEnv, st.URLMissing = true, s.URL != "", s.URL == ""
+		if st.BindPassword = ""; st.URLEnv {
+			st.BindPassword, st.URL = s.Password, s.URL
+		}
 	}
 	return st, err
 }
+
+// ValidURL checks an address from the environment (StartTLS is a setting).
+func ValidURL(raw string) bool { return checkURL(raw, true) == nil }
 
 func needAdmin(p *auth.Principal) error {
 	if p == nil {
@@ -107,7 +120,7 @@ func (s *Service) Get(ctx context.Context, p *auth.Principal) (Settings, error) 
 		return Settings{}, err
 	}
 	st, err := s.settings(ctx, s.Pool)
-	st.PasswordSet, st.PasswordEnv, st.BindPassword = st.BindPassword != "", s.Password != "", ""
+	st.PasswordSet, st.BindPassword = st.BindPassword != "" || st.PasswordEnv, ""
 	return st, err
 }
 
@@ -183,6 +196,9 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 		&in.AttrName, &in.AttrGroups, &in.GroupBaseDN, &in.GroupFilter, &in.GroupMemberAttr, &in.GroupNameAttr, &in.AttrUsername} {
 		trim(v)
 	}
+	if s.Password != "" && s.URL != "" {
+		in.URL = s.URL // fixed on the server
+	}
 	in.CACert = strings.TrimSpace(in.CACert)
 	if in.UserFilter == "" {
 		in.UserFilter = "(&(objectClass=person)(mail=*))"
@@ -252,6 +268,7 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 		// the password never goes into the audit log, only whether there is one
 		before.PasswordSet, in.PasswordSet = before.BindPassword != "", pw != ""
 		before.BindPassword, in.BindPassword = "", ""
+		in.PasswordEnv, in.URLEnv, in.URLMissing = false, false, false // read only, not settings
 		in.LastRunAt = before.LastRunAt
 		return audit.Log(ctx, tx, p.UserID, "directory.settings", "directory_settings", 0, before, in)
 	})

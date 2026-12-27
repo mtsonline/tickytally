@@ -358,3 +358,49 @@ func TestProxyLogin(t *testing.T) {
 		t.Fatalf("new account: %q %v", kind, err)
 	}
 }
+
+// TestOIDCSecretFromEnv: the client secret from the environment is only
+// used with the issuer from the environment.
+func TestOIDCSecretFromEnv(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	idp, other := newIdP(t), newIdP(t)
+	var l map[string]any
+	a.must("GET", "/login-settings", nil, &l, 200)
+	l["oidc_enabled"], l["oidc_issuer"], l["oidc_client_id"], l["oidc_client_secret"] = true, other.srv.URL, "tickytally", "gespeichert"
+	a.must("PUT", "/login-settings", l, nil, 200)
+	idp.claims = idp.person("admin-1", "admin@example.com", true)
+	shown := func() bool {
+		var site struct{ Login auth.PublicLogin }
+		e.client().must("GET", "/site", nil, &site, 200)
+		return site.Login.OIDC
+	}
+	// no issuer in the environment: the login is off, the settings say why
+	e.auth.OIDCSecret = "geheim"
+	var got auth.LoginSettings
+	a.must("GET", "/login-settings", nil, &got, 200)
+	if !got.OIDCEnabled || !got.OIDCSecretEnv || got.OIDCIssuerEnv || !got.OIDCIssuerLack || shown() {
+		t.Fatalf("without issuer: %+v, shown %v", got, shown())
+	}
+	if to := idp.login(e.client(), "/"); !strings.Contains(to, "login_error=err.oidc_off") {
+		t.Fatalf("login without issuer: %s", to)
+	}
+	// with it: this one counts, whatever is saved
+	e.auth.OIDCIssuer = idp.srv.URL
+	for range 2 {
+		got = auth.LoginSettings{}
+		a.must("GET", "/login-settings", nil, &got, 200)
+		if got.OIDCIssuer != idp.srv.URL || !got.OIDCIssuerEnv || got.OIDCIssuerLack || got.OIDCClientSecret != "" || !shown() {
+			t.Fatalf("with issuer: %+v", got)
+		}
+		if to := idp.login(e.client(), "/"); to != "/#/" {
+			t.Fatalf("login: %s", to)
+		}
+		l["oidc_client_secret"] = ""
+		a.must("PUT", "/login-settings", l, nil, 200) // names the other provider
+	}
+	var stored string
+	if err := e.pool.QueryRow(t.Context(), `SELECT oidc_client_secret FROM login_settings WHERE oidc_issuer=$1`, idp.srv.URL).Scan(&stored); err != nil || stored != "" {
+		t.Fatalf("stored secret kept for another provider: %v", err)
+	}
+}

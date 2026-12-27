@@ -150,8 +150,10 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
-| `TT_OIDC_CLIENT_SECRET` | optional: Client-Secret für OpenID Connect; gilt statt des Secrets aus der Verwaltung (liegt dann nicht in der Datenbank) |
-| `TT_LDAP_BIND_PASSWORD` | optional: Passwort des Dienstkontos für den Verzeichnis-Abgleich; gilt statt des Passworts aus der Verwaltung |
+| `TT_OIDC_CLIENT_SECRET` | optional: Client-Secret für OpenID Connect; gilt statt des Secrets aus der Verwaltung (liegt dann nicht in der Datenbank); nur zusammen mit `TT_OIDC_ISSUER` |
+| `TT_OIDC_ISSUER` | Pflicht zu `TT_OIDC_CLIENT_SECRET`: Adresse des Anbieters. Nur dorthin geht das Secret, in der Verwaltung ist sie nicht änderbar. Fehlt sie, ist die Anmeldung über OpenID Connect aus |
+| `TT_LDAP_BIND_PASSWORD` | optional: Passwort des Dienstkontos für den Verzeichnis-Abgleich; gilt statt des Passworts aus der Verwaltung; nur zusammen mit `TT_LDAP_URL` |
+| `TT_LDAP_URL` | Pflicht zu `TT_LDAP_BIND_PASSWORD`: Adresse des Verzeichnisses, z. B. `ldaps://ldap.example.com`. Nur dorthin geht das Passwort, in der Verwaltung ist sie nicht änderbar. Fehlt sie, ruht der Abgleich |
 | `TT_HOST` | nur in `.env` für Compose: Domain ohne `https://`, daraus wird `TT_BASE_URL` |
 | `TT_PORT` | nur in `.env` für Compose: Port auf 127.0.0.1, Standard `8087` |
 | `TT_SMTP_ON_HOST` | nur in `.env` für Compose: Name des Mailservers, der auf demselben Server läuft |

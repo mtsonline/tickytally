@@ -118,7 +118,7 @@ func (s *Service) SaveRole(ctx context.Context, p *Principal, id int64, in RoleI
 	if err := needAdmin(p); err != nil {
 		return 0, err
 	}
-	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.adminTx(ctx, func(tx pgx.Tx) error {
 		var builtin, scope string
 		if id != 0 {
 			err := tx.QueryRow(ctx, `SELECT coalesce(builtin,''), scope FROM roles WHERE id=$1 AND list_id IS NULL FOR UPDATE`, id).Scan(&builtin, &scope)
@@ -168,7 +168,7 @@ func (s *Service) DeleteRole(ctx context.Context, p *Principal, id int64) error 
 	if err := needAdmin(p); err != nil {
 		return err
 	}
-	return db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.adminTx(ctx, func(tx pgx.Tx) error {
 		var builtin string
 		err := tx.QueryRow(ctx, `DELETE FROM roles WHERE id=$1 AND list_id IS NULL RETURNING coalesce(builtin,'')`, id).Scan(&builtin)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -187,13 +187,16 @@ func (s *Service) DeleteRole(ctx context.Context, p *Principal, id int64) error 
 	})
 }
 
+// activeAdmin: the account u is active, a full account and has core.admin.
+const activeAdmin = `u.disabled_at IS NULL AND u.kind='user' AND EXISTS (
+		SELECT 1 FROM role_members m JOIN roles r ON r.id=m.role_id
+		WHERE m.list_id IS NULL AND r.scope='global' AND 'core.admin' = ANY(r.perms)
+		  AND (m.user_id=u.id OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=u.id)))`
+
 // hasAdmin reports whether an active full account still has core.admin.
 func hasAdmin(ctx context.Context, q db.Querier) bool {
 	var ok bool
-	_ = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.disabled_at IS NULL AND u.kind='user' AND EXISTS (
-		SELECT 1 FROM role_members m JOIN roles r ON r.id=m.role_id
-		WHERE m.list_id IS NULL AND r.scope='global' AND 'core.admin' = ANY(r.perms)
-		  AND (m.user_id=u.id OR m.group_id IN (SELECT group_id FROM user_groups WHERE user_id=u.id))))`).Scan(&ok)
+	_ = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE `+activeAdmin+`)`).Scan(&ok)
 	return ok
 }
 

@@ -20,9 +20,15 @@ Pull Request prüft und mergt die Tickytally-Instanz.
 - CI auf main einmal rot: Der Browser-Test „admin creates a group and a user“ öffnete die Anmeldeseite, bevor die
   Anmelde-Einstellungen gespeichert waren (Wettlauf im Test, schon seit PR 74). Der Test wartet jetzt auf die Antwort des Servers.
 
-## Offen (nicht geändert)
-- Ein Geheimnis aus der Umgebung gilt weiter für jede Adresse, die in der Verwaltung eingetragen wird.
-- Abgleich mit dem Verzeichnis und Gruppen aus OpenID Connect können der letzten Administration die Gruppe nehmen;
-  Ausweg ist `tickytally admin <Mail-Adresse>` auf dem Server.
+## 0.7.2 (Branch `claude/project-thread-7asgoc`, keine Migration)
+Freigabe und Einzelheiten: `entscheidungen-2026-12-27-vormittag.md`.
+- `internal/auth/lastadmin.go`: Sperre `LockAdmins` und `adminTx` für alle Änderungen, die mit `hasAdmin` enden. Der Fehler
+  war echt: Ohne Sperre blieb im Test keine Administration übrig (`TestLastAdminAtOnce`).
+- Abgleich (`applyKeepingAdmin`) und `oidcGroups`: erst in einem Savepoint anwenden; bliebe niemand übrig, zurück und mit
+  Ausnahme noch einmal. `user.admin_kept` steht höchstens einmal am Tag je Person im Protokoll.
+- `TT_LDAP_URL`, `TT_OIDC_ISSUER`; ungültige Adressen verhindern den Start, fehlende stehen im Server-Log.
+- Dabei gefunden und behoben: Wer beim Anbieter gar keine (erlaubte) Gruppe mehr hatte, behielt hier alle alten
+  Gruppen (NULL statt leerer Liste im DELETE).
+- 6 neue Fallen.
 
-Nächste Migration 0030.
+Nichts offen. Nächste Migration 0030.
