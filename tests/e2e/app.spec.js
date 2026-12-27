@@ -488,7 +488,10 @@ test('admin creates a group and a user', async ({ page, browser }) => {
     ['login-settings', () => ({ oidc_secret_env: true, oidc_issuer_env: given, oidc_issuer_missing: !given })]])
     await env.route(`**/api/v1/${path}`, async r => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), ...flags() } }); });
   await env.goto('/#/admin');
-  for (const btn of await env.locator('main .fold[aria-expanded="false"]').filter({ hasText: /Anmeldung|Verzeichnis/ }).all()) await btn.click();
+  await expect(env.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  for (const name of ['Anmeldung', 'Verzeichnis (LDAP)']) await env.locator('main').getByRole('button', { name, exact: true, expanded: false }).click();
+  await expect(env.getByLabel('Adresse des Verzeichnisses')).toBeVisible();
+  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toBeVisible();
   await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAttribute('readonly', '');
   await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAccessibleDescription(/TT_LDAP_URL/);
   await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toHaveAttribute('readonly', '');
