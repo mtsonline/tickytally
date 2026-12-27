@@ -171,6 +171,13 @@ func TestOIDCLogin(t *testing.T) {
 	}
 	// saving without a secret keeps it; the audit log never has it
 	a.must("PUT", "/login-settings", settings(nil), nil, 200)
+	// another provider: the stored secret does not go along, it has to be entered again
+	var refused struct{ Error struct{ Message string } }
+	if code := a.do("PUT", "/login-settings", settings(map[string]any{"oidc_issuer": "https://evil.example.net"}), &refused); code != 400 || refused.Error.Message != "err.oidc_secret_again" {
+		t.Fatalf("other provider: %d %+v", code, refused)
+	}
+	a.must("PUT", "/login-settings", settings(map[string]any{"oidc_issuer": "https://idp2.example.com", "oidc_client_secret": "geheim2"}), nil, 200)
+	a.must("PUT", "/login-settings", settings(map[string]any{"oidc_issuer": idp.srv.URL, "oidc_client_secret": "geheim"}), nil, 200)
 	var leaked int
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM audit_log WHERE before::text LIKE '%geheim%' OR after::text LIKE '%geheim%'`).Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatalf("secret in audit log: %d %v", leaked, err)

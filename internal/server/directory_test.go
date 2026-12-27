@@ -78,6 +78,37 @@ func TestDirectorySync(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `SELECT bind_password FROM directory_settings`).Scan(&stored); err != nil || stored != "geheim-ldap" {
 		t.Fatalf("password not kept: %v", err)
 	}
+	// another server: the stored password does not go along, it has to be entered again
+	for _, change := range []map[string]any{{"url": "ldaps://evil.example.net"}, {"start_tls": true}} {
+		var refused struct{ Error struct{ Message string } }
+		if code := a.do("PUT", "/directory", with(change), &refused); code != 400 || refused.Error.Message != "err.ldap_password_again" {
+			t.Fatalf("%v: %d %+v", change, code, refused)
+		}
+	}
+	a.must("PUT", "/directory", with(map[string]any{"url": "ldaps://ldap2.example.com", "bind_password": "geheim-ldap2"}), nil, 200)
+	a.must("PUT", "/directory", with(map[string]any{"bind_password": "geheim-ldap"}), nil, 200)
+	// password from the environment: the address can change, the unused stored one is dropped
+	env := &directory.Service{Pool: e.pool, Password: "geheim-umgebung"}
+	var adminID int64
+	if err := e.pool.QueryRow(ctx, `SELECT id FROM users WHERE email='admin@example.com'`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := e.auth.Load(ctx, adminID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := env.Get(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.URL = "ldaps://ldap2.example.com"
+	if err := env.Save(ctx, admin, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT bind_password FROM directory_settings`).Scan(&stored); err != nil || stored != "" {
+		t.Fatalf("stored password would go to the new server: %v", err)
+	}
+	a.must("PUT", "/directory", with(map[string]any{"bind_password": "geheim-ldap"}), nil, 200)
 	// a group of the administration with the name of a directory group stays as it is
 	var vorstand struct{ ID int64 }
 	a.must("POST", "/groups", map[string]any{"name": "Vorstand"}, &vorstand, 200)

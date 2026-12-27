@@ -66,6 +66,9 @@ dialog.drawer:not([open]) { display: none; }
 
 main { max-width: 64rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
 main:focus { outline: none; }
+/* long words and addresses wrap instead of widening the page (320 px, WCAG 1.4.10) */
+main, dialog { overflow-wrap: break-word; }
+code { overflow-wrap: anywhere; }
 /* App-Ansicht: Leiste unten mit den Bereichen, in Formularen Abbrechen/Speichern oben */
 .tabbar { position: fixed; inset: auto 0 0 0; z-index: 10; background: var(--surface); border-top: 1px solid var(--border);
   padding: .25rem max(.5rem, env(safe-area-inset-right)) calc(.25rem + env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
@@ -141,13 +144,13 @@ details.more-settings { margin-block: 1.5rem; border: 1px solid var(--border); b
 details.more-settings > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 .field.check .help, .field.check .error { flex-basis: 100%; margin-left: 2.25rem; }
 label { font-weight: 600; }
-input[type=text], input[type=email], input[type=number], input[type=date], input[type=search], select, textarea {
+input[type=text], input[type=email], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: .55rem .7rem; min-height: 48px; width: 100%; max-width: 36rem; }
 input[type=checkbox], input[type=radio] { width: 1.6rem; height: 1.6rem; accent-color: var(--accent); margin: 0; }
 [aria-invalid="true"] { border-color: var(--danger) !important; border-width: 2px !important; }
 .help { margin: 0; color: var(--muted); font-size: 1rem; }
 .error { margin: 0; color: var(--danger); font-weight: 600; }
-fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem 1rem; margin-block: 1rem; }
+fieldset { min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem 1rem; margin-block: 1rem; }
 legend { font-weight: 700; padding: 0 .25rem; }
 fieldset.inline { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: flex-end; }
 .checklist { max-height: 18rem; overflow: auto; }
@@ -157,7 +160,8 @@ fieldset.inline { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: flex
 .cards a { font-weight: 700; font-size: 1.15rem; }
 .cards p { margin: .25rem 0 0; }
 
-.table-wrap { overflow-x: auto; }
+/* relative: texts for screen readers in the table (absolute) scroll with it instead of widening the page */
+.table-wrap { overflow-x: auto; position: relative; }
 /* wide tables may use the free space to the right of the content, up to 1rem before the window edge;
    the columns then get room by the length of their texts (automatic table layout). --vw: window width without scroll bar (app.js) */
 main .table-wrap:not(.card .table-wrap) { width: max-content; min-width: 100%; max-width: max(100%, calc(50% + var(--vw, 100vw) / 2 - 1rem)); }
