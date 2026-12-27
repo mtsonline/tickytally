@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.7.1';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.7.1';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.7.1';
-import * as passkey from './passkey.js?v=0.7.1';
-import * as notify from './notify.js?v=0.7.1';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.7.2';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.7.2';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.7.2';
+import * as passkey from './passkey.js?v=0.7.2';
+import * as notify from './notify.js?v=0.7.2';
 
-export const APP_VERSION = '0.7.1';
+export const APP_VERSION = '0.7.2';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -3296,7 +3296,7 @@ function directoryPart(ds, runs) {
   const num = (v, min, max) => h('input', { type: 'number', inputmode: 'numeric', min: String(min), max: String(max), value: String(v) });
   const sel = (v, opts, key) => h('select', {}, opts.map(o => h('option', { value: o, selected: v === o }, t(key + o))));
   const f = {
-    enabled: check(ds.enabled), url: text(ds.url, { type: 'url', placeholder: 'ldaps://ldap.example.com' }), start_tls: check(ds.start_tls),
+    enabled: check(ds.enabled), url: text(ds.url, { type: 'url', placeholder: 'ldaps://ldap.example.com', readonly: ds.url_env }), start_tls: check(ds.start_tls),
     ca_cert: h('textarea', { rows: '4', spellcheck: false }, ds.ca_cert || ''),
     bind_dn: text(ds.bind_dn, { placeholder: 'cn=tickytally,ou=services,dc=example,dc=com' }),
     bind_password: h('input', { type: 'password', autocomplete: 'new-password', disabled: ds.password_env }),
@@ -3342,7 +3342,8 @@ function directoryPart(ds, runs) {
   } }, h('p', { class: 'help' }, t('directory.help')),
     field(t('directory.enabled'), f.enabled, { help: t('directory.enabled_help') }),
     h('fieldset', {}, h('legend', {}, t('directory.connection')),
-      field(t('directory.url'), f.url, { help: t('directory.url_help') }), field(t('directory.start_tls'), f.start_tls),
+      ds.url_missing ? h('p', { class: 'notice' }, t('err.ldap_env_url')) : null,
+      field(t('directory.url'), f.url, { help: t(ds.url_env ? 'directory.url_env' : 'directory.url_help') }), field(t('directory.start_tls'), f.start_tls),
       field(t('directory.ca_cert'), f.ca_cert, { help: t('directory.ca_help') }),
       field(t('directory.bind_dn'), f.bind_dn), field(t('directory.password'), f.bind_password, { help: pwHelp })),
     h('fieldset', {}, h('legend', {}, t('directory.people')),
@@ -3379,7 +3380,7 @@ function loginSettingsForm(ls) {
     oidc_enabled: check(ls.oidc_enabled),
     oidc_label_de: text(ls.oidc_label_de, { maxlength: '60', placeholder: t('login.oidc') }),
     oidc_label_en: text(ls.oidc_label_en, { maxlength: '60' }),
-    oidc_issuer: text(ls.oidc_issuer, { type: 'url', placeholder: 'https://login.example.com/realms/firma' }),
+    oidc_issuer: text(ls.oidc_issuer, { type: 'url', placeholder: 'https://login.example.com/realms/firma', readonly: ls.oidc_issuer_env }),
     oidc_client_id: text(ls.oidc_client_id),
     oidc_client_secret: h('input', { type: 'password', autocomplete: 'new-password', disabled: ls.oidc_secret_env }),
     oidc_scopes: text(ls.oidc_scopes),
@@ -3418,9 +3419,10 @@ function loginSettingsForm(ls) {
     h('fieldset', {}, h('legend', {}, t('loginset.buttons')),
       field(t('loginset.passkey_de'), f.passkey_label_de, { help: t('loginset.label_help') }), field(t('loginset.passkey_en'), f.passkey_label_en)),
     h('fieldset', {}, h('legend', {}, t('loginset.oidc')),
+      ls.oidc_issuer_missing ? h('p', { class: 'notice' }, t('loginset.issuer_missing')) : null,
       field(t('loginset.oidc_enabled'), f.oidc_enabled, { help: t('loginset.oidc_help') }),
       field(t('loginset.oidc_de'), f.oidc_label_de, { help: t('loginset.label_help') }), field(t('loginset.oidc_en'), f.oidc_label_en),
-      field(t('loginset.issuer'), f.oidc_issuer, { help: t('loginset.issuer_help') }),
+      field(t('loginset.issuer'), f.oidc_issuer, { help: t(ls.oidc_issuer_env ? 'loginset.issuer_env' : 'loginset.issuer_help') }),
       h('p', { class: 'help' }, t('loginset.redirect'), ' ', h('code', {}, ls.oidc_redirect_uri)),
       field(t('loginset.client_id'), f.oidc_client_id), field(t('loginset.secret'), f.oidc_client_secret, { help: secretHelp }),
       field(t('loginset.scopes'), f.oidc_scopes), field(t('loginset.claim_email'), f.oidc_claim_email), field(t('loginset.claim_name'), f.oidc_claim_name),

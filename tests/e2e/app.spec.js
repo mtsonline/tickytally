@@ -480,6 +480,29 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await dir.getByRole('button', { name: 'Jetzt abgleichen' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Fehlgeschlagen.' })).toHaveCount(2); // the preview is recorded too
   await checkA11y(page, 'admin directory');
+  // secrets from the server environment: the address is fixed there (first both given, then both missing)
+  const env = await newPage(browser);
+  await env.context().addCookies(await page.context().cookies());
+  let given = true;
+  for (const [path, flags] of [['directory', () => ({ password_env: true, url_env: given, url_missing: !given })],
+    ['login-settings', () => ({ oidc_secret_env: true, oidc_issuer_env: given, oidc_issuer_missing: !given })]])
+    await env.route(`**/api/v1/${path}`, async r => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), ...flags() } }); });
+  await env.goto('/#/admin');
+  await expect(env.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  for (const name of ['Anmeldung', 'Verzeichnis (LDAP)']) await env.locator('main').getByRole('button', { name, exact: true, expanded: false }).click();
+  await expect(env.getByLabel('Adresse des Verzeichnisses')).toBeVisible();
+  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toBeVisible();
+  await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAttribute('readonly', '');
+  await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAccessibleDescription(/TT_LDAP_URL/);
+  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toHaveAttribute('readonly', '');
+  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toHaveAccessibleDescription(/TT_OIDC_ISSUER/);
+  await checkA11y(env, 'admin with addresses from the server');
+  given = false;
+  await env.reload();
+  await expect(env.getByText('Der Abgleich ruht: Auf dem Server ist TT_LDAP_BIND_PASSWORD gesetzt')).toBeVisible();
+  await expect(env.getByText('Diese Anmeldung ist aus: Auf dem Server ist TT_OIDC_CLIENT_SECRET gesetzt')).toBeVisible();
+  await expect(env.getByLabel('Adresse des Verzeichnisses')).toBeEditable();
+  await checkA11y(env, 'admin with addresses missing on the server');
   // change log: loaded only on request, filtered, with details of what changed, and as CSV
   const changes = page.getByRole('heading', { level: 3, name: 'Änderungen' }).locator('xpath=..'); // its own section
   await expect(changes.getByRole('table')).toHaveCount(0);

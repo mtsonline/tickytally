@@ -301,6 +301,12 @@ curl -sf -H "$H" $B/directory/runs            # letzte Läufe
 - Ändert sich `oidc_issuer` bzw. beim Verzeichnis `url` oder `start_tls`, muss das gespeicherte Secret oder Passwort
   neu mitgeschickt werden (sonst `400 err.oidc_secret_again` bzw. `400 err.ldap_password_again`): Es geht nie an
   einen anderen Server als den, für den es eingegeben wurde.
+- Kommt das Geheimnis aus der Server-Umgebung, legt sie auch die Adresse fest (`oidc_issuer_env` bzw. `url_env` ist
+  dann `true`, eine mitgeschickte Adresse wird ignoriert). Fehlt dort die Adresse (`oidc_issuer_missing` bzw.
+  `url_missing`), ist die Anmeldung über OpenID Connect aus, und ein Abgleich endet mit `failed` und `err.ldap_env_url`.
+- Weder Abgleich noch Gruppen von OpenID Connect nehmen der letzten Administration Konto oder Rechte. Der Lauf nennt
+  sie in `notes` (`admin_kept:<Mail-Adresse>`) und zählt sie in `counts.admins_kept`; gibt es eine weitere
+  Administration, holt der nächste Lauf oder die nächste Anmeldung die Änderung nach.
 - Weitere: Mailtexte (`/mail-templates`), Aussehen (`/branding`, `/branding/logo`), Anmeldedauer
   (`/session-days`), Dringlichkeit der Mitteilungen (`/push-urgency`).
 

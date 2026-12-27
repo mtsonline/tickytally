@@ -6023,6 +6023,16 @@
       "readOnly": true,
       "description": "TT_OIDC_CLIENT_SECRET is set"
      },
+     "oidc_issuer_env": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_OIDC_ISSUER is set too: oidc_issuer is fixed, a value sent is ignored"
+     },
+     "oidc_issuer_missing": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_OIDC_CLIENT_SECRET without TT_OIDC_ISSUER: this login is off"
+     },
      "oidc_scopes": {
       "type": "string",
       "description": "space separated, must contain openid"
@@ -6191,6 +6201,16 @@
       "type": "boolean",
       "readOnly": true,
       "description": "TT_LDAP_BIND_PASSWORD is set"
+     },
+     "url_env": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_LDAP_URL is set too: url is fixed, a value sent is ignored"
+     },
+     "url_missing": {
+      "type": "boolean",
+      "readOnly": true,
+      "description": "TT_LDAP_BIND_PASSWORD without TT_LDAP_URL: the sync does not run"
      },
      "base_dn": {
       "type": "string"

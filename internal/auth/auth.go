@@ -96,7 +96,9 @@ type Service struct {
 	Registration bool
 	WA           *webauthn.WebAuthn
 	// OIDCSecret (TT_OIDC_CLIENT_SECRET) wins over the secret stored in the settings.
+	// It is only sent to OIDCIssuer (TT_OIDC_ISSUER); without it the login is off.
 	OIDCSecret string
+	OIDCIssuer string
 	// HTTPClient for the calls to the OIDC provider (nil: default with time limit).
 	HTTPClient *http.Client
 	oidcCache  oidcCache

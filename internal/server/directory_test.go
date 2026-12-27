@@ -31,6 +31,14 @@ func (f *fakeDir) Read(context.Context, directory.Settings) ([]directory.Entry, 
 	return f.entries, f.disabled, f.err
 }
 
+// seenReader remembers with which settings the directory was read.
+type seenReader struct{ last directory.Settings }
+
+func (r *seenReader) Read(_ context.Context, s directory.Settings) ([]directory.Entry, []string, error) {
+	r.last = s
+	return nil, nil, nil
+}
+
 var chor = directory.Group{DN: "cn=chor,ou=groups,dc=example,dc=com", Name: "Chor"}
 
 func TestDirectorySync(t *testing.T) {
@@ -87,26 +95,42 @@ func TestDirectorySync(t *testing.T) {
 	}
 	a.must("PUT", "/directory", with(map[string]any{"url": "ldaps://ldap2.example.com", "bind_password": "geheim-ldap2"}), nil, 200)
 	a.must("PUT", "/directory", with(map[string]any{"bind_password": "geheim-ldap"}), nil, 200)
-	// password from the environment: the address can change, the unused stored one is dropped
-	env := &directory.Service{Pool: e.pool, Password: "geheim-umgebung"}
-	var adminID int64
-	if err := e.pool.QueryRow(ctx, `SELECT id FROM users WHERE email='admin@example.com'`).Scan(&adminID); err != nil {
-		t.Fatal(err)
-	}
-	admin, err := e.auth.Load(ctx, adminID)
+	// password from the environment: only for the address from the environment
+	seen := &seenReader{}
+	env := &directory.Service{Pool: e.pool, Password: "geheim-umgebung", URL: "ldaps://ldap2.example.com", Reader: seen}
+	admin, err := e.auth.Load(ctx, e.userID(t, "admin@example.com"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	st, err := env.Get(ctx, admin)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !st.PasswordEnv || !st.URLEnv || st.URLMissing || st.URL != "ldaps://ldap2.example.com" || st.BindPassword != "" {
+		t.Fatalf("settings with the environment: %+v %v", st, err)
 	}
-	st.URL = "ldaps://ldap2.example.com"
+	if _, err := env.RunNow(ctx, admin, true, false); err != nil || seen.last.URL != "ldaps://ldap2.example.com" || seen.last.BindPassword != "geheim-umgebung" {
+		t.Fatalf("read with %q %q %v", seen.last.URL, seen.last.BindPassword, err)
+	}
+	st.URL = "ldaps://evil.example.net"
 	if err := env.Save(ctx, admin, st); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := env.RunNow(ctx, admin, true, false); err != nil || seen.last.URL != "ldaps://ldap2.example.com" {
+		t.Fatalf("password from the environment sent to %s (%v)", seen.last.URL, err)
+	}
+	// the unused stored one is dropped with the change of the address
 	if err := e.pool.QueryRow(ctx, `SELECT bind_password FROM directory_settings`).Scan(&stored); err != nil || stored != "" {
 		t.Fatalf("stored password would go to the new server: %v", err)
+	}
+	// no address in the environment: nothing is read, the run says why
+	seen.last = directory.Settings{}
+	env.URL = ""
+	if st, err = env.Get(ctx, admin); err != nil || st.URLEnv || !st.URLMissing {
+		t.Fatalf("settings without address: %+v %v", st, err)
+	}
+	if rep, err := env.RunNow(ctx, admin, false, false); err != nil || rep.Status != "failed" || rep.Message != "err.ldap_env_url" || seen.last.URL != "" {
+		t.Fatalf("run without address: %+v %v", rep, err)
+	}
+	if _, err := e.pool.Exec(ctx, `DELETE FROM directory_runs; UPDATE directory_settings SET last_run_at=NULL`); err != nil {
+		t.Fatal(err)
 	}
 	a.must("PUT", "/directory", with(map[string]any{"bind_password": "geheim-ldap"}), nil, 200)
 	// a group of the administration with the name of a directory group stays as it is

@@ -147,6 +147,7 @@ label { font-weight: 600; }
 input[type=text], input[type=email], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: .55rem .7rem; min-height: 48px; width: 100%; max-width: 36rem; }
 input[type=checkbox], input[type=radio] { width: 1.6rem; height: 1.6rem; accent-color: var(--accent); margin: 0; }
+input[readonly] { border-style: dashed; }
 [aria-invalid="true"] { border-color: var(--danger) !important; border-width: 2px !important; }
 .help { margin: 0; color: var(--muted); font-size: 1rem; }
 .error { margin: 0; color: var(--danger); font-weight: 600; }

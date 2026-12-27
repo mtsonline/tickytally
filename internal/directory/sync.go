@@ -100,7 +100,7 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 	if err != nil {
 		return nil, err
 	}
-	if st.URL == "" || st.BaseDN == "" {
+	if st.URL == "" && !st.URLMissing || st.BaseDN == "" {
 		return nil, apperr.BadRequest("err.ldap_incomplete")
 	}
 	rep := &Report{Status: "running", Counts: map[string]int{}, Notes: []string{}, Started: time.Now()}
@@ -116,6 +116,10 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 			_, err = s.Pool.Exec(context.WithoutCancel(ctx), `UPDATE directory_settings SET last_run_at=now(); DELETE FROM directory_runs WHERE id <= (SELECT max(id) - 100 FROM directory_runs)`)
 		}
 		return rep, err
+	}
+	if st.URLMissing {
+		rep.Status, rep.Message = "failed", "err.ldap_env_url"
+		return finish()
 	}
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -136,7 +140,7 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 		if !locked {
 			return apperr.Conflict("err.ldap_running")
 		}
-		if err := s.apply(ctx, tx, st, entries, disabled, force, rep); err != nil {
+		if err := s.applyKeepingAdmin(ctx, tx, st, entries, disabled, force, rep); err != nil {
 			return err
 		}
 		if rep.Status == "refused" {
@@ -173,8 +177,64 @@ type linked struct {
 	syncDisabled bool // ... by the sync
 }
 
-// apply makes the accounts and groups match the directory (in tx).
-func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []Entry, disabledSubjects []string, force bool, rep *Report) error {
+// keep are the administrators the sync leaves alone, and their groups.
+type keep struct{ users, groups []int64 }
+
+// applyKeepingAdmin is apply, but never leaves the app without an
+// administrator: if nobody would be left, everything is applied again and
+// those who are administrators now keep their account and the groups that
+// make them one. The next run with another administrator catches up.
+func (s *Service) applyKeepingAdmin(ctx context.Context, tx pgx.Tx, st Settings, entries []Entry, disabled []string, force bool, rep *Report) error {
+	if err := auth.LockAdmins(ctx, tx); err != nil {
+		return err
+	}
+	var k keep
+	var err error
+	if k.users, err = auth.Admins(ctx, tx); err != nil {
+		return err
+	}
+	if k.groups, err = auth.AdminGroups(ctx, tx); err != nil {
+		return err
+	}
+	try, err := tx.Begin(ctx) // savepoint
+	if err != nil {
+		return err
+	}
+	if err := s.apply(ctx, try, st, entries, disabled, force, keep{}, rep); err != nil {
+		return err
+	}
+	left, err := auth.Admins(ctx, try)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 || len(k.users) == 0 {
+		return try.Commit(ctx)
+	}
+	if err := try.Rollback(ctx); err != nil {
+		return err
+	}
+	rep.Counts, rep.Notes = map[string]int{}, []string{}
+	if err := s.apply(ctx, tx, st, entries, disabled, force, k, rep); err != nil {
+		return err
+	}
+	for _, uid := range k.users {
+		var email string
+		if err := tx.QueryRow(ctx, `SELECT email FROM users WHERE id=$1`, uid).Scan(&email); err != nil {
+			return err
+		}
+		rep.Notes = append(rep.Notes, "admin_kept:"+email)
+		rep.Counts["admins_kept"]++
+		if err := auth.LogAdminKept(ctx, tx, uid, "directory"); err != nil {
+			return err
+		}
+	}
+	slog.Warn("directory sync: nobody else is an administrator, account and rights kept", "accounts", len(k.users))
+	return nil
+}
+
+// apply makes the accounts and groups match the directory (in tx), except
+// for the administrators in k.
+func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []Entry, disabledSubjects []string, force bool, k keep, rep *Report) error {
 	c := rep.Counts
 	c["entries"] = len(entries)
 	off := map[string]bool{}
@@ -213,7 +273,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 			continue
 		}
 		active++
-		if off[sub] || (st.DisableMissing && !seen[sub]) {
+		if (off[sub] || (st.DisableMissing && !seen[sub])) && !slices.Contains(k.users, l.uid) {
 			toDisable = append(toDisable, l.uid)
 		}
 	}
@@ -225,7 +285,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 	members := map[string][]int64{} // group DN -> accounts
 	names := map[string]string{}
 	for _, e := range entries {
-		uid, err := s.account(ctx, tx, st, e, have, off[e.Subject], rep)
+		uid, err := s.account(ctx, tx, st, e, have, off[e.Subject], k, rep)
 		if err != nil {
 			return err
 		}
@@ -244,7 +304,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 		c["disabled"]++
 	}
 	if st.GroupMode != "none" {
-		if err := syncGroups(ctx, tx, members, names, rep); err != nil {
+		if err := syncGroups(ctx, tx, members, names, k, rep); err != nil {
 			return err
 		}
 	}
@@ -267,13 +327,13 @@ func disable(ctx context.Context, tx pgx.Tx, uid int64) error {
 // account finds, links or creates the account of a directory entry and
 // brings name and address up to date. It returns 0 for entries that are
 // skipped (no valid address, no account and none to be created).
-func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, rep *Report) (int64, error) {
+func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, k keep, rep *Report) (int64, error) {
 	uname, ok := auth.ValidUsername(e.Username)
 	if !ok {
 		rep.Notes = append(rep.Notes, "username_invalid:"+e.Subject)
 		uname = ""
 	}
-	uid, err := s.findAccount(ctx, tx, st, e, uname, have, off, rep)
+	uid, err := s.findAccount(ctx, tx, st, e, uname, have, off, k, rep)
 	if err != nil || uid == 0 || uname == "" {
 		return uid, err
 	}
@@ -299,7 +359,7 @@ func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, 
 	return uid, nil
 }
 
-func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, rep *Report) (int64, error) {
+func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, k keep, rep *Report) (int64, error) {
 	c := rep.Counts
 	email, err := auth.NormEmail(e.Email)
 	if l, ok := have[e.Subject]; ok {
@@ -379,7 +439,7 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 	if _, err := tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1,$2,$3)`, Provider, e.Subject, uid); err != nil {
 		return 0, err
 	}
-	if off {
+	if off && !slices.Contains(k.users, uid) {
 		if err := disable(ctx, tx, uid); err != nil {
 			return 0, err
 		}
@@ -391,8 +451,11 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 // syncGroups creates the groups of the directory and sets their members.
 // A group name that a group of the administration already has is not
 // taken over (Notes). Groups no longer in the directory stay without members.
-func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, names map[string]string, rep *Report) error {
+func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, names map[string]string, k keep, rep *Report) error {
 	c := rep.Counts
+	// not nil: with NULL nothing would be removed
+	keepUsers, keepGroups := append([]int64{}, k.users...), append([]int64{}, k.groups...)
+	const kept = ` AND NOT (ug.user_id = ANY($2) AND ug.group_id = ANY($3))`
 	dns := make([]string, 0, len(members))
 	for dn := range members {
 		dns = append(dns, dn)
@@ -441,7 +504,7 @@ func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, name
 			}
 		}
 		want := members[dn]
-		tag, err := tx.Exec(ctx, `DELETE FROM user_groups WHERE group_id=$1 AND NOT (user_id = ANY($2))`, gid, want)
+		tag, err := tx.Exec(ctx, `DELETE FROM user_groups ug WHERE ug.group_id=$1 AND NOT (ug.user_id = ANY($4))`+kept, gid, keepUsers, keepGroups, want)
 		if err != nil {
 			return err
 		}
@@ -455,7 +518,7 @@ func syncGroups(ctx context.Context, tx pgx.Tx, members map[string][]int64, name
 	// groups no person of the directory is in any more: the group stays (lists
 	// may be shared with it), its members go
 	tag, err := tx.Exec(ctx, `DELETE FROM user_groups ug USING groups g WHERE g.id=ug.group_id AND g.external_source='ldap'
-		AND NOT (g.external_id = ANY($1))`, dns)
+		AND NOT (g.external_id = ANY($1))`+kept, dns, keepUsers, keepGroups)
 	if err != nil {
 		return err
 	}

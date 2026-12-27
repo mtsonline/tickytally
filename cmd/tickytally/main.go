@@ -67,9 +67,34 @@ type app struct {
 	dir    *directory.Service
 }
 
+// checkEnvServers checks the addresses that go with the secrets from the
+// environment. A secret without its address is not used at all.
+func checkEnvServers(cfg *config.Config) error {
+	switch {
+	case cfg.OIDCIssuer != "" && !auth.ValidIssuer(cfg.OIDCIssuer):
+		return errors.New("TT_OIDC_ISSUER must be the https address of the provider")
+	case cfg.LDAPURL != "" && !directory.ValidURL(cfg.LDAPURL):
+		return errors.New("TT_LDAP_URL must look like ldaps://ldap.example.com, or ldap://… for StartTLS")
+	}
+	for _, v := range []struct{ secret, address, secretName, addressName string }{
+		{cfg.OIDCSecret, cfg.OIDCIssuer, "TT_OIDC_CLIENT_SECRET", "TT_OIDC_ISSUER"},
+		{cfg.LDAPPassword, cfg.LDAPURL, "TT_LDAP_BIND_PASSWORD", "TT_LDAP_URL"},
+	} {
+		if v.secret != "" && v.address == "" {
+			slog.Error(v.secretName + " is not used: " + v.addressName + " is missing (the server it may be sent to)")
+		} else if v.secret == "" && v.address != "" {
+			slog.Warn(v.addressName + " has no effect without " + v.secretName)
+		}
+	}
+	return nil
+}
+
 func setup(ctx context.Context) (*config.Config, *app, error) {
 	cfg, err := config.Load()
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkEnvServers(cfg); err != nil {
 		return nil, nil, err
 	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
@@ -93,13 +118,13 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	as.OIDCSecret = cfg.OIDCSecret
+	as.OIDCSecret, as.OIDCIssuer = cfg.OIDCSecret, cfg.OIDCIssuer
 	if err := as.EnsureRoles(ctx); err != nil {
 		return nil, nil, err
 	}
 	ps := push.New(pool, cfg.BaseURL.Scheme+"://"+cfg.BaseURL.Host)
 	return cfg, &app{auth: as, lists: &lists.Service{Pool: pool, BaseURL: cfg.BaseURL.String()}, sender: sender, push: ps,
-		dir: &directory.Service{Pool: pool, Password: cfg.LDAPPassword}}, nil
+		dir: &directory.Service{Pool: pool, Password: cfg.LDAPPassword, URL: cfg.LDAPURL}}, nil
 }
 
 func serve(ctx context.Context) error {
