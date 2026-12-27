@@ -28,7 +28,7 @@ import (
 
 // LoginSettings are the settings of the login page (admin). The client
 // secret is never sent back: SecretSet tells whether one is stored, an
-// empty ClientSecret on save keeps it.
+// empty ClientSecret on save keeps it, as long as the issuer stays the same.
 type LoginSettings struct {
 	PasskeyLabelDE   string `json:"passkey_label_de"`
 	PasskeyLabelEN   string `json:"passkey_label_en"`
@@ -225,6 +225,12 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		secret := before.OIDCClientSecret
 		if in.OIDCClientSecret != "" {
 			secret = in.OIDCClientSecret
+		} else if secret != "" && in.OIDCIssuer != "" && in.OIDCIssuer != before.OIDCIssuer {
+			// the stored secret must not be sent to another provider
+			if s.OIDCSecret == "" {
+				return apperr.BadRequest("err.oidc_secret_again")
+			}
+			secret = "" // unused while TT_OIDC_CLIENT_SECRET is set; must not go to the new provider later
 		}
 		if _, err := tx.Exec(ctx, `UPDATE login_settings SET passkey_label_de=$1, passkey_label_en=$2, oidc_enabled=$3, oidc_label_de=$4,
 			oidc_label_en=$5, oidc_issuer=$6, oidc_client_id=$7, oidc_client_secret=$8, oidc_scopes=$9, oidc_claim_email=$10,

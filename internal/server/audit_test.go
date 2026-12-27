@@ -245,3 +245,42 @@ func TestAuditLabels(t *testing.T) {
 		}
 	}
 }
+
+// TestErrorTexts: every error the server can send has a text in both languages.
+func TestErrorTexts(t *testing.T) {
+	re := regexp.MustCompile(`"(err\.[a-z_]+)"`)
+	keys := map[string]bool{}
+	for _, dir := range []string{"../../internal", "../../plugins", "../../cmd"} {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+				keys[m[1]] = true
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(keys) < 100 {
+		t.Fatalf("only %d errors found: the pattern no longer matches", len(keys))
+	}
+	for _, lang := range []string{"de", "en"} {
+		b, err := os.ReadFile("../../web/public/i18n/" + lang + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tr map[string]string
+		if err := json.Unmarshal(b, &tr); err != nil {
+			t.Fatal(err)
+		}
+		for k := range keys {
+			if tr[k] == "" {
+				t.Errorf("%s: no text for %s", lang, k)
+			}
+		}
+	}
+}

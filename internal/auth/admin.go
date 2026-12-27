@@ -282,6 +282,9 @@ func (s *Service) DeleteGroup(ctx context.Context, p *Principal, id int64) error
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound("err.not_found")
 		}
+		if !hasAdmin(ctx, tx) {
+			return apperr.Conflict("err.last_admin")
+		}
 		return audit.Log(ctx, tx, p.UserID, "group.delete", "group", id, nil, nil)
 	})
 }
@@ -369,10 +372,7 @@ func (s *Service) DeleteAPIKey(ctx context.Context, p *Principal, id int64) erro
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound("err.not_found")
 		}
-		if !hasAdmin(ctx, tx) {
-			return apperr.Conflict("err.last_admin")
-		}
-		return audit.Log(ctx, tx, p.UserID, "group.delete", "group", id, nil, nil)
+		return audit.Log(ctx, tx, p.UserID, "apikey.delete", "api_key", id, nil, nil)
 	})
 }
 

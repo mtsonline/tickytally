@@ -530,6 +530,37 @@ func TestAPIKey(t *testing.T) {
 	a.must("DELETE", fmt.Sprintf("/me/apikeys/%d", k.ID), nil, nil, 200)
 	tool.bearer = k.Token
 	tool.must("GET", "/lists", nil, nil, 401)
+	// the change log says what was deleted
+	var action, entity string
+	if err := e.pool.QueryRow(t.Context(), `SELECT action, entity FROM audit_log WHERE entity_id=$1 AND action LIKE '%.delete'`, k.ID).Scan(&action, &entity); err != nil || action != "apikey.delete" || entity != "api_key" {
+		t.Fatalf("log: %s %s %v", action, entity, err)
+	}
+}
+
+// TestLastAdminGroup: an administrator only through a group: this group
+// cannot be deleted, but any other can.
+func TestLastAdminGroup(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	var me struct{ User struct{ ID int64 } }
+	a.must("GET", "/me", nil, &me, 200)
+	var role int64
+	if err := e.pool.QueryRow(t.Context(), `SELECT id FROM roles WHERE builtin='admin'`).Scan(&role); err != nil {
+		t.Fatal(err)
+	}
+	var admins, other struct{ ID int64 }
+	a.must("POST", "/groups", map[string]any{"name": "Administration", "roles": []int64{role}}, &admins, 200)
+	a.must("POST", "/groups", map[string]any{"name": "Chor"}, &other, 200)
+	a.must("PUT", fmt.Sprintf("/users/%d", me.User.ID), map[string]any{"name": "Admin", "lang": "de", "groups": []int64{admins.ID, other.ID}, "roles": []int64{}}, nil, 200)
+	a.must("DELETE", fmt.Sprintf("/groups/%d", other.ID), nil, nil, 200)
+	var refused struct{ Error struct{ Message string } }
+	if code := a.do("DELETE", fmt.Sprintf("/groups/%d", admins.ID), nil, &refused); code != 409 || refused.Error.Message != "err.last_admin" {
+		t.Fatalf("group of the last admin: %d %+v", code, refused)
+	}
+	a.must("GET", "/users", nil, nil, 200) // still an administrator
+	// a second administrator: now the group can go
+	a.must("POST", "/users", map[string]any{"email": "bea@example.com", "name": "Bea", "roles": []int64{role}}, nil, 200)
+	a.must("DELETE", fmt.Sprintf("/groups/%d", admins.ID), nil, nil, 200)
 }
 
 func TestSecurityHeadersAndStatic(t *testing.T) {
@@ -932,6 +963,9 @@ func TestDeleteSelf(t *testing.T) {
 	a.must("GET", "/lists/"+created.ID, nil, &l, 200)
 	u := e.client()
 	u.login("anna@example.com")
+	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET username='anna' WHERE email='anna@example.com'`); err != nil {
+		t.Fatal(err)
+	}
 	u.must("PUT", "/me", map[string]any{"name": "Anna", "lang": "de", "time_zone": "Europe/Berlin"}, nil, 200)
 	u.must("POST", "/lists/"+created.ID+"/entries", map[string]any{"values": map[string]any{l.Columns[0].ID: "Anna A.", l.Columns[1].ID: "anna@example.com", l.Columns[2].ID: "Fisch"}}, nil, 201)
 	var own struct{ ID string }
@@ -956,7 +990,7 @@ func TestDeleteSelf(t *testing.T) {
 		t.Fatalf("not anonymised: %+v", en)
 	}
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND (name<>'' OR time_zone<>''))`).Scan(&n); err != nil || n != 0 {
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='anna@example.com' OR (kind='deleted' AND (name<>'' OR time_zone<>'' OR username IS NOT NULL))`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("user data left: %d %v", n, err)
 	}
 	// the address is free again: a new login creates a new, empty account
@@ -966,6 +1000,21 @@ func TestDeleteSelf(t *testing.T) {
 	u2.must("GET", "/me/export", nil, &d, 200)
 	if len(d.Entries) != 0 {
 		t.Fatalf("new account sees old entries: %+v", d.Entries)
+	}
+	// migration 0029 cleans up accounts deleted earlier, and only those
+	fix, err := os.ReadFile("../db/migrations/0029_deleted_username.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET username = CASE kind WHEN 'deleted' THEN 'alt' ELSE 'anna' END WHERE kind='deleted' OR email='anna@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(t.Context(), string(fix)); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	if err := e.pool.QueryRow(t.Context(), `SELECT array_agg(username) FROM users WHERE username IS NOT NULL`).Scan(&names); err != nil || len(names) != 1 || names[0] != "anna" {
+		t.Fatalf("user names after the migration: %v %v", names, err)
 	}
 }
 

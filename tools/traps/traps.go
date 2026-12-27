@@ -405,4 +405,32 @@ var traps = []trap{
 		New:  "audit.LogList(ctx, tx, p.UserID, 0, \"entry.delete\"",
 		Pkg:  srv, Tests: "^TestAuditLog$",
 	},
+	{
+		ID: "admin.last-group", About: "the group that holds the last administrator can be deleted",
+		File: "internal/auth/admin.go",
+		Old:  "\t\tif !hasAdmin(ctx, tx) {\n\t\t\treturn apperr.Conflict(\"err.last_admin\")\n\t\t}\n\t\treturn audit.Log(ctx, tx, p.UserID, \"group.delete\"",
+		New:  "\t\treturn audit.Log(ctx, tx, p.UserID, \"group.delete\"",
+		Pkg:  srv, Tests: "^TestLastAdminGroup$",
+	},
+	{
+		ID: "oidc.secret-issuer", About: "the stored client secret goes to another provider",
+		File: "internal/auth/external.go",
+		Old:  "} else if secret != \"\" && in.OIDCIssuer",
+		New:  "} else if secret == \"x\" && in.OIDCIssuer",
+		Pkg:  srv, Tests: "^TestOIDCLogin$",
+	},
+	{
+		ID: "ldap.password-server", About: "the stored directory password goes to another server",
+		File: "internal/directory/settings.go",
+		Old:  "} else if pw != \"\" && in.URL",
+		New:  "} else if pw == \"x\" && in.URL",
+		Pkg:  srv, Tests: "^TestDirectorySync$",
+	},
+	{
+		ID: "account.username-kept", About: "a deleted account keeps its user name",
+		File: "internal/auth/delete.go",
+		Old:  "username=NULL, ",
+		New:  "",
+		Pkg:  srv, Tests: "^TestDeleteSelf$",
+	},
 }

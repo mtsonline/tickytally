@@ -58,6 +58,15 @@ export async function checkA11y(page, what) {
   expect(off, `checkbox text not beside its box in ${what}`).toEqual([]);
 }
 
+/** The page and an open dialog do not scroll sideways (WCAG 1.4.10); names what sticks out. Tables may scroll inside. */
+export async function noOverflow(page, what) {
+  const wide = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog[open]')].filter(r => r.scrollWidth > r.clientWidth)
+    .flatMap(r => { const right = r.getBoundingClientRect().left + r.clientLeft + r.clientWidth;
+      return [`${r.localName}: ${r.scrollWidth} > ${r.clientWidth}`, ...[...r.querySelectorAll('*')].filter(e => e.getClientRects().length && !e.closest('.table-wrap') && e.getBoundingClientRect().right > right + 1)
+        .slice(0, 15).map(e => `${e.localName}.${e.className} ${e.id} ${e.textContent.trim().slice(0, 40)}`)]; }));
+  expect(wide, `horizontal scrolling on ${what}`).toEqual([]);
+}
+
 /** Opens the main menu and activates an entry (link or button). */
 export async function menu(page, name, role = 'link') {
   await page.getByRole('button', { name: /^(Menü|Menu)$/ }).click();

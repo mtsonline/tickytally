@@ -24,7 +24,7 @@ import (
 
 // Settings of the sync (admin). The bind password is never sent back:
 // PasswordSet tells whether one is stored, an empty BindPassword on save
-// keeps it.
+// keeps it, as long as the address of the directory stays the same.
 type Settings struct {
 	Enabled           bool       `json:"enabled"`
 	URL               string     `json:"url"`
@@ -233,6 +233,12 @@ func (s *Service) Save(ctx context.Context, p *auth.Principal, in Settings) erro
 		pw := before.BindPassword
 		if in.BindPassword != "" {
 			pw = in.BindPassword
+		} else if pw != "" && in.URL != "" && (in.URL != before.URL || in.StartTLS != before.StartTLS) {
+			// the stored password must not be sent to another server
+			if s.Password == "" {
+				return apperr.BadRequest("err.ldap_password_again")
+			}
+			pw = "" // unused while TT_LDAP_BIND_PASSWORD is set; must not go to the new server later
 		}
 		if _, err := tx.Exec(ctx, `UPDATE directory_settings SET enabled=$1, url=$2, start_tls=$3, ca_cert=$4, bind_dn=$5, bind_password=$6,
 			base_dn=$7, user_filter=$8, disabled_filter=$9, attr_subject=$10, attr_email=$11, attr_name=$12, group_mode=$13, attr_groups=$14,

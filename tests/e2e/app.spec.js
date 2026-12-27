@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, mailLink, checkA11y, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
+import { loginByMail, loginLink, mailLink, checkA11y, noOverflow, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -507,6 +507,20 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await sent.getByRole('button', { name: 'Anzeigen' }).click();
   await expect(sent.getByRole('cell', { name: 'bea@example.com' }).first()).toBeVisible();
   await checkA11y(page, 'admin sent mails');
+  // small screen: every section open, no horizontal scrolling of the page (WCAG 1.4.10 reflow)
+  for (const btn of await page.locator('main .fold[aria-expanded="false"]').all()) await btn.click();
+  await expect(page.locator('main .fold[aria-expanded="false"]')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await noOverflow(page, 'admin');
+  await checkA11y(page, 'admin on a small screen');
+  for (const name of ['Benutzer anlegen', 'Gruppe anlegen', 'Rolle anlegen']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await noOverflow(page, name);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {
@@ -666,8 +680,7 @@ test('small screens: no horizontal scrolling (WCAG 1.4.10 reflow)', async ({ pag
     if (name === 'Sommerfest') await page.getByRole('link', { name }).first().click();
     else await menu(page, name);
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-    expect(overflow, `horizontal scrolling on ${name}`).toBe(false);
+    await noOverflow(page, name);
   }
 });
 

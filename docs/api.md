@@ -298,6 +298,9 @@ curl -sf -H "$H" $B/directory/runs            # letzte Läufe
   dem Verzeichnis; hat ihn schon ein anderes Konto, bleibt er weg und der Lauf nennt das in `notes`.
 - Verzeichnis: `PUT /directory` (ganzer Datensatz), Vorschau ohne Änderungen mit
   `POST /directory/run` und `{"preview":true}`, sofort abgleichen mit `{"preview":false}`.
+- Ändert sich `oidc_issuer` bzw. beim Verzeichnis `url` oder `start_tls`, muss das gespeicherte Secret oder Passwort
+  neu mitgeschickt werden (sonst `400 err.oidc_secret_again` bzw. `400 err.ldap_password_again`): Es geht nie an
+  einen anderen Server als den, für den es eingegeben wurde.
 - Weitere: Mailtexte (`/mail-templates`), Aussehen (`/branding`, `/branding/logo`), Anmeldedauer
   (`/session-days`), Dringlichkeit der Mitteilungen (`/push-urgency`).
 
