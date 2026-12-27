@@ -16,6 +16,10 @@ Pull Request prüft und mergt die Tickytally-Instanz.
 - Gelöschter API-Schlüssel steht als `apikey.delete` im Protokoll. Frühere Einträge bleiben unverändert („Gruppe gelöscht“).
 - 4 neue Fallen.
 
+## Danach (PR 84 gemergt)
+- CI auf main einmal rot: Der Browser-Test „admin creates a group and a user“ öffnete die Anmeldeseite, bevor die
+  Anmelde-Einstellungen gespeichert waren (Wettlauf im Test, schon seit PR 74). Der Test wartet jetzt auf die Antwort des Servers.
+
 ## Offen (nicht geändert)
 - Ein Geheimnis aus der Umgebung gilt weiter für jede Adresse, die in der Verwaltung eingetragen wird.
 - Abgleich mit dem Verzeichnis und Gruppen aus OpenID Connect können der letzten Administration die Gruppe nehmen;
