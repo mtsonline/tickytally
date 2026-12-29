@@ -5,7 +5,7 @@
 # Mit eigenem Reverse Proxy auf 127.0.0.1:TT_PORT (Standard 8087) weiterleiten.
 services:
   db:
-    image: postgres:19
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     restart: unless-stopped
     environment:
       POSTGRES_USER: tickytally
@@ -52,7 +52,7 @@ services:
     cap_drop: [ALL]
 
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     profiles: [https]
     restart: unless-stopped
     depends_on: [app]
