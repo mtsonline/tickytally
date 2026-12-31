@@ -95,5 +95,10 @@ Version 0.11.3, LDAP-Abgleich bei ersetzten Einträgen (Hinweis aus der Durchsic
   nur, wenn kein anderer da ist. Vorher wurde so ein Konto abwechselnd gesperrt und freigegeben. Test
   `TestDirectoryReplacedEntry`, Fallen `ldap.replaced` und `ldap.off-wins`.
 
+Version 0.11.4, Prozentgrenze des LDAP-Abgleichs (Hinweis aus der Durchsicht von PR 100):
+
+- „Höchstens so viel Prozent auf einmal sperren“ wird erst nach dem Verknüpfen geprüft und zählt Konten, auch solche, die
+  der Lauf gerade erst verknüpft. Ein abgelehnter Lauf ändert nichts. Test `TestDirectoryLimit`.
+
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.
