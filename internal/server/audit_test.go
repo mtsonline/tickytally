@@ -213,17 +213,17 @@ func TestAuditLabels(t *testing.T) {
 	if len(actions) < 60 {
 		t.Fatalf("only %d actions found: the pattern no longer matches", len(actions))
 	}
-	app, err := os.ReadFile("../../web/public/js/app.js")
+	app, err := os.ReadFile("../../web/public/js/audit.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	areas := regexp.MustCompile(`const AUDIT_AREAS = \[([^\]]*)\]`).FindSubmatch(app)
 	if areas == nil {
-		t.Fatal("AUDIT_AREAS not found in app.js")
+		t.Fatal("AUDIT_AREAS not found in audit.js")
 	}
 	for a := range actions {
 		if area, _, _ := strings.Cut(a, "."); !strings.Contains(string(areas[1]), "'"+area+"'") {
-			t.Errorf("area %s is missing in AUDIT_AREAS (app.js)", area)
+			t.Errorf("area %s is missing in AUDIT_AREAS (audit.js)", area)
 		}
 	}
 	for _, lang := range []string{"de", "en"} {

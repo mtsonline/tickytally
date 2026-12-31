@@ -1,0 +1,135 @@
+// Pages: the router, the main area, errors, and the question before leaving a form with changes.
+import { state, main } from './state.js?v=0.8.1';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.8.1';
+import { ApiError } from './api.js?v=0.8.1';
+import { t, errText } from './i18n.js?v=0.8.1';
+
+/** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
+export const views = { routes: [], login: null };
+
+export const setTitle = () => {
+  const name = state.site?.brand_name || 'Tickytally'; // started without connection: not known yet
+  document.title = state.title ? `${state.title} – ${name}` : name;
+};
+
+export function markCurrent() {
+  const cur = location.hash || '#/';
+  for (const a of document.querySelectorAll('#nav a, #tabbar a')) {
+    if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  // the current page is a new list: its type stays visible in the open "New list"
+  const sub = document.getElementById('nav-new');
+  if (sub?.querySelector('[aria-current]')) { sub.hidden = false; document.querySelector('[aria-controls="nav-new"]')?.setAttribute('aria-expanded', 'true'); }
+}
+
+export async function route() {
+  if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
+  if (!state.site) return location.reload(); // started without connection: start again on the new page
+  if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
+  clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
+  markCurrent();
+  const hash = location.hash || '#/';
+  for (const [re, fn] of views.routes) {
+    const m = hash.match(re);
+    if (m) {
+      try { await fn(...m.slice(1)); } catch (e) { showError(e); }
+      return;
+    }
+  }
+  page(t('notfound.title'), h('p', {}, t('notfound.text')));
+}
+
+// Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
+// tab or the app gets the browser's own question. A page registers its form with guardForm().
+export const leave = { form: null, save: null, dirty: false, from: location.hash || '#/', next: null, asking: false };
+
+export function guardForm(form, save) {
+  Object.assign(leave, { form, save, dirty: false });
+}
+
+/** Something in the guarded form (or in its dialogs, which change it) was changed. */
+export const markDirty = () => { if (leave.form?.isConnected) leave.dirty = true; };
+
+/** After a successful save: go on to where the person wanted to go, else to target. */
+export function saved(target) {
+  leave.dirty = false;
+  const to = leave.next || target;
+  leave.next = null;
+  if (location.hash === to) route(); else location.hash = to;
+}
+
+export function onHashChange() {
+  if (leave.dirty && leave.form?.isConnected) {
+    const to = location.hash || '#/';
+    history.replaceState(null, '', leave.from); // stay until the person decides
+    if (!leave.asking) askLeave(to);
+    return;
+  }
+  leave.from = location.hash || '#/';
+  route();
+}
+
+function askLeave(to) {
+  leave.asking = true;
+  const err = errBox();
+  const go = () => { leave.dirty = false; location.hash = to; };
+  const dlg = dialog(t('leave.title'), [h('p', {}, t('leave.text')), err], [
+    h('button', { class: 'btn primary', onclick: async () => {
+      dlg.close();
+      leave.next = to;
+      const ok = await leave.save?.();
+      if (!ok) leave.next = null; // the form shows what is missing
+    } }, t('leave.save')),
+    h('button', { class: 'btn danger', onclick: () => { dlg.close(); go(); } }, t('leave.discard')),
+    h('button', { class: 'btn', onclick: () => dlg.close() }, t('leave.stay'))]);
+  dlg.addEventListener('close', () => { leave.asking = false; });
+}
+
+/** Replaces the main area, sets the title and moves the focus to the heading. */
+export function page(title, ...content) {
+  state.title = title;
+  setTitle();
+  // the modern look (glass, gradient) for signed-in people; the login page stays as it is
+  document.documentElement.classList.toggle('fancy', !!state.me);
+  const h1 = h('h1', { tabindex: '-1' }, title);
+  update.dirty = false;
+  Object.assign(leave, { form: null, save: null, dirty: false, from: location.hash || '#/' });
+  main().replaceChildren(h1, ...content.filter(c => c !== null && c !== undefined && c !== false));
+  h1.focus();
+  // no slide-in of the page: in Chromium, animating <main> right after a modal dialog closed could leave
+  // the whole content inert (nothing clickable or focusable) until the next dialog
+}
+
+/** An error instead of the page; again: what "Try again" does when the server was not reached or failed. */
+export function showError(e, again = route) {
+  if (e instanceof ApiError && e.status === 401) return views.login();
+  const msg = e instanceof ApiError ? errText(e) : t('err.internal');
+  if (!(e instanceof ApiError)) console.error(e);
+  const retry = e.code === 'offline' || e.status >= 500 ? h('button', { type: 'button', class: 'btn primary', onclick: () => again() }, t('error.retry')) : null;
+  page(t('error.title'), h('p', { role: 'alert' }, msg), retry && h('p', {}, retry));
+  // it goes on by itself as soon as the device is online again
+  if (retry) window.addEventListener('online', () => { if (retry.isConnected) again(); }, { once: true });
+}
+
+/** Error box in a form (role=alert is read at once). */
+export function formError(box, e, columns) {
+  box.textContent = e ? (e instanceof ApiError ? errText(e, columns) : t('err.internal')) : '';
+  box.hidden = !e;
+  if (e && !(e instanceof ApiError)) console.error(e);
+}
+
+export const errBox = () => h('p', { class: 'form-error', role: 'alert', hidden: true });
+
+// Updates: a new service worker takes over at once (skipWaiting + clients.claim). The page then
+// loads again by itself, unless someone is typing or a dialog is open: then a dialog offers the
+// update and it happens with the next page change. Nothing typed gets lost.
+export const update = { pending: false, dirty: false };
+
+export function hasUnsavedInput() {
+  return update.dirty || leave.dirty || !!document.querySelector('dialog[open]:not(#menu)');
+}
+
+export function applyUpdate() {
+  sessionStorage.setItem('tt-updated', '1');
+  location.reload();
+}
