@@ -324,15 +324,15 @@ var traps = []trap{
 	{
 		ID: "ldap.percent", About: "a sync disables more accounts than the set limit",
 		File: "internal/directory/sync.go",
-		Old:  "if active > 0 && len(toDisable)*100 > active*st.MaxDisablePercent && !force {",
-		New:  "if active > 0 && len(toDisable)*100 > active*st.MaxDisablePercent && force {",
+		Old:  "if active > 0 && toDisable*100 > active*st.MaxDisablePercent && !force {",
+		New:  "if active > 0 && toDisable*100 > active*st.MaxDisablePercent && force {",
 		Pkg:  srv, Tests: "^TestDirectorySync$",
 	},
 	{
 		ID: "ldap.reenable", About: "an account the admin disabled is enabled again by the sync",
 		File: "internal/directory/sync.go",
-		Old:  "AND provider=$2 AND sync_disabled`, l.uid",
-		New:  "AND provider=$2`, l.uid",
+		Old:  "AND provider=$2 AND sync_disabled`, uid",
+		New:  "AND provider=$2`, uid",
 		Pkg:  srv, Tests: "^TestDirectorySync$",
 	},
 	{
@@ -348,6 +348,20 @@ var traps = []trap{
 		Old:  "disabled_at=now() WHERE id=$1 AND disabled_at IS NULL`, uid)",
 		New:  "disabled_at=coalesce(disabled_at, now()) WHERE id=$1`, uid)",
 		Pkg:  srv, Tests: "^TestDirectoryKeepsAdminLock$",
+	},
+	{
+		ID: "ldap.replaced", About: "a person whose directory entry was replaced is locked and unlocked in turn",
+		File: "internal/directory/sync.go",
+		Old:  "st.DisableMissing && p.missing && !p.present",
+		New:  "st.DisableMissing && p.missing",
+		Pkg:  srv, Tests: "^TestDirectoryReplacedEntry$",
+	},
+	{
+		ID: "ldap.off-wins", About: "an entry disabled in the directory no longer locks when the person has another one",
+		File: "internal/directory/sync.go",
+		Old:  "return p.off || (",
+		New:  "return p.off && !p.present || (",
+		Pkg:  srv, Tests: "^TestDirectoryReplacedEntry$",
 	},
 	{
 		ID: "ldap.group-rename", About: "a group from the directory can be renamed by hand",
