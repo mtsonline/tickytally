@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginAgain, loginLink, mailLink, checkA11y, noOverflow, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
+import { loginByMail, loginAgain, loginLink, mailLink, checkA11y, noOverflow, menu, moreSettings, track, newPage, writeRequests, adminArea } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -300,23 +300,24 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(menuBtn).toBeFocused();
   await menu(page, 'Verwaltung');
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
-  // every part starts folded; opened parts stay open in this tab (also after a reload)
-  const parts = page.locator('main button.fold');
-  await expect(parts).toHaveCount(12);
-  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Gruppe anlegen' })).toBeHidden();
-  await checkA11y(page, 'admin folded');
-  for (const p of await parts.all()) await p.click();
-  await expect(page.locator('main button.fold[aria-expanded="false"]')).toHaveCount(0);
-  await page.reload();
-  await expect(page.locator('main button.fold[aria-expanded="true"]')).toHaveCount(12);
-  await checkA11y(page, 'admin');
+  // one page per area; the overview leads to all of them and the menu still shows where you are
+  const areas = page.locator('main .cards a');
+  await expect(areas).toHaveText(['Benutzer', 'Gruppen', 'Rollen', 'Anmeldung', 'Angemeldet bleiben', 'Verzeichnis (LDAP)', 'Aussehen', 'Mailvorlagen', 'Mitteilungen', 'Papierkorb', 'Aufbewahrung', 'Protokoll']);
+  await checkA11y(page, 'admin overview');
+  await adminArea(page, 'Gruppen');
+  await expect(page.locator('#nav a[href="#/admin"]')).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await page.goto('/#/admin/gibtesnicht');
+  await expect(page.getByRole('heading', { level: 1, name: 'Seite nicht gefunden' })).toBeVisible();
+  await adminArea(page, 'Gruppen');
   await page.getByRole('button', { name: 'Gruppe anlegen' }).click();
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Name der Gruppe').fill('Chor');
   await checkA11y(page, 'group dialog');
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('row', { name: /Chor/ })).toBeVisible();
+  await adminArea(page, 'Benutzer');
   await page.getByRole('button', { name: 'Benutzer anlegen' }).click();
   await dlg.getByLabel('E-Mail-Adresse').fill('bea@example.com');
   await dlg.getByLabel('Name', { exact: true }).fill('Bea');
@@ -325,17 +326,19 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   const beaRow = page.getByRole('row', { name: /bea@example.com/ });
   await expect(beaRow).toContainText('Benutzername: bea.b');
-  // login matching: by mail address unless chosen otherwise
-  await expect(page.getByLabel('Konten finden über')).toHaveValue('email');
-  await expect(page.getByLabel('Die Kopfzeile enthält')).toHaveValue('email');
   await expect(beaRow).toContainText('Noch nicht bestätigt');
   await expect(beaRow.getByRole('button', { name: 'Willkommensmail erneut senden bea@example.com' })).toBeVisible();
+  await page.getByLabel('Benutzer filtern').fill('bea.b');
+  await expect(page.locator('main tbody tr:visible')).toHaveCount(1);
+  await adminArea(page, 'Rollen');
   await page.getByRole('button', { name: 'Rolle anlegen' }).click();
   await dlg.getByLabel('Listen (Vorlage)').check();
   await expect(dlg.getByLabel('Liste löschen')).toBeVisible();
   await checkA11y(page, 'admin role dialog');
   await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+  await adminArea(page, 'Papierkorb');
   await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible();
+  await adminArea(page, 'Aufbewahrung');
   const trashDays = page.getByLabel('Gelöschte Listen im Papierkorb (Tage)');
   await expect(trashDays).toHaveValue('30');
   await page.getByLabel('Änderungsprotokoll (Tage)').fill('5');
@@ -344,15 +347,29 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.getByLabel('Änderungsprotokoll (Tage)').fill('365');
   await page.locator('form').filter({ has: trashDays }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Protokoll 30 bis 3650')).toBeHidden();
+  // leaving with unsaved changes asks first; "Speichern" saves and goes on
+  const mailDays = page.getByLabel('Empfänger und Betreff gesendeter Mails (Tage)');
+  await mailDays.fill('91');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await expect(dlg.getByRole('heading', { name: 'Änderungen speichern?' })).toBeVisible();
+  await checkA11y(page, 'admin leaving unsaved');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await adminArea(page, 'Aufbewahrung');
+  await expect(mailDays).toHaveValue('91');
   // notifications: default urgency for all devices
+  await adminArea(page, 'Mitteilungen');
   const urgency = page.getByLabel('Standard-Dringlichkeit für alle Geräte');
   await expect(urgency).toHaveValue('high');
   await urgency.selectOption('normal');
   await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.locator('#live')).toContainText('Gespeichert');
   await urgency.selectOption('high');
+  const urgencySaved = page.waitForResponse(r => r.url().endsWith('/api/v1/push-urgency') && r.request().method() === 'PUT');
   await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
+  await urgencySaved;
   // appearance: name and colours (contrast checked), logo upload and removal
+  await adminArea(page, 'Aussehen');
   await page.getByLabel('Akzentfarbe hell').fill('#ffff00');
   const brandForm = page.locator('form').filter({ has: page.getByLabel('Name der Seite') });
   await brandForm.getByRole('button', { name: 'Speichern' }).click();
@@ -363,6 +380,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.locator('header .brand-name')).toHaveText('Musikverein');
   await expect(page).toHaveTitle(/– Musikverein$/);
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())).toBe('#005a32');
+  await page.getByLabel('Akzentfarbe dunkel').fill('#a9a3ff'); // typed, not saved: the logo must not throw it away
   await page.getByLabel('Logo', { exact: true }).setInputFiles('web/public/icons/icon-192.png');
   await page.getByRole('button', { name: 'Logo hochladen' }).click();
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png\?v=1$/);
@@ -370,12 +388,15 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Logo entfernen' }).click();
   await dlg.getByRole('button', { name: 'Löschen' }).click();
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
-  await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0); // the page is drawn anew: only then type
+  await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0);
+  await expect(page.getByLabel('Akzentfarbe dunkel')).toHaveValue('#a9a3ff');
+  await page.getByLabel('Akzentfarbe dunkel').fill('');
   await page.getByLabel('Name der Seite').fill('');
   await page.getByLabel('Akzentfarbe hell').fill('');
   await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
   await expect(page.locator('header .brand-name')).toHaveText('Tickytally');
   // mail templates: wrong placeholders are refused, a change can be reset
+  await adminArea(page, 'Mailvorlagen');
   const reminderRow = page.getByRole('row', { name: /Geplante Erinnerung \(Deutsch\)/ });
   await expect(reminderRow).toContainText('Standard');
   await reminderRow.getByRole('button', { name: 'Bearbeiten' }).click();
@@ -415,7 +436,10 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await dlg.getByRole('button', { name: 'Löschen' }).click();
   await expect(page.getByText('Du hast noch keine eigenen Gruppen.')).toBeVisible();
   // login settings: OpenID Connect (tests/e2e/fakeidp on another site) and login through a proxy
-  await menu(page, 'Verwaltung');
+  await adminArea(page, 'Anmeldung');
+  // matching: by mail address unless chosen otherwise
+  await expect(page.getByLabel('Konten finden über')).toHaveValue('email');
+  await expect(page.getByLabel('Die Kopfzeile enthält')).toHaveValue('email');
   const ls = page.locator('form').filter({ has: page.getByLabel('Anmeldung über OpenID Connect einschalten') });
   await ls.getByLabel('Passkey-Knopf (Deutsch)').fill('Mit Fingerabdruck anmelden');
   await ls.getByLabel('Anmeldung über OpenID Connect einschalten').check();
@@ -454,8 +478,9 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(behind.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
   expect(await behind.evaluate(async () => (await (await fetch('api/v1/me')).json()).user)).toMatchObject({ email: 'proxy@example.com', kind: 'guest' });
   // switch both off again: the other tests see the plain login page
-  await page.reload();
+  await adminArea(page, 'Gruppen');
   await expect(page.getByRole('rowheader', { name: 'E2E-Gruppe (von OpenID Connect)' })).toBeVisible(); // group from the claim
+  await adminArea(page, 'Anmeldung');
   await ls.getByLabel('Anmeldung über OpenID Connect einschalten').uncheck();
   await ls.getByLabel('Anmeldung über den Proxy einschalten').uncheck();
   const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/login-settings') && r.request().method() === 'PUT');
@@ -468,6 +493,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(plain.getByRole('button', { name: 'Mit Firmenkonto anmelden' })).toHaveCount(0);
   await expect(plain.getByRole('button', { name: 'Mit Fingerabdruck anmelden' })).toBeVisible();
   // directory (LDAP): no server in the browser tests, so preview and run fail visibly
+  await adminArea(page, 'Verzeichnis (LDAP)');
   const dir = page.locator('form').filter({ has: page.getByLabel('Adresse des Verzeichnisses') });
   await expect(page.getByText('Noch keine Läufe.')).toBeVisible();
   await dir.getByLabel('Adresse des Verzeichnisses').fill('ldap://ldap.example.com');
@@ -476,7 +502,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(dir.getByRole('alert')).toContainText('Unverschlüsselt (ldap:// ohne StartTLS) nur zum eigenen Rechner');
   await dir.getByLabel('Adresse des Verzeichnisses').fill('ldaps://127.0.0.1:9');
   await dir.getByRole('button', { name: 'Vorschau (ändert nichts)' }).click();
-  await expect(dir.getByText('Fehlgeschlagen. Das Verzeichnis ist nicht erreichbar')).toBeVisible();
+  await expect(page.getByRole('status').getByText('Fehlgeschlagen. Das Verzeichnis ist nicht erreichbar')).toBeVisible();
   await dir.getByRole('button', { name: 'Jetzt abgleichen' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Fehlgeschlagen.' })).toHaveCount(2); // the preview is recorded too
   await checkA11y(page, 'admin directory');
@@ -487,24 +513,26 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   for (const [path, flags] of [['directory', () => ({ password_env: true, url_env: given, url_missing: !given })],
     ['login-settings', () => ({ oidc_secret_env: true, oidc_issuer_env: given, oidc_issuer_missing: !given })]])
     await env.route(`**/api/v1/${path}`, async r => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), ...flags() } }); });
-  await env.goto('/#/admin');
-  await expect(env.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
-  for (const name of ['Anmeldung', 'Verzeichnis (LDAP)']) await env.locator('main').getByRole('button', { name, exact: true, expanded: false }).click();
-  await expect(env.getByLabel('Adresse des Verzeichnisses')).toBeVisible();
-  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toBeVisible();
-  await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAttribute('readonly', '');
-  await expect(env.getByLabel('Adresse des Verzeichnisses')).toHaveAccessibleDescription(/TT_LDAP_URL/);
-  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toHaveAttribute('readonly', '');
-  await expect(env.getByLabel('Adresse des Anbieters (Issuer)')).toHaveAccessibleDescription(/TT_OIDC_ISSUER/);
-  await checkA11y(env, 'admin with addresses from the server');
+  const dirUrl = env.getByLabel('Adresse des Verzeichnisses'), issuer = env.getByLabel('Adresse des Anbieters (Issuer)');
+  await env.goto('/#/admin/directory');
+  await expect(dirUrl).toHaveAttribute('readonly', '');
+  await expect(dirUrl).toHaveAccessibleDescription(/TT_LDAP_URL/);
+  await checkA11y(env, 'admin directory with the address from the server');
+  await env.goto('/#/admin/login');
+  await expect(issuer).toHaveAttribute('readonly', '');
+  await expect(issuer).toHaveAccessibleDescription(/TT_OIDC_ISSUER/);
+  await checkA11y(env, 'admin login with the address from the server');
   given = false;
   await env.reload();
-  await expect(env.getByText('Der Abgleich ruht: Auf dem Server ist TT_LDAP_BIND_PASSWORD gesetzt')).toBeVisible();
   await expect(env.getByText('Diese Anmeldung ist aus: Auf dem Server ist TT_OIDC_CLIENT_SECRET gesetzt')).toBeVisible();
-  await expect(env.getByLabel('Adresse des Verzeichnisses')).toBeEditable();
-  await checkA11y(env, 'admin with addresses missing on the server');
+  await checkA11y(env, 'admin login with the address missing on the server');
+  await env.goto('/#/admin/directory');
+  await expect(env.getByText('Der Abgleich ruht: Auf dem Server ist TT_LDAP_BIND_PASSWORD gesetzt')).toBeVisible();
+  await expect(dirUrl).toBeEditable();
+  await checkA11y(env, 'admin directory with the address missing on the server');
   // change log: loaded only on request, filtered, with details of what changed, and as CSV
-  const changes = page.getByRole('heading', { level: 3, name: 'Änderungen' }).locator('xpath=..'); // its own section
+  await adminArea(page, 'Protokoll');
+  const changes = page.getByRole('heading', { level: 2, name: 'Änderungen' }).locator('xpath=..'); // its own section
   await expect(changes.getByRole('table')).toHaveCount(0);
   await changes.getByLabel('Bereich').selectOption({ label: 'Mitteilungen' });
   await changes.getByRole('button', { name: 'Anzeigen' }).click();
@@ -527,21 +555,25 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(changes.getByRole('status')).toHaveText('Keine Einträge für diese Auswahl.'); // read out
   await expect(changes.getByRole('table')).toHaveCount(0);
   // sent mails: recipient and subject only
-  const sent = page.getByRole('heading', { level: 3, name: 'Gesendete Mails' }).locator('xpath=..');
+  const sent = page.getByRole('heading', { level: 2, name: 'Gesendete Mails' }).locator('xpath=..');
   await sent.getByLabel('Suchen (Empfänger oder Betreff)').fill('bea@example.com');
   await sent.getByRole('button', { name: 'Anzeigen' }).click();
   await expect(sent.getByRole('cell', { name: 'bea@example.com' }).first()).toBeVisible();
   await checkA11y(page, 'admin sent mails');
-  // small screen: every section open, no horizontal scrolling of the page (WCAG 1.4.10 reflow)
-  for (const btn of await page.locator('main .fold[aria-expanded="false"]').all()) await btn.click();
-  await expect(page.locator('main .fold[aria-expanded="false"]')).toHaveCount(0);
+  // small screen: no page and no dialog scrolls sideways (WCAG 1.4.10 reflow)
   await page.setViewportSize({ width: 320, height: 640 });
+  await menu(page, 'Verwaltung');
   await noOverflow(page, 'admin');
   await checkA11y(page, 'admin on a small screen');
-  for (const name of ['Benutzer anlegen', 'Gruppe anlegen', 'Rolle anlegen']) {
-    await page.getByRole('button', { name, exact: true }).click();
+  const add = { Benutzer: 'Benutzer anlegen', Gruppen: 'Gruppe anlegen', Rollen: 'Rolle anlegen' };
+  for (const name of await areas.allTextContents()) {
+    await adminArea(page, name);
+    await noOverflow(page, `admin ${name}`);
+    await checkA11y(page, `admin ${name} on a small screen`);
+    if (!add[name]) continue;
+    await page.getByRole('button', { name: add[name], exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await noOverflow(page, name);
+    await noOverflow(page, add[name]);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
   }

@@ -1,9 +1,9 @@
 // Building blocks for forms and dialogs that several views use.
-import { state } from './state.js?v=0.8.1';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.8.1';
-import { get } from './api.js?v=0.8.1';
-import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.8.1';
-import { markDirty, showError, formError, errBox } from './page.js?v=0.8.1';
+import { state } from './state.js?v=0.9.0';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.9.0';
+import { get } from './api.js?v=0.9.0';
+import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.9.0';
+import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.9.0';
 
 /**
  * A dialog with one thing to do. When action has worked, the dialog closes, said (text or function of the
@@ -190,3 +190,37 @@ export function fold(key, title, ...content) {
 export const toLocalInput = toZoneInput;
 
 export const fromLocalInput = fromZoneInput;
+
+const guards = new WeakMap();
+
+/**
+ * A form that saves in place and stays open. more(save, err): further buttons; save(said) saves first and says
+ * whether that worked. The page guards it with guardSettings(), so leaving with unsaved changes asks first.
+ */
+export function settingsForm(content, action, more) {
+  const err = errBox();
+  const save = async (said = true) => {
+    try { await action(); } catch (e) { formError(err, e); return false; }
+    formError(err, null);
+    if (said) announce(t('saved'));
+    leave.dirty = false;
+    if (leave.next) saved(); // the person was on the way to another page
+    return true;
+  };
+  const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); return save(); } }, content, err,
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')), more?.(save, err)));
+  guards.set(form, save);
+  return form;
+}
+
+/** After page(): guards the settingsForm among its parts against leaving with unsaved changes. */
+export function guardSettings(content) {
+  const form = content.find(c => guards.has(c));
+  if (form) guardForm(form, guards.get(form));
+}
+
+/** A table that scrolls sideways by itself. heads: texts of the columns, rows: <tr> elements. */
+export function dataTable(label, heads, rows) {
+  return h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': label }, h('table', { 'aria-label': label },
+    h('thead', {}, h('tr', {}, heads.map(x => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows)));
+}

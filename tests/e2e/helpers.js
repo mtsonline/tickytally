@@ -120,3 +120,10 @@ export async function newPage(browser) {
 export function writeRequests() {
   if (process.env.TT_E2E_UI_REQUESTS) writeFileSync(process.env.TT_E2E_UI_REQUESTS, JSON.stringify(uiRequests));
 }
+
+/** Opens an area of the administration from its overview. */
+export async function adminArea(page, name) {
+  await menu(page, 'Verwaltung');
+  await page.locator('main').getByRole('link', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+}

@@ -1,12 +1,12 @@
 // Overview, all lists and the own templates.
-import { APP_VERSION, state, main } from './state.js?v=0.8.1';
-import { h, field, announce, uid } from './dom.js?v=0.8.1';
-import { get, del } from './api.js?v=0.8.1';
-import { t, tx } from './i18n.js?v=0.8.1';
-import { page } from './page.js?v=0.8.1';
-import { confirmDialog } from './forms.js?v=0.8.1';
-import { loginView } from './login.js?v=0.8.1';
-import { listStatus, roleName, listState, confirmedBadge, creatableTypes, canCreate, newLabel } from './lists.js?v=0.8.1';
+import { APP_VERSION, state, main } from './state.js?v=0.9.0';
+import { h, field, announce, uid } from './dom.js?v=0.9.0';
+import { get, del } from './api.js?v=0.9.0';
+import { t, tx } from './i18n.js?v=0.9.0';
+import { page } from './page.js?v=0.9.0';
+import { confirmDialog } from './forms.js?v=0.9.0';
+import { loginView } from './login.js?v=0.9.0';
+import { listStatus, roleName, listState, confirmedBadge, creatableTypes, canCreate, newLabel } from './lists.js?v=0.9.0';
 
 const todoText = (d) => d.kind === 'items' ? t(d.n === 1 ? 'todo.items_1' : 'todo.items_n', { n: d.n }) : t(`todo.${d.kind}`);
 

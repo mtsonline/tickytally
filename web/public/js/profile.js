@@ -1,14 +1,14 @@
 // Profile: own data, notifications, calendar, passkeys, keys for the API, deleting the account.
-import { state } from './state.js?v=0.8.1';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.8.1';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.8.1';
-import { t, fmtDate, deviceZone } from './i18n.js?v=0.8.1';
-import * as passkey from './passkey.js?v=0.8.1';
-import * as notify from './notify.js?v=0.8.1';
-import { route, page, formError, errBox } from './page.js?v=0.8.1';
-import { formDialog, confirmDialog, fold } from './forms.js?v=0.8.1';
-import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.8.1';
-import { loginView } from './login.js?v=0.8.1';
+import { state } from './state.js?v=0.9.0';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.9.0';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.9.0';
+import { t, fmtDate, deviceZone } from './i18n.js?v=0.9.0';
+import * as passkey from './passkey.js?v=0.9.0';
+import * as notify from './notify.js?v=0.9.0';
+import { route, page, formError, errBox } from './page.js?v=0.9.0';
+import { formDialog, confirmDialog, fold } from './forms.js?v=0.9.0';
+import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.9.0';
+import { loginView } from './login.js?v=0.9.0';
 
 export async function profile() {
   if (!state.me) return loginView();
