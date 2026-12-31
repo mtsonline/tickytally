@@ -89,34 +89,36 @@ export function brandPart() {
   const colorIn = (v, example) => h('input', { type: 'text', value: v || '', placeholder: example, pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
   const accent = colorIn(brand.accent, '#2f2a8f'), dark = colorIn(brand.accent_dark, '#a9a3ff');
   // a logo that is chosen but not uploaded is an unsaved change, too: "Save" takes it along
-  let typed = false, chosen = null;
+  let edits = 0, stored = 0, chosen = null;
+  const mark = () => { if (form.isConnected) leave.dirty = edits !== stored || !!chosen; }; // what is still to be saved
   const upload = async () => {
     const file = chosen;
-    file.disabled = true; // no other choice until this one is saved
+    file.disabled = true; // no other choice until this one is saved and shown
     try {
       const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file.files[0]); });
       await put('/branding/logo', { data });
+      await reloadBrand();
     } finally { file.disabled = false; }
-    chosen = null;
-    await reloadBrand();
   };
   const form = settingsForm([h('p', { class: 'help' }, t('brand.help')),
     field(t('brand.name'), name, { help: t('brand.name_help') }),
     field(t('brand.accent'), accent, { help: t('brand.accent_help') }),
     field(t('brand.accent_dark'), dark, { help: t('brand.accent_dark_help') })],
   async () => {
-    typed = false;
-    try { await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value }); } catch (e) { typed = true; throw e; }
+    const now = edits;
+    await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value });
+    stored = now;
     await reloadBrand();
-    if (chosen) { await upload(); draw(); }
+    if (chosen && !chosen.disabled) { await upload(); draw(); }
   });
-  form.addEventListener('input', () => { typed = true; });
+  form.addEventListener('input', () => { edits++; });
   // the logo is saved on its own; only its part is drawn anew, so that nothing typed above gets lost
   const logo = h('div', {});
   const draw = (focus) => {
+    chosen = null; // the new field is empty
     const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', onchange: () => {
       chosen = file.files.length ? file : null;
-      if (chosen) markDirty(); else leave.dirty = typed;
+      if (chosen) markDirty(); else mark();
     } });
     const err = errBox();
     logo.replaceChildren(h('form', { novalidate: true, onsubmit: async (ev) => {
@@ -124,14 +126,13 @@ export function brandPart() {
       if (!chosen) { formError(err, new ApiError(400, 'bad_request', 'err.logo_format')); return; }
       try {
         await upload(); announce(t('brand.logo_saved'));
-        if (!form.isConnected) return; // meanwhile on another page
-        leave.dirty = typed;
         draw(true);
       } catch (e) { formError(err, e); }
+      mark();
     } }, field(t('brand.logo'), file, { help: t('brand.logo_help') }), err,
       h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('brand.logo_upload')),
         state.site.brand?.logo ? h('button', { class: 'btn danger', type: 'button', onclick: () => confirmDialog(t('brand.logo_delete_title'), t('brand.logo_delete_text'), t('delete'),
-          async () => { await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); draw(true); }) }, t('brand.logo_delete')) : null)));
+          async () => { await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); draw(true); mark(); }) }, t('brand.logo_delete')) : null)));
     if (focus) file.focus();
   };
   draw();
