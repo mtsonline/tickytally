@@ -1,14 +1,14 @@
 // Checklists.
-import { state } from './state.js?v=0.11.0';
-import { h, field, announce } from './dom.js?v=0.11.0';
-import { put, del } from './api.js?v=0.11.0';
-import { t, lang, errText, fmtDate } from './i18n.js?v=0.11.0';
-import { page } from './page.js?v=0.11.0';
-import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.0';
-import { loginForm } from './login.js?v=0.11.0';
-import { listStatus, personName, itemNumbers, numberedTitle } from './lists.js?v=0.11.0';
-import { itemDialog, commentsBlock } from './points.js?v=0.11.0';
-import { listActions } from './list-actions.js?v=0.11.0';
+import { state } from './state.js?v=0.11.1';
+import { h, field, announce } from './dom.js?v=0.11.1';
+import { put, del } from './api.js?v=0.11.1';
+import { t, lang, errText, fmtDate } from './i18n.js?v=0.11.1';
+import { page } from './page.js?v=0.11.1';
+import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.1';
+import { loginForm } from './login.js?v=0.11.1';
+import { listStatus, personName, itemNumbers, numberedTitle } from './lists.js?v=0.11.1';
+import { itemDialog, commentsBlock } from './points.js?v=0.11.1';
+import { listActions } from './list-actions.js?v=0.11.1';
 
 export async function showChecklist(v, reload, focusId) {
   const list = v.list, id = list.id;

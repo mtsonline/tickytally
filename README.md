@@ -250,7 +250,7 @@ internal/directory/  Verzeichnis-Abgleich (LDAP): Einstellungen, Lesen, Abgleich
 internal/lists/      Listen-Engine (allgemein für alle Listentypen), CSV-Export
 internal/plugin/     Registry und Manifest-Schema (manifest.schema.json)
 internal/mail/       Postausgang und SMTP-Versand
-internal/server/     REST-API /api/v1, Sicherheits-Header, CSRF-Schutz, Begrenzungen
+internal/server/     REST-API /api/v1: server.go (Routen, Sicherheits-Header, CSRF-Schutz), Handler nach Themen
 plugins/signup/      Listentyp „Anmeldeliste“ (plugin.json + Regeln)
 plugins/all/         bindet alle Plugins ein
 web/public/          Oberfläche (JavaScript-Module ohne Build-Schritt, wie Notenscanner)
