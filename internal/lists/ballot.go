@@ -2,7 +2,7 @@ package lists
 
 import (
 	"context"
-	"sort"
+	"slices"
 	"strconv"
 	"time"
 
@@ -146,68 +146,56 @@ func keepMethod(ctx context.Context, tx pgx.Tx, l *List, next map[string]any) er
 	return nil
 }
 
-// ballots adds the rankings (Borda points: place 1 of n answers gets n) or
+// loadBallots adds the rankings (Borda points: place 1 of n answers gets n) or
 // the distributed points to the answers of a poll: Yes = points, Marks =
 // people who gave the answer a place or points, MyValue = own place or points,
 // Values = place or points per person (where names may be shown).
 // Places count in their order per person, so a deleted answer leaves no gap.
-func ballots(ctx context.Context, q db.Querier, l *List, v *ItemsView, items []Item, idx map[int64]*Item, me int64, names bool,
-	person func(id int64, name, email, kind string, at *time.Time) Person) error {
-	rows, err := q.Query(ctx, `SELECT r.item_id, u.id, u.name, u.email, u.kind, r.at, r.value FROM item_responses r JOIN list_items i ON i.id=r.item_id
-		JOIN users u ON u.id=r.user_id WHERE i.list_id=$1 ORDER BY u.id, r.item_id`, l.ID)
-	if err != nil {
-		return err
+func (b *viewBuilder) loadBallots(ctx context.Context) error {
+	if b.v.Method == methodChoose {
+		return nil
 	}
 	type vote struct {
-		item, user        int64
-		name, email, kind string
-		at                time.Time
-		value             int
+		it    *Item
+		who   account
+		at    time.Time
+		value int
 	}
 	byUser := map[int64][]vote{}
 	order := []int64{}
-	for rows.Next() {
-		var x vote
-		var value string
-		if err := rows.Scan(&x.item, &x.user, &x.name, &x.email, &x.kind, &x.at, &value); err != nil {
-			rows.Close()
-			return err
-		}
+	var at time.Time
+	var value string
+	if err := b.each(ctx, `SELECT r.item_id, u.id, u.name, u.email, u.kind, r.at, r.value FROM item_responses r JOIN list_items i ON i.id=r.item_id
+		JOIN users u ON u.id=r.user_id WHERE i.list_id=$1 ORDER BY u.id, r.item_id`, []any{&at, &value}, func(it *Item, a account) {
 		n, err := strconv.Atoi(value)
-		if err != nil || idx[x.item] == nil {
-			continue // not a vote of this kind
+		if err != nil {
+			return // not a vote of this kind
 		}
-		x.value = n
-		if _, ok := byUser[x.user]; !ok {
-			order = append(order, x.user)
+		if _, ok := byUser[a.id]; !ok {
+			order = append(order, a.id)
 		}
-		byUser[x.user] = append(byUser[x.user], x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		byUser[a.id] = append(byUser[a.id], vote{it, a, at, n})
+	}); err != nil {
 		return err
 	}
 	for _, u := range order {
 		votes := byUser[u]
-		if v.Method == methodRank {
-			sort.SliceStable(votes, func(i, j int) bool { return votes[i].value < votes[j].value })
+		if b.v.Method == methodRank {
+			slices.SortStableFunc(votes, func(x, y vote) int { return x.value - y.value })
 		}
 		for pos, x := range votes {
-			it := idx[x.item]
-			value := x.value
-			if v.Method == methodRank {
+			value, points := x.value, x.value
+			if b.v.Method == methodRank {
 				value = pos + 1
-				it.Yes += bordaPoints(value, len(items))
-			} else {
-				it.Yes += value
+				points = bordaPoints(value, len(b.items))
 			}
-			it.Marks++
-			if x.user == me {
-				it.MyValue, it.Mine = strconv.Itoa(value), true
+			x.it.Yes += points
+			x.it.Marks++
+			if b.isMe(x.who) {
+				x.it.MyValue, x.it.Mine = strconv.Itoa(value), true
 			}
-			if names || x.user == me {
-				at := x.at
-				it.Values = append(it.Values, Response{Who: person(x.user, x.name, x.email, x.kind, &at), Value: strconv.Itoa(value)})
+			if b.mayName(x.who) {
+				x.it.Values = append(x.it.Values, Response{Who: b.person(x.who, &x.at), Value: strconv.Itoa(value)})
 			}
 		}
 	}

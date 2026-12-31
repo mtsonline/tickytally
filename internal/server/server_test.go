@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -2350,6 +2351,66 @@ func TestOverviewPages(t *testing.T) {
 	}
 }
 
+// TestOverviewPoints: progress and open points of the overview are those of the
+// checklist itself, for every number of checks needed.
+func TestOverviewPoints(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	who := map[string]*client{"admin@example.com": a}
+	for _, m := range []string{"anna", "bert", "carla"} {
+		a.must("POST", "/users", map[string]any{"email": m + "@example.com", "name": m}, nil, 200)
+		who[m+"@example.com"] = e.client()
+		who[m+"@example.com"].login(m + "@example.com")
+	}
+	for needed := range 3 {
+		var l struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated",
+			"columns": []any{}, "settings": map[string]any{"checks_needed": needed}}, &l, 201)
+		for _, to := range [][]string{{}, {"anna@example.com"}, {"anna@example.com", "bert@example.com"}, {"anna@example.com", "bert@example.com", "carla@example.com"}} {
+			var it struct{ ID int64 }
+			a.must("POST", "/lists/"+l.ID+"/items", map[string]any{"title": "Punkt", "assignees": to}, &it, 201)
+		}
+		for step := range 5 {
+			for m, c := range who {
+				var v lists.ItemsView
+				c.must("GET", "/lists/"+l.ID+"/items", nil, &v, 200)
+				open := 0
+				for _, it := range v.Items {
+					if len(it.Assignees) > 0 && it.ForMe && !it.Done && !it.Mine {
+						open++
+					}
+				}
+				var ov []lists.Summary
+				c.must("GET", "/lists", nil, &ov, 200)
+				i := slices.IndexFunc(ov, func(x lists.Summary) bool { return x.ID == l.ID })
+				got := 0
+				if ov[i].Todo != nil {
+					got = ov[i].Todo.N
+				}
+				if *ov[i].Progress != (lists.Progress{Done: v.Done, Total: v.Total}) || got != open {
+					t.Errorf("needed %d, step %d, %s: overview %+v and %d open, checklist %d/%d and %d open", needed, step, m, *ov[i].Progress, got, v.Done, v.Total, open)
+				}
+				var todo []lists.Summary
+				c.must("GET", "/lists?todo=true", nil, &todo, 200)
+				if slices.ContainsFunc(todo, func(x lists.Summary) bool { return x.ID == l.ID }) != (open > 0) {
+					t.Errorf("needed %d, step %d, %s: wrong in what is to do", needed, step, m)
+				}
+			}
+			// one more person checks everything the checklist lets them check
+			if step < 4 {
+				c := who[[]string{"anna@example.com", "admin@example.com", "bert@example.com", "carla@example.com"}[step]]
+				var v lists.ItemsView
+				c.must("GET", "/lists/"+l.ID+"/items", nil, &v, 200)
+				for _, it := range v.Items {
+					if it.MayCheck && !it.Mine {
+						c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", l.ID, it.ID), map[string]bool{"checked": true}, nil, 200)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestOthersProposeDates(t *testing.T) {
 	e := newEnv(t, true)
 	a := e.admin()
@@ -2750,6 +2811,65 @@ func TestPollOthersAdd(t *testing.T) {
 		t.Fatalf("poll with options from others: %+v", v)
 	}
 	anna.must("DELETE", fmt.Sprintf("/lists/%s/items/%d", id, see.ID), nil, nil, 200)
+}
+
+// TestItemsPrivacy: names of answers, comments and assignees in anonymous and
+// secret lists; free answers of a secret questionnaire do not tell which
+// belong together.
+func TestItemsPrivacy(t *testing.T) {
+	e := newEnv(t, true)
+	a := e.admin()
+	people := map[string]*client{}
+	for _, n := range []string{"anna", "bert"} {
+		people[n] = e.client()
+		people[n].login(n + "@example.com")
+	}
+	list := func(title string, settings map[string]any) string {
+		var l struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "questionnaire", "title": title, "visibility": "authenticated", "entries_public": true, "columns": []any{}, "settings": settings}, &l, 201)
+		for _, q := range []string{"Beruf", "Meinung"} {
+			var it struct{ ID int64 }
+			a.must("POST", "/lists/"+l.ID+"/items", map[string]any{"kind": "text", "title": q}, &it, 201)
+			for _, n := range []string{"anna", "bert"} { // anna first, in both questions
+				v := map[string]string{"annaBeruf": "Wirtin", "annaMeinung": "schlecht", "bertBeruf": "Lehrer", "bertMeinung": "sehr gut"}[n+q]
+				people[n].must("PUT", fmt.Sprintf("/lists/%s/items/%d/response", l.ID, it.ID), map[string]any{"value": v}, nil, 200)
+			}
+		}
+		return l.ID
+	}
+	see := func(c *client, id string) string {
+		var v lists.ItemsView
+		c.must("GET", "/lists/"+id+"/items", nil, &v, 200)
+		var out []string
+		for _, it := range v.Items {
+			for _, r := range it.Values {
+				who := cmp.Or(r.Who.Email, r.Who.Name, "?")
+				if r.Who.Me {
+					who = "ich"
+				}
+				if r.Who.Hidden && (r.Who.At != nil || r.Who.Ref != 0 || r.Who.Name+r.Who.Email != "") {
+					t.Fatalf("hidden, but: %+v", r.Who)
+				}
+				out = append(out, who+"="+r.Value)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	secret, anonymous := list("Geheim", map[string]any{"secret": true}), list("Anonym", map[string]any{"anonymous": true})
+	for _, x := range []struct {
+		who, id string
+		c       *client
+		want    string
+	}{
+		{"admin", secret, a, "?=Lehrer ?=Wirtin ?=schlecht ?=sehr gut"},
+		{"anna", secret, people["anna"], "?=Lehrer ich=Wirtin ich=schlecht ?=sehr gut"},
+		{"admin", anonymous, a, "anna@example.com=Wirtin bert@example.com=Lehrer anna@example.com=schlecht bert@example.com=sehr gut"},
+		{"bert", anonymous, people["bert"], "ich=Lehrer ?=Wirtin ?=schlecht ich=sehr gut"},
+	} {
+		if got := see(x.c, x.id); got != x.want {
+			t.Errorf("%s: %s, want %s", x.who, got, x.want)
+		}
+	}
 }
 
 // a select column with several options at once: a list of known, different options,

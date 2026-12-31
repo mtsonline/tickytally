@@ -272,6 +272,15 @@ test('passkey: add, log out, log in with it', async ({ page, playwright }) => {
   await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
   await expect(page.getByRole('dialog', { name: 'Schlüssel erzeugt' })).toHaveCount(0);
   await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  // the last day of the calendar: a message, not silence
+  await until.fill('9999-12-30');
+  await page.getByLabel('Name des Schlüssels').fill('');
+  await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
+  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeHidden(); // now only the name is missing
+  await until.fill('9999-12-31');
+  await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
+  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  await page.getByLabel('Name des Schlüssels').fill('Anzeige');
   // the end of a day also where the clock change skips midnight
   expect(await page.evaluate(async () => {
     const m = await import('/js/i18n.js?test');
@@ -491,6 +500,22 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
   await dlg.getByRole('button', { name: 'Weiter bearbeiten' }).click();
   await page.getByLabel('Name der Seite').fill('Musikverein');
+  // leaving while the logo is still on its way waits for it, and stays when it fails
+  let failLogo;
+  await page.route('**/api/v1/branding/logo', async (r) => { if (!failLogo) await new Promise(res => { failLogo = res; }); await r.fulfill({ status: 500, json: {} }); });
+  await file.setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect.poll(() => !!failLogo).toBe(true);
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('header .brand-name')).toHaveText('Musikverein');
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); })); // now only the logo is missing
+  await expect(page.getByRole('heading', { level: 1, name: 'Aussehen' })).toBeVisible();
+  failLogo();
+  await expect(logoForm.getByRole('alert')).toBeVisible();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+  await expect(page.getByRole('heading', { level: 1, name: 'Aussehen' })).toBeVisible();
+  await page.unroute('**/api/v1/branding/logo');
   // removing the logo also drops a new one that was chosen
   await file.setInputFiles('web/public/icons/icon-192.png');
   await page.getByRole('button', { name: 'Logo entfernen' }).click();

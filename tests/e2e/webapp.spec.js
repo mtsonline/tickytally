@@ -146,5 +146,25 @@ test('many lists: pages of 50 and a search over all of them', async ({ page }) =
   await expect(more).toHaveCount(0);
   await expect(mine.getByRole('listitem').nth(50).getByRole('link')).toBeFocused(); // the first new one
   await expect(page.locator('#live')).toContainText('55 von 55 Listen sichtbar');
+  // the oldest list, not on the page yet, is changed and moves to the first page: it is still found at the end
+  await search.fill('vorrat ');
+  await search.fill('Vorrat');
+  await expect(mine.getByRole('listitem')).toHaveCount(50);
+  await api('PUT', `/lists/${ids[0]}`, { type: 'checklist', title: 'Vorrat 1', visibility: 'authenticated', columns: [], settings: {}, description: 'neu' });
+  await more.press('Enter');
+  await expect(mine.getByRole('listitem')).toHaveCount(55);
+  await expect(mine.getByRole('link', { name: 'Vorrat 1', exact: true })).toHaveCount(1);
+  await expect(mine.getByRole('button', { name: /^Mehr anzeigen/ })).toHaveCount(0);
+  // the error of a search that a newer one has replaced is not shown
+  let failOld;
+  await page.route(/\/api\/v1\/lists\?.*q=alt/, async (r) => { await new Promise(res => { const before = failOld; failOld = () => { before?.(); res(); }; }); await r.fulfill({ status: 500, json: {} }); });
+  await search.fill('alt');
+  await expect.poll(() => !!failOld).toBe(true);
+  await search.fill('vorrat 1');
+  await expect(mine.getByRole('listitem')).toHaveCount(11);
+  failOld();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+  await page.unroute(/\/api\/v1\/lists\?.*q=alt/);
   for (const id of ids) await api('DELETE', `/lists/${id}`);
 });

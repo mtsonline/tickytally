@@ -65,5 +65,21 @@ Version 0.11.0, Punkt 5, Übersicht über 500 Listen hinaus:
 - „Listen“ und „Für dich offen“ zeigen je 50 mit „Mehr anzeigen“; gesucht wird auf dem Server in allen Listen.
 - Fehler dabei behoben: In der Übersicht standen geplante Listen als „offen“, der Filter „geplant“ fand nie etwas.
 
-Danach: 6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden extern gesichert.
+Version 0.11.1, Punkt 6, Serverteil geordnet:
+
+- `internal/server/`: `server.go` hat nur noch die Routen, Sicherheits-Header und Anmeldung der Anfragen; die Handler
+  stehen nach Themen in `site`, `login`, `account`, `admin`, `lists`, `entries`, `items`, die Helfer in `http.go`.
+  Verschoben ist der Code Zeile für Zeile unverändert. Neue Routen weiter in `server.go` eintragen (Prüfwerkzeuge lesen sie dort).
+- `internal/lists/itemsview.go` (vorher eine Funktion mit 365 Zeilen): `viewBuilder` liest in Schritten. Ob ein Name zu
+  sehen ist, entscheiden nur `privacy`, `mayName` und `author`. Beim Umbau lieferten alte und neue Fassung in allen
+  Servertests dieselben Daten (nur die laufende Nummer `ref` zählt in anonymen Listen verborgene Personen nicht mehr mit).
+- Lücke dabei geschlossen: Freie Antworten geheimer Fragebögen standen in der Reihenfolge der Abgabe. An der Stelle in
+  jeder Frage ließ sich ablesen, welche Antworten zusammengehören. Ohne Namen sind sie jetzt nach Text sortiert.
+- Lesefehler mitten in Zuteilungen oder Häkchen führen jetzt zu einem Fehler statt zu einer unvollständigen Ansicht.
+- Test `TestItemsPrivacy`, Fallen `items.*`.
+- Nachtrag zur Übersicht (PR 96): Fortschritt und offene Punkte aller Checklisten kommen mit einer Abfrage (`points` in
+  `overview.go`), die Regel dazu steht nur in `pointState`. „Für dich offen“ mit 5000 Listen: 0,1 statt 2,7 s. „Mehr
+  anzeigen“ holt am Ende nach, was inzwischen auf schon gelesene Seiten gerutscht ist.
+
+Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.

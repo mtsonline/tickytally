@@ -77,6 +77,27 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestOverviewPages$",
 	},
 	{
+		ID: "items.names", About: "everyone sees who answered in an anonymous or secret list",
+		File: "internal/lists/itemsview.go",
+		Old:  "{ return b.names || b.isMe(a) }",
+		New:  "{ return true }",
+		Pkg:  srv, Tests: "^TestItemsPrivacy$",
+	},
+	{
+		ID: "items.author", About: "an anonymous list shows who is assigned to a point",
+		File: "internal/lists/itemsview.go",
+		Old:  "if b.v.Anonymous && !b.mayName(a) {",
+		New:  "if false {",
+		Pkg:  srv, Tests: "^TestAnonymity$",
+	},
+	{
+		ID: "items.order", About: "the order of the free answers of a secret list tells which belong together",
+		File: "internal/lists/itemsview.go",
+		Old:  "if !b.names {\n\t\tfor i := range b.items {",
+		New:  "if false {\n\t\tfor i := range b.items {",
+		Pkg:  srv, Tests: "^TestItemsPrivacy$",
+	},
+	{
 		ID: "login.reuse", About: "a login link works more than once",
 		File: "internal/auth/auth.go",
 		Old:  "WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()",
@@ -393,7 +414,7 @@ var traps = []trap{
 	},
 	{
 		ID: "slo.session", About: "logging out does not end the session here before going to the provider",
-		File: "internal/server/server.go",
+		File: "internal/server/login.go",
 		Old:  "\t\tif err := s.Auth.Logout(r.Context(), c.Value); err != nil {\n\t\t\treturn err\n\t\t}\n",
 		New:  "",
 		Pkg:  srv, Tests: "^TestOIDCGroupsAndLogout$",
