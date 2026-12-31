@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/mtsonline/tickytally/internal/secret"
 )
 
 type Config struct {
@@ -25,6 +27,8 @@ type Config struct {
 	OIDCIssuer   string // TT_OIDC_ISSUER: the only provider OIDCSecret is sent to (required with it)
 	LDAPPassword string // TT_LDAP_BIND_PASSWORD: password of the directory service account (wins over the one in the settings)
 	LDAPURL      string // TT_LDAP_URL: the only directory LDAPPassword is sent to (required with it)
+	SecretKey    []byte // TT_SECRET_KEY or TT_SECRET_KEY_FILE: encrypts the secrets in the database
+	SecretKeyOld []byte // TT_SECRET_KEY_OLD or TT_SECRET_KEY_OLD_FILE: the previous key, while changing it
 }
 
 func Load() (*Config, error) {
@@ -62,6 +66,14 @@ func Load() (*Config, error) {
 	} else {
 		c.MailFrom = from
 	}
+	if c.SecretKey, err = keyFrom("TT_SECRET_KEY"); err != nil {
+		errs = append(errs, err)
+	} else if c.SecretKey == nil {
+		errs = append(errs, errors.New("TT_SECRET_KEY (or TT_SECRET_KEY_FILE) is required: 32 random bytes in base64, e.g. from openssl rand -base64 32; keep a copy apart from the database backup"))
+	}
+	if c.SecretKeyOld, err = keyFrom("TT_SECRET_KEY_OLD"); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("configuration: %w", errors.Join(errs...))
 	}
@@ -91,4 +103,30 @@ func withMailName(from, name string) (string, error) {
 	}
 	a.Name = name
 	return a.String(), nil
+}
+
+// keyFrom reads a key from NAME or from the file named by NAME_FILE.
+func keyFrom(name string) ([]byte, error) {
+	v, file := os.Getenv(name), os.Getenv(name+"_FILE")
+	if v != "" && file != "" {
+		return nil, fmt.Errorf("set only one of %s and %s_FILE", name, name)
+	}
+	if file != "" {
+		b, err := os.ReadFile(file) // #nosec G304 G703 -- path from the administrator's environment
+		if err != nil {
+			return nil, fmt.Errorf("%s_FILE: %w", name, err)
+		}
+		v = string(b)
+	}
+	if strings.TrimSpace(v) == "" {
+		if file != "" {
+			return nil, fmt.Errorf("%s_FILE is empty", name)
+		}
+		return nil, nil
+	}
+	k, err := secret.ParseKey(v)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return k, nil
 }

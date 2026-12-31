@@ -5,8 +5,8 @@
 #
 # Fragt Domain, Administrator, Mail-Zugang, Port und ob schon ein Reverse Proxy läuft.
 # Eine vorhandene .env wird vorher als .env.bak-<Zeitpunkt> gesichert; vorhandene Werte sind
-# die Vorgaben (Enter übernimmt sie). Das Datenbank-Passwort wird nur beim ersten Mal erzeugt
-# und danach nie geändert. Zeilen, die das Skript nicht kennt, bleiben erhalten.
+# die Vorgaben (Enter übernimmt sie). Das Datenbank-Passwort und der Schlüssel für die Geheimnisse
+# in der Datenbank werden nur beim ersten Mal erzeugt und danach nie geändert. Zeilen, die das Skript nicht kennt, bleiben erhalten.
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
@@ -173,11 +173,17 @@ if yes "Darf sich jede Mail-Adresse selbst ein Konto anlegen?" "$def"; then reg=
 dbpw=$(get TT_DB_PASSWORD)
 case $dbpw in ""|wird-von-setup-server-gesetzt) dbpw=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') ;; esac
 
+# Schlüssel für die Geheimnisse in der Datenbank: ebenso nur beim ersten Mal, 32 Byte als base64.
+key=$(get TT_SECRET_KEY)
+newkey=0
+case $key in ""|wird-von-setup-server-gesetzt) key=$(head -c 32 /dev/urandom | base64 | tr -d '\n'); newkey=1 ;; esac
+[ "$(printf '%s' "$key" | base64 -d 2>/dev/null | wc -c)" -eq 32 ] || die "TT_SECRET_KEY in .env ist kein gültiger Schlüssel (32 Byte, base64)."
+
 # Neue .env schreiben: bekannte Schlüssel ersetzen, alles andere behalten.
 tmp=$(mktemp .env.neu.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 if [ -f .env ]; then
-  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_MAIL_NAME|TT_REGISTRATION|TT_PORT|TT_SMTP_ON_HOST|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
+  grep -v -E '^(TT_HOST|TT_ADMIN_EMAIL|TT_SMTP_URL|TT_MAIL_FROM|TT_MAIL_NAME|TT_REGISTRATION|TT_PORT|TT_SMTP_ON_HOST|TT_SECRET_KEY|TT_DB_PASSWORD|COMPOSE_PROFILES)=' .env > "$tmp" || true
 else
   say "# Erstellt von scripts/setup-server.sh. Nie ins Repository. Ändern: Skript erneut ausführen." > "$tmp"
 fi
@@ -191,6 +197,7 @@ fi
   say "TT_PORT=$port"
   say "TT_SMTP_ON_HOST=$onhost"
   say "TT_DB_PASSWORD=$dbpw"
+  say "TT_SECRET_KEY='$key'"
   if [ "$proxy" = 0 ]; then say "COMPOSE_PROFILES=https"; else say "COMPOSE_PROFILES="; fi
 } >> "$tmp"
 
@@ -205,6 +212,13 @@ trap - EXIT
 
 say ""
 say ".env ist fertig. Starten mit: docker compose up -d"
+if [ "$newkey" = 1 ]; then
+  say ""
+  say "WICHTIG: In .env steht der neue Schlüssel TT_SECRET_KEY. Damit sind Geheimnisse in der Datenbank"
+  say "verschlüsselt. Bitte .env getrennt von der Datenbank sichern (z. B. im Passwort-Manager):"
+  say "Ohne den Schlüssel startet die App mit einer Sicherung der Datenbank nicht."
+  say ""
+fi
 if [ "$proxy" = 1 ]; then
   say "Den Reverse Proxy für https://$host auf http://127.0.0.1:$port weiterleiten lassen"
   say "(Header Host und X-Forwarded-For mitgeben). Passkeys brauchen HTTPS."

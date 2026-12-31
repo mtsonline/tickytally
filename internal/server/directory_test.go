@@ -9,6 +9,7 @@ import (
 
 	"github.com/mtsonline/tickytally/internal/auth"
 	"github.com/mtsonline/tickytally/internal/directory"
+	"github.com/mtsonline/tickytally/internal/secret"
 )
 
 // fakeDir is the directory the sync reads in the tests.
@@ -83,7 +84,10 @@ func TestDirectorySync(t *testing.T) {
 		t.Fatalf("password in audit log: %d %v", leaked, err)
 	}
 	var stored string
-	if err := e.pool.QueryRow(ctx, `SELECT bind_password FROM directory_settings`).Scan(&stored); err != nil || stored != "geheim-ldap" {
+	if err := e.pool.QueryRow(ctx, `SELECT bind_password FROM directory_settings`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if pw, err := secret.LDAPBindPassword.Open(stored); err != nil || pw != "geheim-ldap" {
 		t.Fatalf("password not kept: %v", err)
 	}
 	// another server: the stored password does not go along, it has to be entered again

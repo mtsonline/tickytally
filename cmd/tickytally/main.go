@@ -20,6 +20,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/plugin"
 	"github.com/mtsonline/tickytally/internal/push"
+	"github.com/mtsonline/tickytally/internal/secret"
 	"github.com/mtsonline/tickytally/internal/server"
 	_ "github.com/mtsonline/tickytally/plugins/all"
 	"github.com/mtsonline/tickytally/web"
@@ -97,6 +98,13 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	if err := checkEnvServers(cfg); err != nil {
 		return nil, nil, err
 	}
+	var old [][]byte
+	if cfg.SecretKeyOld != nil {
+		old = append(old, cfg.SecretKeyOld)
+	}
+	if err := secret.Use(cfg.SecretKey, old...); err != nil {
+		return nil, nil, err
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, nil, err
@@ -109,6 +117,12 @@ func setup(ctx context.Context) (*config.Config, *app, error) {
 	}
 	if err := db.Migrate(ctx, pool, sources); err != nil {
 		return nil, nil, err
+	}
+	// a wrong key must stop the start, not show up later as lost settings
+	if n, err := secret.Renew(ctx, pool); err != nil {
+		return nil, nil, err
+	} else if n > 0 {
+		slog.Info("secrets in the database encrypted with TT_SECRET_KEY; TT_SECRET_KEY_OLD is not needed any more", "count", n)
 	}
 	sender, err := mail.NewSender(pool, cfg.SMTP, cfg.MailFrom, cfg.BaseURL.Hostname())
 	if err != nil {

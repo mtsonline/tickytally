@@ -17,7 +17,18 @@ Version 0.7.3, Fehler aus dem Vergleich:
   im Protokoll des Servers stand nur die falsche Ursache.
 - Tests: `tests/e2e/webapp.spec.js`, dazu `loginAgain` (eine Anmeldung je Adresse für mehrere Tests).
 
-Danach, in dieser Reihenfolge: 1 Geheimnisse verschlüsseln, 2 `app.js` je Ansicht aufteilen, 3 Verwaltung in eigene
+Version 0.8.0, Punkt 1, Geheimnisse verschlüsseln (Migration 0030, aus dem Serverinventar übernommen):
+
+- `internal/secret`: AES-256-GCM, je Spalte gebunden, Liste der Spalten in `Columns`. Neue Spalten mit Geheimnissen
+  dort eintragen, mit `Seal` schreiben und `Open` lesen.
+- **Neue Pflicht-Einstellung `TT_SECRET_KEY`** (oder `TT_SECRET_KEY_FILE`): `scripts/setup-server.sh` erzeugt sie. Ohne
+  sie startet die App nicht, mit einem falschen Schlüssel auch nicht. Bestehende Server vor dem Update: Skript ausführen.
+- Verschlüsselt sind auch Texte wartender Mails und Mitteilungen (Anmelde-Links) und deren Links, der PKCE-Wert und das
+  ID-Token von OpenID Connect. Vorhandene Werte markiert die Migration mit `plain:`, `secret.Renew` verschlüsselt sie
+  beim Start.
+- Schlüssel wechseln oder verloren: README. Tests `TestSecrets…`, Fallen `secret.*`.
+
+Danach, in dieser Reihenfolge: 2 `app.js` je Ansicht aufteilen, 3 Verwaltung in eigene
 Seiten, 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen, 6 Serverteil ordnen.
 Automatische Sicherungen entfallen, die Server werden extern gesichert.
-Nächste Migration 0030.
+Nächste Migration 0031.

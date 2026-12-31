@@ -38,6 +38,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/mail"
 	"github.com/mtsonline/tickytally/internal/mailtpl"
 	"github.com/mtsonline/tickytally/internal/push"
+	"github.com/mtsonline/tickytally/internal/secret"
 	"github.com/mtsonline/tickytally/internal/server"
 	_ "github.com/mtsonline/tickytally/plugins/all"
 	"github.com/mtsonline/tickytally/web"
@@ -55,6 +56,9 @@ type env struct {
 	mails  string
 	dir    *fakeDir // the directory the sync reads (TestDirectorySync)
 }
+
+// testKey encrypts the secrets in the test databases.
+var testKey = bytes.Repeat([]byte{7}, secret.KeySize)
 
 // newEnv needs TT_TEST_DATABASE_URL (a PostgreSQL user that may create databases).
 func newEnv(t *testing.T, registration bool) *env {
@@ -84,6 +88,9 @@ func newEnv(t *testing.T, registration bool) *env {
 		_ = conn.Close(context.Background())
 	})
 	if err := db.Migrate(ctx, pool, []db.Source{db.CoreSource()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.Use(testKey); err != nil {
 		t.Fatal(err)
 	}
 	e := &env{t: t, pool: pool, mails: t.TempDir()}
@@ -3059,6 +3066,10 @@ func TestTimeZone(t *testing.T) {
 		if err := e.pool.QueryRow(ctx, `SELECT body FROM mail_outbox WHERE to_addr=$1 AND subject='Neue Liste für dich: Ausflug'`, to).Scan(&b); err != nil {
 			t.Fatal(err)
 		}
+		b, err := secret.MailBody.Open(b)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return b
 	}
 	if b := body("anna@example.com"); !strings.Contains(b, "15.01.2099, 07:00 Uhr (EST)") {
@@ -3434,10 +3445,13 @@ func TestAllDayDates(t *testing.T) {
 	anna.must("PUT", fmt.Sprintf("/lists/%s/items/%d/answer", id, two.ID), map[string]string{"answer": "yes"}, nil, 200)
 	a.must("POST", "/lists/"+id+"/choose", map[string]int64{"item": two.ID}, nil, 200)
 	// calendar: DATE values, the end the day after the last day; the mail names the days
-	var n int
-	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE subject LIKE 'Termin festgelegt%' AND ics LIKE '%DTSTART;VALUE=DATE:20300711%'
-		AND ics LIKE '%DTEND;VALUE=DATE:20300713%' AND body LIKE '%Donnerstag, 11.07.2030 – Freitag, 12.07.2030 (Wochenende)%'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("mail with calendar file: %d %v", n, err)
+	var sealed string
+	if err := e.pool.QueryRow(ctx, `SELECT body FROM mail_outbox WHERE subject LIKE 'Termin festgelegt%' AND ics LIKE '%DTSTART;VALUE=DATE:20300711%'
+		AND ics LIKE '%DTEND;VALUE=DATE:20300713%'`).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := secret.MailBody.Open(sealed); err != nil || !strings.Contains(body, "Donnerstag, 11.07.2030 – Freitag, 12.07.2030 (Wochenende)") {
+		t.Fatalf("mail with calendar file: %v\n%s", err, body)
 	}
 	// changed back to a time of day
 	a.must("PUT", fmt.Sprintf("/lists/%s/items/%d", id, one.ID), map[string]any{"starts_at": day.Add(9 * time.Hour)}, nil, 200)
