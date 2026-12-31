@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/secret"
 )
 
 const maxAttempts = 12
@@ -42,7 +43,11 @@ func EnqueueICS(ctx context.Context, q db.Querier, to, subject, body, ics string
 	if err != nil || a.Address != to {
 		return fmt.Errorf("invalid recipient")
 	}
-	_, err = q.Exec(ctx, `INSERT INTO mail_outbox (to_addr, subject, body, ics) VALUES ($1,$2,$3,$4)`, to, subject, body, ics)
+	sealed, err := secret.MailBody.Seal(body)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `INSERT INTO mail_outbox (to_addr, subject, body, ics) VALUES ($1,$2,$3,$4)`, to, subject, sealed, ics)
 	return err
 }
 
@@ -126,7 +131,11 @@ func (s *Sender) SendDue(ctx context.Context) (int, error) {
 		}
 		for _, it := range items {
 			n++
-			if err := s.send(it.to, it.subj, it.body, it.ics); err != nil {
+			body, err := secret.MailBody.Open(it.body)
+			if err == nil {
+				err = s.send(it.to, it.subj, body, it.ics)
+			}
+			if err != nil {
 				slog.Warn("mail not sent", "id", it.id, "attempt", it.attempts+1, "err", err)
 				wait := time.Duration(1<<min(it.attempts, 10)) * time.Minute
 				// Give up after maxAttempts; the body (it may hold a login link) is then removed.

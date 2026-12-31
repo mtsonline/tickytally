@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
+	"github.com/mtsonline/tickytally/internal/secret"
 )
 
 // Groups from a claim of the ID token (or userinfo), logging out at the
@@ -174,7 +175,11 @@ func (s *Service) LogoutRedirect(ctx context.Context, token string) string {
 	q := u.Query()
 	q.Set("client_id", cfg.ClientID)
 	if hint != nil && *hint != "" {
-		q.Set("id_token_hint", *hint)
+		if idToken, err := secret.OIDCIDToken.Open(*hint); err != nil {
+			slog.Warn("OIDC ID token of the session unreadable", "err", err)
+		} else {
+			q.Set("id_token_hint", idToken)
+		}
 	}
 	q.Set("post_logout_redirect_uri", s.logoutReturnURL())
 	u.RawQuery = q.Encode()

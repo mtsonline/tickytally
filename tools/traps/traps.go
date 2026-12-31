@@ -231,6 +231,27 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestOIDCLogin$",
 	},
 	{
+		ID: "secret.plain", About: "secrets are stored readable",
+		File: "internal/secret/secret.go",
+		Old:  "\tks := ring.Load()\n\tif ks == nil {\n\t\treturn \"\", errNoKeys\n\t}\n\tk := (*ks)[0]",
+		New:  "\tks := ring.Load()\n\tif ks != nil {\n\t\treturn plain, nil\n\t}\n\tk := (*ks)[0]",
+		Pkg:  srv, Tests: "^TestSecretsEncrypted$",
+	},
+	{
+		ID: "secret.column", About: "an encrypted value can be moved to another column",
+		File: "internal/secret/secret.go",
+		Old:  "[]byte(version + \"|\" + c.Table + \".\" + c.Name)",
+		New:  "[]byte(version)",
+		Pkg:  "./internal/secret/", Tests: "^TestSealOpen$",
+	},
+	{
+		ID: "secret.wrong-key", About: "the program starts although it cannot decrypt the stored secrets",
+		File: "internal/secret/secret.go",
+		Old:  "\t\t\t\t\t\treturn fmt.Errorf(\"%s.%s: %w\", c.Table, c.Name, err)",
+		New:  "\t\t\t\t\t\tfmt.Printf(\"%s.%s: %v\", c.Table, c.Name, err)\n\t\t\t\t\t\tcontinue",
+		Pkg:  srv, Tests: "^TestSecretsEncrypted$",
+	},
+	{
 		ID: "oidc.secret-in-audit", About: "the client secret is written to the audit log",
 		File: "internal/auth/external.go",
 		Old:  "\t\tbefore.OIDCClientSecret, in.OIDCClientSecret = \"\", \"\"\n",
@@ -415,8 +436,8 @@ var traps = []trap{
 	{
 		ID: "oidc.secret-issuer", About: "the stored client secret goes to another provider",
 		File: "internal/auth/external.go",
-		Old:  "} else if secret != \"\" && in.OIDCIssuer",
-		New:  "} else if secret == \"x\" && in.OIDCIssuer",
+		Old:  "} else if plain != \"\" && in.OIDCIssuer",
+		New:  "} else if plain == \"x\" && in.OIDCIssuer",
 		Pkg:  srv, Tests: "^TestOIDCLogin$",
 	},
 	{

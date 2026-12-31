@@ -34,6 +34,8 @@ services:
       TT_MAIL_NAME: ${TT_MAIL_NAME:-}
       TT_ADMIN_EMAIL: ${TT_ADMIN_EMAIL:-}
       TT_REGISTRATION: ${TT_REGISTRATION:-closed}
+      TT_SECRET_KEY: ${TT_SECRET_KEY:?TT_SECRET_KEY fehlt in .env (scripts/setup-server.sh ausführen)}
+      TT_SECRET_KEY_OLD: ${TT_SECRET_KEY_OLD:-}
       TT_OIDC_ISSUER: ${TT_OIDC_ISSUER:-}
       TT_OIDC_CLIENT_SECRET: ${TT_OIDC_CLIENT_SECRET:-}
       TT_LDAP_URL: ${TT_LDAP_URL:-}

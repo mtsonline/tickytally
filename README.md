@@ -130,8 +130,46 @@ Distroless-Image ohne Shell, mit schreibgeschütztem Dateisystem, ohne Linux-Cap
 `main` baut GitHub das Image `ghcr.io/mtsonline/tickytally`; die Geräte laden die neue Oberfläche selbst.
 Migrationen laufen beim Start automatisch.
 
-**Sicherung:** `docker compose exec db pg_dump -U tickytally -Fc tickytally > tickytally.dump`
-(Wiederherstellen mit `pg_restore`).
+**Updates von Version 0.7 oder älter:** Seit 0.8.0 braucht die App den Schlüssel `TT_SECRET_KEY`. Vor dem Update einmal
+`./scripts/setup-server.sh` ausführen (Enter übernimmt die bisherigen Werte), das Skript erzeugt ihn. Beim nächsten Start
+wird alles verschlüsselt, was bisher lesbar in der Datenbank stand. In älteren Sicherungen steht es weiter lesbar:
+diese löschen oder Client-Secret und LDAP-Passwort beim Anbieter erneuern.
+
+### Sicherung
+
+Zwei Dinge sichern, und zwar **getrennt voneinander**:
+
+1. **Datenbank:** `docker compose exec -T db pg_dump -U tickytally -Fc tickytally > tickytally.dump`
+   (Wiederherstellen mit `pg_restore`).
+2. **`.env`**, vor allem `TT_SECRET_KEY`, zum Beispiel im Passwort-Manager.
+
+Mit dem Schlüssel sind in der Datenbank verschlüsselt (AES-256-GCM): das Client-Secret für OpenID Connect, das Passwort
+für das Verzeichnis, der Schlüssel für Mitteilungen, Texte und Links wartender Mails und Mitteilungen und die Daten
+laufender Anmeldungen über OpenID Connect. Eine Kopie der Datenbank allein genügt nicht, um sie zu lesen.
+
+### Schlüssel wechseln
+
+1. In `.env` den bisherigen Wert von `TT_SECRET_KEY` nach `TT_SECRET_KEY_OLD` kopieren und bei `TT_SECRET_KEY` einen
+   neuen eintragen (`openssl rand -base64 32`).
+2. `docker compose up -d`. Beim Start wird alles neu verschlüsselt; das Log meldet `secrets in the database encrypted`.
+3. `TT_SECRET_KEY_OLD` wieder leeren, den neuen Schlüssel sichern, nochmals `docker compose up -d`.
+
+**Schlüssel verloren:** Die App startet dann nicht, damit nichts unbemerkt fehlt. Listen, Konten und Einträge sind nicht
+betroffen. Einen neuen Schlüssel eintragen und die unlesbaren Werte mit `docker compose exec db psql -U tickytally` löschen:
+
+```sql
+UPDATE login_settings SET oidc_client_secret = '';
+UPDATE directory_settings SET bind_password = '';
+UPDATE sessions SET oidc_id_token = NULL;
+DELETE FROM oidc_states;
+DELETE FROM mail_outbox WHERE body <> '';
+DELETE FROM push_outbox;
+DELETE FROM push_subscriptions;
+DELETE FROM push_keys;
+```
+
+Danach Client-Secret und LDAP-Passwort in der Verwaltung neu eingeben. Mitteilungen muss jede Person im Profil neu
+erlauben, wartende Mails gehen verloren.
 
 Mails gehen per SMTP-Submission an den vorhandenen Mailserver; die App hat einen eigenen Postausgang in der
 Datenbank und versucht es bei Fehlern erneut. Nach dem Versand wird der Mailtext gelöscht, damit keine
@@ -148,6 +186,8 @@ Anmelde-Links gespeichert bleiben. Die Datenbank hängt nur im internen Docker-N
 | `TT_MAIL_NAME` | optional: Name des Absenders, den Mailprogramme statt der Adresse zeigen (ersetzt einen Namen in `TT_MAIL_FROM`) |
 | `TT_REGISTRATION` | `open`: jede Adresse kann ein Konto anlegen; sonst nur angelegte Konten |
 | `TT_TRUST_PROXY` | `true` hinter einem Reverse Proxy (Adresse für Begrenzungen aus `X-Forwarded-For`) |
+| `TT_SECRET_KEY` | Schlüssel für die Geheimnisse in der Datenbank, 32 Byte als base64 (Pflicht); oder `TT_SECRET_KEY_FILE` mit dem Pfad einer Datei |
+| `TT_SECRET_KEY_OLD` | nur beim Wechsel: der bisherige Schlüssel; oder `TT_SECRET_KEY_OLD_FILE` |
 | `TT_LISTEN` | Adresse des Servers, Standard `:8080` |
 | `TT_ADMIN_EMAIL` | wird beim Start Administrator, solange es noch keinen gibt |
 | `TT_OIDC_CLIENT_SECRET` | optional: Client-Secret für OpenID Connect; gilt statt des Secrets aus der Verwaltung (liegt dann nicht in der Datenbank); nur zusammen mit `TT_OIDC_ISSUER` |

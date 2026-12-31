@@ -24,6 +24,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/db"
 	imail "github.com/mtsonline/tickytally/internal/mail"
+	"github.com/mtsonline/tickytally/internal/secret"
 )
 
 // Limits.
@@ -94,8 +95,9 @@ func (s *Service) Wake() {
 
 // key loads the server key, creating it on first use.
 func (s *Service) key(ctx context.Context) (*ecdsa.PrivateKey, []byte, error) {
-	var priv, pub []byte
-	err := s.Pool.QueryRow(ctx, `SELECT private_key, public_key FROM push_keys`).Scan(&priv, &pub)
+	var sealed string
+	var pub []byte
+	err := s.Pool.QueryRow(ctx, `SELECT private_key, public_key FROM push_keys`).Scan(&sealed, &pub)
 	if errors.Is(err, pgx.ErrNoRows) {
 		k, err := newKey()
 		if err != nil {
@@ -109,14 +111,26 @@ func (s *Service) key(ctx context.Context) (*ecdsa.PrivateKey, []byte, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err := s.Pool.Exec(ctx, `INSERT INTO push_keys (private_key, public_key) VALUES ($1,$2) ON CONFLICT DO NOTHING`, d, p); err != nil {
+		enc, err := secret.PushPrivateKey.Seal(b64.EncodeToString(d))
+		if err != nil {
 			return nil, nil, err
 		}
-		err = s.Pool.QueryRow(ctx, `SELECT private_key, public_key FROM push_keys`).Scan(&priv, &pub) // the first one wins
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO push_keys (private_key, public_key) VALUES ($1,$2) ON CONFLICT DO NOTHING`, enc, p); err != nil {
+			return nil, nil, err
+		}
+		err = s.Pool.QueryRow(ctx, `SELECT private_key, public_key FROM push_keys`).Scan(&sealed, &pub) // the first one wins
 		if err != nil {
 			return nil, nil, err
 		}
 	} else if err != nil {
+		return nil, nil, err
+	}
+	plain, err := secret.PushPrivateKey.Open(sealed)
+	if err != nil {
+		return nil, nil, err
+	}
+	priv, err := b64.DecodeString(plain)
+	if err != nil {
 		return nil, nil, err
 	}
 	k, err := parseKey(priv)
@@ -228,6 +242,12 @@ func Notify(ctx context.Context, q db.Querier, to, subject, body, link, ics stri
 	if mailed {
 		mailBody, mailICS = "", "" // the mail went already
 	}
+	if link, err = secret.PushURL.Seal(link); err != nil {
+		return err
+	}
+	if mailBody, err = secret.PushMailBody.Seal(mailBody); err != nil {
+		return err
+	}
 	_, err = q.Exec(ctx, `INSERT INTO push_outbox (user_id, to_addr, subject, url, mail_body, mail_ics) VALUES ($1,$2,$3,$4,$5,$6)`,
 		uid, to, subject, link, mailBody, mailICS)
 	return err
@@ -320,7 +340,11 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 				return err
 			}
 			// the subject is the title; the system shows the app name itself (iOS: "from Tickytally")
-			payload, err := json.Marshal(map[string]string{"title": cut(it.subject, maxBody), "url": it.url})
+			link, err := secret.PushURL.Open(it.url)
+			if err != nil {
+				return err
+			}
+			payload, err := json.Marshal(map[string]string{"title": cut(it.subject, maxBody), "url": link})
 			if err != nil {
 				return err
 			}
@@ -350,7 +374,11 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 			}
 			// reached no device: the mail goes instead, if none went yet
 			if !ok && it.mailBody != "" {
-				if err := imail.EnqueueICS(ctx, tx, it.to, it.subject, it.mailBody, it.mailI); err != nil {
+				body, err := secret.PushMailBody.Open(it.mailBody)
+				if err != nil {
+					return err
+				}
+				if err := imail.EnqueueICS(ctx, tx, it.to, it.subject, body, it.mailI); err != nil {
 					return err
 				}
 			}

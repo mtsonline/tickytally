@@ -31,6 +31,7 @@ services:
       TT_SMTP_URL: file:///mails
       TT_MAIL_FROM: Tickytally <tickytally@example.com>
       TT_REGISTRATION: open
+      TT_SECRET_KEY: bnVyLWxva2FsLXp1bS1hdXNwcm9iaWVyZW4tMTIzNDU= # öffentlich bekannt, nur zum Ausprobieren
     ports:
       - "127.0.0.1:8087:8080"
     volumes:

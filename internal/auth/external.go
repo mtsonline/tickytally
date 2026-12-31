@@ -19,6 +19,7 @@ import (
 	"github.com/mtsonline/tickytally/internal/apperr"
 	"github.com/mtsonline/tickytally/internal/audit"
 	"github.com/mtsonline/tickytally/internal/db"
+	"github.com/mtsonline/tickytally/internal/secret"
 	"golang.org/x/oauth2"
 )
 
@@ -77,6 +78,9 @@ func scanLogin(row pgx.Row) (LoginSettings, error) {
 		&l.OIDCClientSecret, &l.OIDCScopes, &l.OIDCClaimEmail, &l.OIDCClaimName, &l.OIDCTrustEmail, &l.OIDCDomains, &l.OIDCNewAccounts,
 		&l.ProxyEnabled, &l.ProxyHeader, &l.ProxyNameHeader, &l.ProxyEmailDomain, &l.ProxyTrusted, &l.ProxyNewAccounts,
 		&l.OIDCClaimGroups, &l.OIDCGroupsAllow, &l.OIDCSingleLogout, &l.OIDCMatch, &l.OIDCClaimUser, &l.ProxyMatch, &l.ProxyEmailHeader)
+	if err == nil {
+		l.OIDCClientSecret, err = secret.OIDCClientSecret.Open(l.OIDCClientSecret)
+	}
 	return l, err
 }
 
@@ -239,15 +243,19 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		if err != nil {
 			return err
 		}
-		secret := before.OIDCClientSecret
+		plain := before.OIDCClientSecret
 		if in.OIDCClientSecret != "" {
-			secret = in.OIDCClientSecret
-		} else if secret != "" && in.OIDCIssuer != "" && in.OIDCIssuer != before.OIDCIssuer {
+			plain = in.OIDCClientSecret
+		} else if plain != "" && in.OIDCIssuer != "" && in.OIDCIssuer != before.OIDCIssuer {
 			// the stored secret must not be sent to another provider
 			if s.OIDCSecret == "" {
 				return apperr.BadRequest("err.oidc_secret_again")
 			}
-			secret = "" // unused while TT_OIDC_CLIENT_SECRET is set; must not go to the new provider later
+			plain = "" // unused while TT_OIDC_CLIENT_SECRET is set; must not go to the new provider later
+		}
+		sealed, err := secret.OIDCClientSecret.Seal(plain)
+		if err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE login_settings SET passkey_label_de=$1, passkey_label_en=$2, oidc_enabled=$3, oidc_label_de=$4,
 			oidc_label_en=$5, oidc_issuer=$6, oidc_client_id=$7, oidc_client_secret=$8, oidc_scopes=$9, oidc_claim_email=$10,
@@ -255,7 +263,7 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 			proxy_name_header=$17, proxy_email_domain=$18, proxy_trusted=$19, proxy_new_accounts=$20, oidc_claim_groups=$21,
 			oidc_groups_allowed=$22, oidc_single_logout=$23, oidc_match=$24, oidc_claim_username=$25, proxy_match=$26, proxy_email_header=$27`,
 			strings.TrimSpace(in.PasskeyLabelDE), strings.TrimSpace(in.PasskeyLabelEN), in.OIDCEnabled, strings.TrimSpace(in.OIDCLabelDE),
-			strings.TrimSpace(in.OIDCLabelEN), in.OIDCIssuer, in.OIDCClientID, secret, in.OIDCScopes, in.OIDCClaimEmail,
+			strings.TrimSpace(in.OIDCLabelEN), in.OIDCIssuer, in.OIDCClientID, sealed, in.OIDCScopes, in.OIDCClaimEmail,
 			in.OIDCClaimName, in.OIDCTrustEmail, strings.Join(domains(in.OIDCDomains), ", "), in.OIDCNewAccounts, in.ProxyEnabled,
 			in.ProxyHeader, in.ProxyNameHeader, in.ProxyEmailDomain, strings.TrimSpace(in.ProxyTrusted), in.ProxyNewAccounts,
 			in.OIDCClaimGroups, in.OIDCGroupsAllow, in.OIDCSingleLogout, in.OIDCMatch, in.OIDCClaimUser, in.ProxyMatch, in.ProxyEmailHeader); err != nil {
@@ -263,7 +271,7 @@ func (s *Service) SaveLoginSettings(ctx context.Context, p *Principal, in LoginS
 		}
 		s.oidcCache.reset()
 		// the secret never goes into the audit log, only whether there is one
-		before.OIDCSecretSet, in.OIDCSecretSet = before.OIDCClientSecret != "", secret != ""
+		before.OIDCSecretSet, in.OIDCSecretSet = before.OIDCClientSecret != "", plain != ""
 		before.OIDCClientSecret, in.OIDCClientSecret = "", ""
 		in.OIDCSecretEnv, in.OIDCIssuerEnv, in.OIDCIssuerLack = false, false, false // read only, not settings
 		return audit.Log(ctx, tx, p.UserID, "login_settings.save", "login_settings", 0, before, in)
@@ -355,9 +363,13 @@ func (s *Service) OIDCStart(ctx context.Context, next string) (redirect, browser
 	stateTok, _ := NewToken("")
 	nonce, _ := NewToken("")
 	verifier := oauth2.GenerateVerifier()
+	sealed, err := secret.OIDCVerifier.Seal(verifier)
+	if err != nil {
+		return "", "", err
+	}
 	// the state row is found by the hash of state and browser token together
 	if _, err := s.Pool.Exec(ctx, `INSERT INTO oidc_states (state_hash, nonce, verifier, next, expires_at) VALUES ($1,$2,$3,$4,$5)`,
-		stateKey(stateTok, browser), nonce, verifier, SafeNext(next), time.Now().Add(OIDCStateTTL)); err != nil {
+		stateKey(stateTok, browser), nonce, sealed, SafeNext(next), time.Now().Add(OIDCStateTTL)); err != nil {
 		return "", "", err
 	}
 	return cfg.AuthCodeURL(stateTok, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), browser, nil
@@ -389,6 +401,9 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 		return "", "", apperr.BadRequest("err.oidc_failed")
 	}
 	if err != nil {
+		return "", "", err
+	}
+	if verifier, err = secret.OIDCVerifier.Open(verifier); err != nil {
 		return "", "", err
 	}
 	if idpErr != "" {
@@ -467,8 +482,12 @@ func (s *Service) OIDCCallback(ctx context.Context, browser, state, code, idpErr
 			return e
 		}
 		sid, _ := claims["sid"].(string)
+		sealed, e := secret.OIDCIDToken.Seal(raw)
+		if e != nil {
+			return e
+		}
 		_, e = tx.Exec(ctx, `UPDATE sessions SET oidc_issuer=$2, oidc_subject=$3, oidc_sid=nullif($4,''), oidc_id_token=$5 WHERE token_hash=$1`,
-			Hash(session), idt.Issuer, idt.Subject, sid, raw)
+			Hash(session), idt.Issuer, idt.Subject, sid, sealed)
 		return e
 	})
 	return session, next, err

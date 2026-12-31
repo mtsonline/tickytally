@@ -8,6 +8,7 @@ psql -q "$ADMIN_URL" -c "DROP DATABASE IF EXISTS tt_e2e WITH (FORCE)" -c "CREATE
 rm -rf "${TT_E2E_MAILDIR:-/tmp/tt-e2e-mail}"
 export TT_DATABASE_URL="$DB_URL" TT_BASE_URL="http://localhost:8091" TT_LISTEN="localhost:8091" \
   TT_SMTP_URL="file://${TT_E2E_MAILDIR:-/tmp/tt-e2e-mail}" TT_MAIL_FROM="Tickytally <noreply@example.com>"
+export TT_SECRET_KEY="${TT_SECRET_KEY:-$(head -c 32 /dev/urandom | base64)}"
 go build -o /tmp/tickytally-e2e ./cmd/tickytally
 # OpenID provider for the login test, on 127.0.0.1:8092 (another site than localhost)
 go build -o /tmp/tt-fakeidp ./tests/e2e/fakeidp
