@@ -706,7 +706,8 @@ func (s *Service) SaveItem(ctx context.Context, p *auth.Principal, pid string, i
 			if err != nil {
 				return err
 			}
-			ok, err := kindChangeAllowed(ctx, tx, id, kind, in.Kind)
+			var ok bool // no := here: the error of the UPDATE below must reach the check after this block
+			ok, err = kindChangeAllowed(ctx, tx, id, kind, in.Kind)
 			if err != nil {
 				return err
 			}

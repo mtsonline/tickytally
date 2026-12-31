@@ -43,8 +43,24 @@ export async function loginByMail(page, email) {
   await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
 }
 
+const sessions = {};
+
+/** Logged in as this person: the first time by e-mail link, then with that session again (5 links per hour and address). */
+export async function loginAgain(page, email) {
+  if (sessions[email]) {
+    await page.context().addCookies(sessions[email]);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
+    return;
+  }
+  await loginByMail(page, email);
+  sessions[email] = await page.context().cookies();
+}
+
 /** axe with the WCAG 2.2 A/AA rules; fails on any violation. */
 export async function checkA11y(page, what) {
+  // from the top: in the middle of a page, whatever is just half under the sticky bar would count as too small a target
+  await page.evaluate(() => scrollTo(0, 0));
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
   const v = r.violations.map(x => `${x.id}: ${x.nodes.map(n => n.target.join(' ')).join(', ')}`);
   expect(v, `axe violations in ${what}`).toEqual([]);

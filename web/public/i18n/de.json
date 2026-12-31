@@ -630,6 +630,7 @@
  "err.vote_rank": "Jeder Platz darf nur einmal vorkommen, ohne Lücke ab Platz 1.",
  "err.welcome_not_needed": "Diese Person hat sich schon angemeldet oder ist gesperrt.",
  "err.welcome_wait": "An diese Adresse wurden in der letzten Stunde schon 5 Links geschickt. Bitte später erneut versuchen.",
+ "error.retry": "Erneut versuchen",
  "error.title": "Fehler",
  "export.button": "Als CSV exportieren",
  "export.columns": "Spalten",

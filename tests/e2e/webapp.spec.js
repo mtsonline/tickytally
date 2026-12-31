@@ -1,0 +1,113 @@
+// The app view as on a phone, and what every dialog has in common: keyboard, double click, no connection, forced colours.
+import { test, expect } from '@playwright/test';
+import { loginAgain, checkA11y, noOverflow, menu, track, writeRequests } from './helpers.js';
+
+const admin = 'admin@example.com';
+test.beforeEach(({ context }) => { track(context); });
+test.afterAll(() => writeRequests());
+
+const appView = (page) => page.addInitScript(() => localStorage.setItem('tt-view', 'app'));
+
+/** Tab through the page: what has the focus shows it and is not behind the bars at the top and bottom (WCAG 2.4.7, 2.4.11). */
+async function walk(page, name) {
+  const steps = await page.evaluate(() => document.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex="0"]').length);
+  for (let i = 0; i < Math.min(steps, 60); i++) {
+    await page.keyboard.press('Tab');
+    const bad = await page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return null;
+      const style = getComputedStyle(e), b = e.getBoundingClientRect();
+      if (style.outlineStyle === 'none' || !parseFloat(style.outlineWidth)) return `focus not shown: ${e.outerHTML.slice(0, 120)}`;
+      if (e.closest('.topbar, .tabbar, .formbar, .skip-link') || b.height > innerHeight / 2) return null;
+      const form = document.querySelector('.formbar')?.getBoundingClientRect();
+      const top = Math.max(document.querySelector('.topbar').getBoundingClientRect().bottom, form && form.top < innerHeight / 3 ? form.bottom : 0);
+      const bottom = document.querySelector('.tabbar').getBoundingClientRect().top;
+      // a text box of several lines: the browser brings the line with the cursor into view, not always the whole box
+      const end = e.tagName === 'TEXTAREA' ? Math.min(b.bottom, b.top + 44) : b.bottom;
+      return b.top < top - 1 || end > bottom + 1 ? `covered (${Math.round(b.top)} to ${Math.round(b.bottom)}, free ${Math.round(top)} to ${Math.round(bottom)}): ${e.outerHTML.slice(0, 120)}` : null;
+    });
+    expect(bad, name).toBeNull();
+  }
+}
+
+test('app view on 320 px: the bars never cover what has the focus', async ({ page }) => {
+  test.setTimeout(150_000);
+  await appView(page);
+  await loginAgain(page, admin);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByRole('navigation', { name: 'Bereiche' })).toBeVisible();
+  for (const at of ['', 'lists', 'groups', 'profile', 'admin', 'audit', 'help', 'about', 'new/signup', 'new/checklist', 'new/dates', 'new/survey']) {
+    await page.goto(`/#/${at}`);
+    // not toBeFocused(): Tab may have left the page for the browser
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName), at).toBe('H1');
+    await page.waitForLoadState('networkidle');
+    await noOverflow(page, at);
+    await walk(page, `#/${at}`);
+    await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); }); // the skip link covers the menu while it has the focus
+    await checkA11y(page, `${at || 'start'} in the app view`);
+  }
+});
+
+test('dialogs: Enter saves, an error is said, a double click saves once', async ({ page }) => {
+  await loginAgain(page, admin);
+  await menu(page, 'Gruppen');
+  const add = page.getByRole('button', { name: 'Gruppe anlegen' }), dlg = page.getByRole('dialog');
+  await add.click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click(); // without a name
+  await expect(dlg.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
+  await add.click();
+  await dlg.getByLabel('Name', { exact: false }).first().fill('Mit Enter');
+  await page.keyboard.press('Enter');
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('main').getByText('Mit Enter').first()).toBeVisible();
+
+  await menu(page, 'Neue Checkliste');
+  await page.getByLabel('Titel').fill('Doppelklick');
+  await page.getByRole('button', { name: 'Speichern' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Doppelklick' })).toBeVisible();
+  // a slow connection: the second click comes while the first one is still on its way
+  let sent = 0;
+  await page.route('**/api/v1/lists/*/items', async (route) => {
+    if (route.request().method() === 'POST') { sent++; await new Promise(r => setTimeout(r, 400)); }
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Punkt hinzufügen' }).click();
+  await dlg.getByLabel('Punkt').fill('Einmal');
+  // date and time as tall as every other field
+  expect((await dlg.getByLabel('Fällig am').boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await dlg.getByRole('button', { name: 'Speichern' }).dblclick();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: 'Einmal' })).toHaveCount(1);
+  expect(sent).toBe(1);
+});
+
+test('without a connection the app opens, says so and goes on by itself', async ({ page, context }) => {
+  await loginAgain(page, admin);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await expect(page.locator('#offline')).toContainText('Keine Verbindung');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Fehler' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+  await expect(page).toHaveTitle('Fehler – Tickytally');
+  await checkA11y(page, 'start without a connection');
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await expect(page.getByRole('dialog', { name: 'Tickytally' }).getByRole('link', { name: 'Anleitung' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await context.setOffline(false); // the browser says so with an event of its own
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
+  await expect(page.locator('#offline')).toBeHidden();
+});
+
+test('forced colours: bars and dialogs are not transparent', async ({ page }) => {
+  await appView(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await loginAgain(page, admin);
+  await expect(page.getByRole('navigation', { name: 'Bereiche' })).toBeVisible();
+  await page.getByRole('button', { name: 'Menü' }).click();
+  for (const el of ['.topbar', '.tabbar', '#menu']) expect(await page.locator(el).evaluate(e => getComputedStyle(e).backgroundColor), el).toMatch(/^rgb\(/);
+});

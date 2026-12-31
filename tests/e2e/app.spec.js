@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginByMail, loginLink, mailLink, checkA11y, noOverflow, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
+import { loginByMail, loginAgain, loginLink, mailLink, checkA11y, noOverflow, menu, moreSettings, track, newPage, writeRequests } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -549,7 +549,7 @@ test('admin creates a group and a user', async ({ page, browser }) => {
 });
 
 test('create a sign-up list, sign up, edit, export', async ({ page }) => {
-  await loginByMail(page, 'admin@example.com');
+  await loginAgain(page, 'admin@example.com');
   // nothing open yet: the big logo as decoration (empty alt text), a sentence and "New list"
   const empty = page.locator('.todo-empty');
   await expect(empty.getByText('Alles erledigt: Gerade ist nichts für dich offen.')).toBeVisible();
@@ -646,7 +646,7 @@ test('create a sign-up list, sign up, edit, export', async ({ page }) => {
 });
 
 test('guest signs up on a public list without account', async ({ page, browser }) => {
-  await loginByMail(page, 'admin@example.com');
+  await loginAgain(page, 'admin@example.com');
   await menu(page, 'Listen');
   await page.getByRole('link', { name: 'Sommerfest' }).click();
   const url = page.url();
@@ -1492,6 +1492,8 @@ test('entries: search, sort and card view', async ({ page }) => {
   await expect(vote.getByRole('radio', { name: 'Berg' })).toBeFocused();
   await vote.getByRole('radio', { name: 'See' }).check();
   await expect(vote.getByRole('radio', { name: 'See' })).toBeChecked();
+  // the new count is there: the page has been drawn again after the second vote
+  await expect(vote.getByRole('listitem').filter({ hasText: 'See' })).toContainText('deine Stimme');
   await expect(page.getByText('1 Person hat abgestimmt.')).toBeVisible();
   await expect(page.getByText('1 Stimme (100 %) · meiste Stimmen · deine Stimme')).toBeVisible();
   await expect(page.getByText(/^0 Stimmen \(0 %\)$/)).toBeVisible();
