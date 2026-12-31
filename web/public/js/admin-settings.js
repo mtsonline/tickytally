@@ -1,11 +1,11 @@
 // Administration: look, mails, notifications, logins, trash and retention.
-import { state } from './state.js?v=0.11.3';
-import { h, field, announce } from './dom.js?v=0.11.3';
-import { post, put, del, ApiError } from './api.js?v=0.11.3';
-import { t, fmtDate } from './i18n.js?v=0.11.3';
-import { leave, markDirty, showError, formError, errBox } from './page.js?v=0.11.3';
-import { formDialog, confirmDialog, settingsForm, dataTable } from './forms.js?v=0.11.3';
-import { reloadBrand } from './chrome.js?v=0.11.3';
+import { state } from './state.js?v=0.11.4';
+import { h, field, announce } from './dom.js?v=0.11.4';
+import { post, put, del, ApiError } from './api.js?v=0.11.4';
+import { t, fmtDate } from './i18n.js?v=0.11.4';
+import { leave, markDirty, showError, formError, errBox } from './page.js?v=0.11.4';
+import { formDialog, confirmDialog, settingsForm, dataTable } from './forms.js?v=0.11.4';
+import { reloadBrand } from './chrome.js?v=0.11.4';
 
 /** Admin: deleted lists, to restore until they are deleted for good. */
 export function trashPart(again, trash) {

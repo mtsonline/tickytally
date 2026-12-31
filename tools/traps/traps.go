@@ -324,8 +324,8 @@ var traps = []trap{
 	{
 		ID: "ldap.percent", About: "a sync disables more accounts than the set limit",
 		File: "internal/directory/sync.go",
-		Old:  "if active > 0 && toDisable*100 > active*st.MaxDisablePercent && !force {",
-		New:  "if active > 0 && toDisable*100 > active*st.MaxDisablePercent && force {",
+		Old:  "if before > 0 && toDisable*100 > before*st.MaxDisablePercent && !force {",
+		New:  "if before > 0 && toDisable*100 > before*st.MaxDisablePercent && force {",
 		Pkg:  srv, Tests: "^TestDirectorySync$",
 	},
 	{

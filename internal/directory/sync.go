@@ -172,11 +172,6 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 	return finish()
 }
 
-type linked struct {
-	uid      int64
-	disabled bool // the account is disabled
-}
-
 // keep are the administrators the sync leaves alone, and their groups.
 type keep struct{ users, groups []int64 }
 
@@ -241,27 +236,24 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 	for _, d := range disabledSubjects {
 		off[d] = true
 	}
-	// the accounts linked to the directory
-	rows, err := tx.Query(ctx, `SELECT i.subject, u.id, u.disabled_at IS NOT NULL FROM user_identities i JOIN users u ON u.id=i.user_id
-		WHERE i.provider=$1 AND u.kind <> 'deleted'`, Provider)
+	// the accounts linked to the directory, and all that are active
+	have, active := map[string]int64{}, map[int64]bool{}
+	var sub string
+	var id int64
+	rows, err := tx.Query(ctx, `SELECT i.subject, u.id FROM user_identities i JOIN users u ON u.id=i.user_id WHERE i.provider=$1 AND u.kind <> 'deleted'`, Provider)
 	if err != nil {
 		return err
 	}
-	have := map[string]linked{}
-	for rows.Next() {
-		var sub string
-		var l linked
-		if err := rows.Scan(&sub, &l.uid, &l.disabled); err != nil {
-			rows.Close()
-			return err
-		}
-		have[sub] = l
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if _, err = pgx.ForEachRow(rows, []any{&sub, &id}, func() error { have[sub] = id; return nil }); err != nil {
 		return err
 	}
-	// who would be disabled: in the directory as disabled, or no longer there
+	if rows, err = tx.Query(ctx, `SELECT id FROM users WHERE disabled_at IS NULL AND kind <> 'deleted'`); err != nil {
+		return err
+	}
+	if _, err = pgx.ForEachRow(rows, []any{&id}, func() error { active[id] = true; return nil }); err != nil {
+		return err
+	}
+	// what the directory says about them: there, disabled or gone
 	seen := map[string]bool{}
 	for _, e := range entries {
 		seen[e.Subject] = true
@@ -273,25 +265,8 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 		}
 		return people[uid]
 	}
-	for sub, l := range have {
-		p := at(l.uid)
-		p.active = !l.disabled
-		p.add(seen[sub], off[sub])
-	}
-	toDisable, active := 0, 0
-	for uid, p := range people {
-		if !p.active {
-			continue
-		}
-		active++
-		if p.lock(st) && !slices.Contains(k.users, uid) {
-			toDisable++
-		}
-	}
-	if active > 0 && toDisable*100 > active*st.MaxDisablePercent && !force {
-		rep.Status, rep.Message = "refused", "err.ldap_too_many_disabled"
-		c["would_disable"], c["active"] = toDisable, active
-		return nil
+	for sub, uid := range have {
+		at(uid).add(seen[sub], off[sub])
 	}
 	members := map[string][]int64{} // group DN -> accounts
 	names := map[string]string{}
@@ -310,6 +285,23 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 			members[g.DN] = append(members[g.DN], uid)
 			names[g.DN] = g.Name
 		}
+	}
+	// how many would be disabled, of the accounts that were there and active before
+	toDisable, before := 0, 0
+	for uid, p := range people {
+		if !active[uid] {
+			continue
+		}
+		before++
+		if p.lock(st) && !slices.Contains(k.users, uid) {
+			toDisable++
+		}
+	}
+	if before > 0 && toDisable*100 > before*st.MaxDisablePercent && !force {
+		// the caller takes back what this run has linked and changed
+		rep.Status, rep.Message, rep.Notes = "refused", "err.ldap_too_many_disabled", []string{}
+		rep.Counts = map[string]int{"entries": len(entries), "would_disable": toDisable, "active": before}
+		return nil
 	}
 	// only now, with the entries linked in this run: one decision per account
 	for _, uid := range slices.Sorted(maps.Keys(people)) {
@@ -335,7 +327,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 
 // standing is what the directory says about one account, over all entries
 // linked to it (a replaced entry leaves the old one behind).
-type standing struct{ active, present, missing, off bool }
+type standing struct{ present, missing, off bool }
 
 func (p *standing) add(seen, off bool) {
 	p.present, p.missing, p.off = p.present || seen, p.missing || !seen, p.off || off
@@ -380,7 +372,7 @@ func disable(ctx context.Context, tx pgx.Tx, uid int64, counts map[string]int) e
 // account finds, links or creates the account of a directory entry and
 // brings name and address up to date. It returns 0 for entries that are
 // skipped (no valid address, no account and none to be created).
-func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, rep *Report) (int64, error) {
+func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]int64, off bool, rep *Report) (int64, error) {
 	uname, ok := auth.ValidUsername(e.Username)
 	if !ok {
 		rep.Notes = append(rep.Notes, "username_invalid:"+e.Subject)
@@ -412,17 +404,17 @@ func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, 
 	return uid, nil
 }
 
-func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, rep *Report) (int64, error) {
+func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]int64, off bool, rep *Report) (int64, error) {
 	c := rep.Counts
 	email, err := auth.NormEmail(e.Email)
-	if l, ok := have[e.Subject]; ok {
+	if uid, ok := have[e.Subject]; ok {
 		// known: name and address from the directory (the address only if no other account has it)
 		var curEmail, curName string
-		if err := tx.QueryRow(ctx, `SELECT email, name FROM users WHERE id=$1`, l.uid).Scan(&curEmail, &curName); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT email, name FROM users WHERE id=$1`, uid).Scan(&curEmail, &curName); err != nil {
 			return 0, err
 		}
 		if err == nil && email != curEmail {
-			tag, e2 := tx.Exec(ctx, `UPDATE users SET email=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM users WHERE email=$2)`, l.uid, email)
+			tag, e2 := tx.Exec(ctx, `UPDATE users SET email=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM users WHERE email=$2)`, uid, email)
 			if e2 != nil {
 				return 0, e2
 			}
@@ -430,18 +422,18 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 				rep.Notes = append(rep.Notes, "email_taken:"+email)
 			} else {
 				c["updated"]++
-				if e2 = audit.Log(ctx, tx, 0, "user.email", "user", l.uid, map[string]any{"email": curEmail}, map[string]any{"email": email, "via": "directory"}); e2 != nil {
+				if e2 = audit.Log(ctx, tx, 0, "user.email", "user", uid, map[string]any{"email": curEmail}, map[string]any{"email": email, "via": "directory"}); e2 != nil {
 					return 0, e2
 				}
 			}
 		}
 		if e.Name != "" && e.Name != curName {
-			if _, err := tx.Exec(ctx, `UPDATE users SET name=$2 WHERE id=$1`, l.uid, e.Name); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE users SET name=$2 WHERE id=$1`, uid, e.Name); err != nil {
 				return 0, err
 			}
 			c["updated"]++
 		}
-		return l.uid, nil
+		return uid, nil
 	}
 	if err != nil {
 		rep.Notes = append(rep.Notes, "no_email:"+e.Subject)

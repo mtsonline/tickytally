@@ -437,3 +437,50 @@ func TestDirectoryReplacedEntry(t *testing.T) {
 		t.Fatalf("enabled in the directory: %+v", r)
 	}
 }
+
+// TestDirectoryLimit: the limit on how many accounts a run may disable counts
+// what is linked in the same run, and a refused run changes nothing.
+func TestDirectoryLimit(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	var s map[string]any
+	a.must("GET", "/directory", nil, &s, 200)
+	for k, v := range map[string]any{"enabled": true, "url": "ldaps://ldap.example.com", "base_dn": "dc=example,dc=com", "group_mode": "none",
+		"max_disable_percent": 10, "disable_missing": true} {
+		s[k] = v
+	}
+	a.must("PUT", "/directory", s, nil, 200)
+	entry := func(sub, name string) directory.Entry {
+		return directory.Entry{Subject: sub, Email: name + "@example.com", Name: name}
+	}
+	run := func(status string, entries []directory.Entry, off ...string) directory.Report {
+		t.Helper()
+		e.dir.set(entries, off...)
+		var r directory.Report
+		a.must("POST", "/directory/run", map[string]any{}, &r, 200)
+		if r.Status != status {
+			t.Fatalf("want %s: %+v", status, r)
+		}
+		return r
+	}
+	disabled := func() int { return e.count(t, `SELECT count(*) FROM users WHERE disabled_at IS NOT NULL`) }
+	run("ok", []directory.Entry{entry("u-1", "eins"), entry("u-2", "zwei"), entry("old", "bert")})
+
+	// replaced: nobody would be locked, so the limit does not stop the run
+	now := []directory.Entry{entry("u-1", "eins"), entry("u-2", "zwei"), entry("new", "bert")}
+	if r := run("ok", now); r.Counts["linked"] != 1 || disabled() != 0 {
+		t.Fatalf("replaced: %+v", r)
+	}
+	// a further entry of the same person, disabled there, and an account of the
+	// administration that the run would link and lock: both count
+	a.must("POST", "/users", map[string]any{"email": "carla@example.com", "name": "Carla"}, nil, 200)
+	for _, x := range []directory.Entry{entry("third", "bert"), entry("c", "carla")} {
+		r := run("refused", append(slices.Clone(now), x, entry("fresh", "neu")), x.Subject)
+		if r.Counts["would_disable"] != 1 || r.Counts["linked"]+r.Counts["created"] != 0 || disabled() != 0 {
+			t.Fatalf("%s: %+v", x.Subject, r)
+		}
+		if n := e.count(t, `SELECT count(*) FROM user_identities WHERE subject IN ('third', 'c', 'fresh')`); n != 0 {
+			t.Fatalf("a refused run left %d links", n)
+		}
+	}
+}

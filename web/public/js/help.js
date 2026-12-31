@@ -1,9 +1,9 @@
 // Guide and "About".
-import { APP_VERSION, state } from './state.js?v=0.11.3';
-import { h } from './dom.js?v=0.11.3';
-import { t } from './i18n.js?v=0.11.3';
-import { page } from './page.js?v=0.11.3';
-import { standalone } from './chrome.js?v=0.11.3';
+import { APP_VERSION, state } from './state.js?v=0.11.4';
+import { h } from './dom.js?v=0.11.4';
+import { t } from './i18n.js?v=0.11.4';
+import { page } from './page.js?v=0.11.4';
+import { standalone } from './chrome.js?v=0.11.4';
 
 /**
  * Guide text as blocks: a line "### …" is a sub-heading (h3), lines "- …" in a row form a list,
