@@ -1,12 +1,23 @@
 // DOM helpers: elements are built with DOM APIs only (no innerHTML), so
 // text from the server can never become markup (XSS-safe).
 
+/** A click or a submit that is still at work (its request is on the way) does not start again: a double
+ *  click saves only once. */
+function once(fn) {
+  let busy = false;
+  return (ev) => {
+    if (busy) return ev.preventDefault();
+    const work = fn(ev);
+    if (work instanceof Promise) { busy = true; work.finally(() => { busy = false; }); }
+  };
+}
+
 /** h('button', {class: 'btn', onclick: fn}, 'Text', child…) */
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), k === 'onclick' || k === 'onsubmit' ? once(v) : v);
     else if (k === 'class') el.className = v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k in el && typeof v !== 'string' && k !== 'list') el[k] = v;

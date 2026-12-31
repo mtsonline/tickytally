@@ -630,6 +630,7 @@
  "err.vote_rank": "Each place may only be used once, without a gap from place 1.",
  "err.welcome_not_needed": "This person has already logged in or is disabled.",
  "err.welcome_wait": "5 links have already been sent to this address in the last hour. Please try again later.",
+ "error.retry": "Try again",
  "error.title": "Error",
  "export.button": "Export as CSV",
  "export.columns": "Columns",

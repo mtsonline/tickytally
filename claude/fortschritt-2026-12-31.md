@@ -1,0 +1,23 @@
+# Fortschritt 2026-12-31 (Instanz serverinventory)
+
+Martin 12:15: Fehler aus dem Vergleich mit dem Serverinventar als Pull Request; prüfen und mergen macht die
+TickyTally-Instanz. Martin 12:18: die Vorschläge 1 bis 6 (unten) auch bauen, je ein Pull Request.
+
+Version 0.7.3, Fehler aus dem Vergleich:
+
+- Start ohne Verbindung: Fehlerseite mit „Erneut versuchen“, Menü und Offline-Hinweis gehen, die App macht von
+  selbst weiter, sobald das Gerät wieder online ist. Vorher blieb sie bei „wird geladen …“ stehen.
+- Doppelklick: `h()` in `dom.js` startet einen Klick oder ein Absenden nicht neu, solange die Arbeit davor läuft.
+- Alle Dialoge mit Speichern sind `formDialog` in `app.js`, Punkte von Listen `stagedDialog`: Enter speichert
+  (nicht beim Löschen), Fehler bleiben im Dialog.
+- App-Ansicht: die Leisten verdecken den Fokus nicht mehr (`--bar`, `--tabs` messen ihre Höhe; WCAG 2.4.11).
+- Felder für Datum und Uhrzeit so hoch wie die anderen und mit sichtbarem Fokus; starke Kontraste: Leisten deckend.
+- `internal/lists/items.go`: Beim Ändern eines Punkts ging der eigentliche Fehler der Datenbank verloren (`err`
+  überdeckt). Gespeichert oder als gespeichert gemeldet wurde dabei nichts, weil PostgreSQL die Transaktion abbricht;
+  im Protokoll des Servers stand nur die falsche Ursache.
+- Tests: `tests/e2e/webapp.spec.js`, dazu `loginAgain` (eine Anmeldung je Adresse für mehrere Tests).
+
+Danach, in dieser Reihenfolge: 1 Geheimnisse verschlüsseln, 2 `app.js` je Ansicht aufteilen, 3 Verwaltung in eigene
+Seiten, 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen, 6 Serverteil ordnen.
+Automatische Sicherungen entfallen, die Server werden extern gesichert.
+Nächste Migration 0030.

@@ -19,13 +19,17 @@
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 * { box-sizing: border-box; }
-html { scroll-padding-top: 90px; }
+/* the sticky bars never cover the element with the focus (WCAG 2.4.11); --bar and --tabs: their heights (app.js) */
+html { scroll-padding-top: calc(var(--bar, 77px) + 12px); }
+html.appview { scroll-padding-bottom: calc(var(--tabs, 5rem) + 12px); }
+html.appview:has(.formbar) { scroll-padding-top: calc(var(--bar, 77px) + 4.5rem + 12px); }
 body { margin: 0; font-family: var(--font); font-size: 1.125rem; line-height: 1.5; color: var(--text); background: var(--bg); -webkit-text-size-adjust: 100%; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
 .skip-link { position: absolute; left: -9999px; top: 0; z-index: 100; background: var(--accent); color: var(--accent-text); padding: .75rem 1rem; }
 .skip-link:focus-visible { left: 1rem; top: 1rem; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+/* date fields: the focus is on a part inside them, so :focus-visible alone does not match */
+:focus-visible, input[type^=date]:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
 a { color: var(--accent); text-underline-offset: .15em; }
 .muted { color: var(--muted); }
 .block { display: block; }
@@ -64,6 +68,8 @@ dialog.drawer:not([open]) { display: none; }
   @keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
 }
 
+.offline { padding: .6rem 1rem; background: var(--warn-bg); color: var(--text); border-bottom: 2px solid var(--warn); font-weight: 650; }
+
 main { max-width: 64rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
 main:focus { outline: none; }
 /* long words and addresses wrap instead of widening the page (320 px, WCAG 1.4.10) */
@@ -80,7 +86,7 @@ code { overflow-wrap: anywhere; }
 .tabbar a[aria-current="page"] { color: var(--accent); font-weight: 800; box-shadow: inset 0 3px 0 var(--accent); }
 html.appview main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
 html.appview #nav li.tab-dup { display: none; }
-.formbar { position: sticky; top: calc(44px + 1rem + 1px); z-index: 9; display: flex; justify-content: space-between; gap: .5rem;
+.formbar { position: sticky; top: var(--bar, calc(44px + 1rem + 1px)); z-index: 9; display: flex; justify-content: space-between; gap: .5rem;
   margin: 0 -1rem 1rem; padding: .5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border); }
 .new-list { margin-block: 1rem; }
 .type-choice { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 0; padding: 0; list-style: none; }
@@ -144,7 +150,7 @@ details.more-settings { margin-block: 1.5rem; border: 1px solid var(--border); b
 details.more-settings > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 .field.check .help, .field.check .error { flex-basis: 100%; margin-left: 2.25rem; }
 label { font-weight: 600; }
-input[type=text], input[type=email], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea {
+input[type=text], input[type=email], input[type=url], input[type=password], input[type=number], input[type=date], input[type=datetime-local], input[type=search], select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: .55rem .7rem; min-height: 48px; width: 100%; max-width: 36rem; }
 input[type=checkbox], input[type=radio] { width: 1.6rem; height: 1.6rem; accent-color: var(--accent); margin: 0; }
 input[readonly] { border-style: dashed; }
@@ -330,7 +336,8 @@ html.fancy .bar { border-radius: 12px; }
   html.fancy .card, html.fancy .cards li, html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { border-color: var(--border); }
 }
 @media (forced-colors: active) {
-  html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* the half transparent glass would let the text below shine through */
+  html.fancy .topbar, html.fancy .tabbar, html.fancy .formbar, html.fancy dialog { background: Canvas; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .tabbar a[aria-current="page"] { border-top: 3px solid CanvasText; }
 }
 @media print {

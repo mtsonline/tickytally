@@ -1,11 +1,11 @@
 // Tickytally – Oberfläche. Hash-Router, Fokus-Management, Ansichten.
-import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.7.2';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.7.2';
-import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.7.2';
-import * as passkey from './passkey.js?v=0.7.2';
-import * as notify from './notify.js?v=0.7.2';
+import { h, field, setFieldError, announce, clearAnnouncement, dialog, uid } from './dom.js?v=0.7.3';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.7.3';
+import { t, tx, loadLang, lang, errText, fmtDate, fmtDay, toDayInput, fromDayInput, setZone, deviceZone, toZoneInput, fromZoneInput } from './i18n.js?v=0.7.3';
+import * as passkey from './passkey.js?v=0.7.3';
+import * as notify from './notify.js?v=0.7.3';
 
-export const APP_VERSION = '0.7.2';
+export const APP_VERSION = '0.7.3';
 
 const state = { me: null, perms: [], admin: false, site: null };
 const main = () => document.getElementById('main');
@@ -15,18 +15,24 @@ const main = () => document.getElementById('main');
 async function start() {
   const pref = (navigator.language || 'de').startsWith('de') ? 'de' : 'en';
   await loadLang(localStorage.getItem('tt-lang') || pref);
-  state.site = await get('/site');
-  applyBrand();
-  await refreshMe();
+  // all that works without the server comes first: the menu and the hint that there is no connection
+  setupOnline();
   setupMenu();
-  // window width without the scroll bar, for tables wider than the content (app.css --vw)
+  // sizes for app.css: window width without the scroll bar (tables wider than the content) and the
+  // heights of the bars, which must not cover the element with the focus (WCAG 2.4.11)
   const root = document.documentElement;
-  new ResizeObserver(() => root.style.setProperty('--vw', `${root.clientWidth}px`)).observe(root);
+  const measure = (el, name, size) => new ResizeObserver(() => root.style.setProperty(name, `${size(el)}px`)).observe(el);
+  measure(root, '--vw', el => el.clientWidth);
+  measure(document.querySelector('.topbar'), '--bar', el => el.offsetHeight);
+  measure(document.getElementById('tabbar'), '--tabs', el => el.offsetHeight);
   // the skip link jumps to the content without changing the address (the address is the page)
   document.querySelector('.skip-link')?.addEventListener('click', (ev) => { ev.preventDefault(); main().focus(); main().scrollIntoView(); });
   window.addEventListener('hashchange', onHashChange);
   window.addEventListener('beforeunload', (ev) => { if (leave.dirty && leave.form?.isConnected) ev.preventDefault(); });
   document.addEventListener('input', (ev) => { if (leave.form && ev.target.closest?.('form') === leave.form) markDirty(); });
+  state.site = await get('/site');
+  applyBrand();
+  await refreshMe();
   registerSW();
   await route();
   offerPush(); // people who were already logged in get the one offer too
@@ -36,7 +42,10 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) heal(); });
 }
 
-const setTitle = () => { document.title = state.title ? `${state.title} – ${state.site.brand_name}` : state.site.brand_name; };
+const setTitle = () => {
+  const name = state.site?.brand_name || 'Tickytally'; // started without connection: not known yet
+  document.title = state.title ? `${state.title} – ${name}` : name;
+};
 
 /** Shows the name, logo and browser colour set by admins. */
 function applyBrand() {
@@ -211,6 +220,7 @@ const routes = [
 
 async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
+  if (!state.site) return location.reload(); // started without connection: start again on the new page
   if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
@@ -288,11 +298,15 @@ function page(title, ...content) {
   // the whole content inert (nothing clickable or focusable) until the next dialog
 }
 
-function showError(e) {
+/** An error instead of the page; again: what "Try again" does when the server was not reached or failed. */
+function showError(e, again = route) {
   if (e instanceof ApiError && e.status === 401) return loginView();
   const msg = e instanceof ApiError ? errText(e) : t('err.internal');
   if (!(e instanceof ApiError)) console.error(e);
-  page(t('error.title'), h('p', { role: 'alert' }, msg));
+  const retry = e.code === 'offline' || e.status >= 500 ? h('button', { type: 'button', class: 'btn primary', onclick: () => again() }, t('error.retry')) : null;
+  page(t('error.title'), h('p', { role: 'alert' }, msg), retry && h('p', {}, retry));
+  // it goes on by itself as soon as the device is online again
+  if (retry) window.addEventListener('online', () => { if (retry.isConnected) again(); }, { once: true });
 }
 
 /** Error box in a form (role=alert is read at once). */
@@ -392,14 +406,11 @@ async function offerPasskey() {
   const keys = await get('/me/passkeys').catch(() => null);
   if (!keys || keys.length) return;
   localStorage.setItem('tt-pk-asked', '1');
-  const err = errBox();
   let done;
   const closed = new Promise(r => { done = r; });
-  const dlg = dialog(t('passkey.offer_title'), [h('p', {}, t('passkey.text')), h('p', { class: 'help' }, t('passkey.offer_later')), err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      try { await passkey.register(''); dlg.close(); announce(t('passkey.added')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey')); }
-    } }, t('passkey.add')),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('passkey.offer_no'))]);
+  const dlg = formDialog(t('passkey.offer_title'), [h('p', {}, t('passkey.text')), h('p', { class: 'help' }, t('passkey.offer_later'))], async () => {
+    try { await passkey.register(''); } catch (e) { throw e instanceof ApiError ? e : new ApiError(0, 'passkey', 'err.passkey'); }
+  }, { label: t('passkey.add'), cancel: t('passkey.offer_no'), said: t('passkey.added') });
   dlg.addEventListener('close', () => done());
   return closed;
 }
@@ -411,12 +422,9 @@ async function offerPush() {
   if (!me || me.push_asked || !me.notify_push || !notify.supported() || Notification.permission !== 'default' || document.querySelector('dialog[open]')) return;
   me.push_asked = true;
   try { await post('/me/push-asked'); } catch { return; }
-  const err = errBox();
-  const dlg = dialog(t('push.offer_title'), [h('p', {}, t('push.offer_text')), h('p', { class: 'help' }, t('push.offer_later')), err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      try { await notify.enable(state.me.email); dlg.close(); announce(t('push.on_done')); } catch (e) { formError(err, e instanceof ApiError ? e : new ApiError(0, 'push', Notification.permission === 'denied' ? 'push.denied' : 'err.push')); }
-    } }, t('push.allow')),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('push.offer_no'))]);
+  formDialog(t('push.offer_title'), [h('p', {}, t('push.offer_text')), h('p', { class: 'help' }, t('push.offer_later'))], async () => {
+    try { await notify.enable(state.me.email); } catch (e) { throw e instanceof ApiError ? e : new ApiError(0, 'push', Notification.permission === 'denied' ? 'push.denied' : 'err.push'); }
+  }, { label: t('push.allow'), cancel: t('push.offer_no'), said: t('push.on_done') });
 }
 
 // ------------------------------------------------------------ status
@@ -659,17 +667,11 @@ async function listSnapshot(id, withTimes) {
 /** Keeps a list as an own template (name, then saved; the list itself stays as it is). */
 function templateDialog(list) {
   const name = h('input', { type: 'text', maxlength: '200', value: list.title, autocomplete: 'off' });
-  const err = errBox();
-  const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+  formDialog(t('template.save'), [h('p', { class: 'help' }, t('template.help')), field(t('template.name'), name, { required: true })], async () => {
     setFieldError(name, name.value.trim() ? '' : t('err.name'));
-    if (!name.value.trim()) return name.focus();
-    try {
-      await post('/templates', { name: name.value, type: list.type, data: await listSnapshot(list.id, false) });
-      dlg.close(); announce(t('template.saved', { name: name.value.trim() }));
-    } catch (e) { formError(err, e); }
-  } }, t('save'));
-  const dlg = dialog(t('template.save'), [h('p', { class: 'help' }, t('template.help')), field(t('template.name'), name, { required: true }), err],
-    [save, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, t('cancel'))]);
+    if (!name.value.trim()) { name.focus(); return false; }
+    await post('/templates', { name: name.value, type: list.type, data: await listSnapshot(list.id, false) });
+  }, { said: () => t('template.saved', { name: name.value.trim() }) });
   name.select();
 }
 
@@ -863,12 +865,31 @@ function summarySection(list, entries) {
     h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 }
 
-function confirmDialog(title, text, okLabel, action) {
+/**
+ * A dialog with one thing to do. When action has worked, the dialog closes, said (text or function of the
+ * result) is announced and then is called with the result; when it fails, the dialog stays open and says why,
+ * and when it gives false, a field has said so already. more: further buttons. It is a form, so Enter in a
+ * field saves, too; not when something is deleted (danger).
+ */
+function formDialog(title, body, action, { label = t('save'), cancel = t('cancel'), danger = false, said = t('saved'), then, more = [] } = {}) {
   const err = errBox();
-  const dlg = dialog(title, [h('p', {}, text), err], [
-    h('button', { class: 'btn danger', onclick: async () => { try { await action(); dlg.close(); } catch (e) { formError(err, e); } } }, okLabel),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  const run = async (ev) => {
+    ev.preventDefault();
+    let result;
+    try { result = await action(); } catch (e) { return formError(err, e); }
+    if (result === false) return;
+    dlg.close();
+    if (said) announce(typeof said === 'function' ? said(result) : said);
+    try { await then?.(result); } catch (e) { showError(e); }
+  };
+  const id = uid('form'), content = [body, err];
+  const dlg = dialog(title, danger ? content : h('form', { id, novalidate: true, onsubmit: run }, content), [
+    danger ? h('button', { type: 'button', class: 'btn danger', onclick: run }, label) : h('button', { type: 'submit', form: id, class: 'btn primary' }, label), more,
+    h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, cancel)]);
+  return dlg;
 }
+
+const confirmDialog = (title, text, label, action) => formDialog(title, h('p', {}, text), async () => { await action(); }, { label, danger: true, said: null });
 
 // the waiting list under the entries: in order, each with its place; it moves up by itself
 function waitlistSection(list, waiting, reload) {
@@ -908,7 +929,6 @@ function exportDialog(list) {
   const boxes = list.columns.map(c => h('input', { type: 'checkbox', checked: true, value: c.id }));
   const meta = h('input', { type: 'checkbox', checked: true });
   const sep = h('select', {}, h('option', { value: 'semicolon' }, t('export.semicolon')), h('option', { value: 'comma' }, t('export.comma')));
-  const err = errBox();
   const fs = list.columns.length ? h('fieldset', {}, h('legend', {}, t('export.columns')), list.columns.map((c, i) => field(c.label, boxes[i]))) : null;
   const metaField = field(t('export.meta'), meta);
   const answersPart = () => !points || parts[1]?.checked;
@@ -916,24 +936,18 @@ function exportDialog(list) {
   parts.forEach(r => r.addEventListener('change', sync));
   sync();
   const partFs = parts.length ? h('fieldset', {}, h('legend', {}, t('export.part')), field(t('export.part_items'), parts[0]), field(t('xq.answers'), parts[1])) : null;
-  const dlg = dialog(t('export.title'), [partFs, fs, metaField, field(t('export.sep'), sep), err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      const cols = answersPart() ? boxes.filter(b => b.checked).map(b => b.value) : [];
-      if (answersPart() && !cols.length) return formError(err, new ApiError(400, 'bad_request', 'err.columns'));
-      const q = new URLSearchParams({ columns: cols.join(','), meta: meta.checked ? '1' : '0', sep: sep.value, lang });
-      if (points && answersPart()) q.set('part', 'answers');
-      try {
-        const res = await fetch(`/api/v1/lists/${list.id}/export.csv?${q}`, { credentials: 'same-origin' });
-        if (!res.ok) throw new ApiError(res.status, 'error', (await res.json()).error.message);
-        const url = URL.createObjectURL(await res.blob());
-        const a = h('a', { href: url, download: `${list.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'liste'}.csv` });
-        document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-        dlg.close();
-        announce(t('export.done'));
-      } catch (e) { formError(err, e); }
-    } }, t('export.download')),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  formDialog(t('export.title'), [partFs, fs, metaField, field(t('export.sep'), sep)], async () => {
+    const cols = answersPart() ? boxes.filter(b => b.checked).map(b => b.value) : [];
+    if (answersPart() && !cols.length) throw new ApiError(400, 'bad_request', 'err.columns');
+    const q = new URLSearchParams({ columns: cols.join(','), meta: meta.checked ? '1' : '0', sep: sep.value, lang });
+    if (points && answersPart()) q.set('part', 'answers');
+    const res = await fetch(`/api/v1/lists/${list.id}/export.csv?${q}`, { credentials: 'same-origin' });
+    if (!res.ok) throw new ApiError(res.status, 'error', (await res.json()).error.message);
+    const url = URL.createObjectURL(await res.blob());
+    const a = h('a', { href: url, download: `${list.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'liste'}.csv` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }, { label: t('export.download'), said: t('export.done') });
 }
 
 // ------------------------------------------------------------ review
@@ -1115,6 +1129,17 @@ const personName = (p) => p.hidden ? t('anon.someone') : p.deleted ? t('entries.
 /** The main button of a point dialog: in the list form nothing is saved yet, so it says "Add" or "Apply". */
 const stagedLabel = (onSave, it) => (onSave ? t(it ? 'dialog.apply' : 'dialog.add') : t('save'));
 
+/**
+ * Dialog for a point of a list; read gives what was entered. With onSave the list itself is not saved yet:
+ * it takes the point instead of the server.
+ */
+const stagedDialog = (title, body, read, { list, it, reload, onSave }) => formDialog(title, body, async () => {
+  const point = read();
+  if (onSave) return point;
+  if (it) await put(`/lists/${list.id}/items/${it.id}`, point); else await post(`/lists/${list.id}/items`, point);
+  return point;
+}, { label: stagedLabel(onSave, it), said: onSave ? null : t('saved'), then: onSave || reload });
+
 /** Dialog for a checklist point; onSave (new list, not saved yet) takes the point instead of the server. */
 function itemDialog(list, it, reload, onSave) {
   const mayAssign = !list || list.can_manage; // only managers assign people
@@ -1128,24 +1153,15 @@ function itemDialog(list, it, reload, onSave) {
     whoAdd.value = '';
     announce(t('suggest.added', { who: p.email }));
   } }) : null;
-  const err = errBox();
-  const dlg = dialog(it ? t('items.edit_title', { title: it.title }) : t('items.add'), [
+  stagedDialog(it ? t('items.edit_title', { title: it.title }) : t('items.add'), [
     field(t('items.title'), title, { required: true }), field(t('items.description'), desc),
     field(t('items.due'), due), mayAssign ? field(t('items.assignees'), who, { help: t('items.assignees_help') }) : null,
-    whoAdd ? field(t('suggest.add_person'), whoAdd, { help: t('suggest.add_help') }) : null, err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value.trim(), description: desc.value.trim(), due_at: fromLocalInput(due.value),
-        assignees: mayAssign ? who.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) : [] };
-      try {
-        if (onSave) {
-          if (!body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
-          dlg.close(); onSave(body); return;
-        }
-        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
-        dlg.close(); announce(t('saved')); reload();
-      } catch (e) { formError(err, e); }
-    } }, stagedLabel(onSave, it)),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    whoAdd ? field(t('suggest.add_person'), whoAdd, { help: t('suggest.add_help') }) : null], () => {
+    const body = { title: title.value.trim(), description: desc.value.trim(), due_at: fromLocalInput(due.value),
+      assignees: mayAssign ? who.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) : [] };
+    if (onSave && !body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
+    return body;
+  }, { list, it, reload, onSave });
   title.focus();
 }
 
@@ -1212,19 +1228,13 @@ function optionList(cfg) {
   function edit(i) {
     const it = i >= 0 ? items[i] : null;
     const f = cfg.form(it);
-    const err = errBox();
-    const dlg = dialog(it ? K('edit_title', { name: cfg.nameOf(it) }) : K('add_title'), [...f.nodes, err], [
-      h('button', { type: 'button', class: 'btn primary', onclick: () => {
-        try {
-          const next = f.read(items.filter(x => x !== it));
-          if (next === null) return; // the field shows the error
-          if (it) items[i] = next; else items.push(next);
-          dlg.close(); draw(); changed();
-          announce(K(it ? 'changed' : 'added', { name: cfg.nameOf(next) }));
-          if (it) focusRow(i); else if (addBtn.hidden) focusRow(items.length - 1); else addBtn.focus();
-        } catch (e) { formError(err, e); }
-      } }, t(it ? 'dialog.apply' : 'dialog.add')),
-      h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    formDialog(it ? K('edit_title', { name: cfg.nameOf(it) }) : K('add_title'), f.nodes, () => f.read(items.filter(x => x !== it)) ?? false, {
+      label: t(it ? 'dialog.apply' : 'dialog.add'), said: null, then: (next) => {
+        if (it) items[i] = next; else items.push(next);
+        draw(); changed();
+        announce(K(it ? 'changed' : 'added', { name: cfg.nameOf(next) }));
+        if (it) focusRow(i); else if (addBtn.hidden) focusRow(items.length - 1); else addBtn.focus();
+      } });
   }
   draw();
   const box = h('section', { class: 'option-box' }, h(cfg.level, { id: titleId }, cfg.title), cfg.help ? h('p', { class: 'help' }, cfg.help) : null, none, ul, addBtn);
@@ -1310,36 +1320,29 @@ function pointDialog(list, it, reload, onSave, complex, pages) {
     numberBox.hidden = k !== 'number';
   };
   kind.addEventListener('change', sync);
-  const err = errBox();
-  const dlg = dialog(it ? (it.kind === 'page' ? t('q.page_edit') : t('survey.edit_title', { title: it.title })) : complex ? t('q.add') : t('survey.add'), [
+  stagedDialog(it ? (it.kind === 'page' ? t('q.page_edit') : t('survey.edit_title', { title: it.title })) : complex ? t('q.add') : t('survey.add'), [
     complex ? field(t('q.kind'), kind, { help: t(pages ? 'q.kind_help' : 'q.kind_help_nopages') }) : null, pageNote,
     titleField, descField,
-    complex ? reqField : null, capField, ed?.box, complex ? scaleBox : null, complex ? sliderBox : null, complex ? numberBox : null, err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      const k = complex ? kind.value : 'choice';
-      const brk = k === 'page';
-      const body = { title: brk ? '' : title.value.trim(), description: brk ? '' : desc.value.trim(), capacity: isChoiceKind(k) && cap.value !== '' ? Number(cap.value) : 0 };
-      if (complex) {
-        body.kind = k;
-        body.required = required.checked && !['section', 'page'].includes(k);
-        if (k === 'scale') body.config = { min: Number(sMin.value), max: Number(sMax.value), low: sLow.value.trim(), high: sHigh.value.trim() };
-        if (k === 'slider') body.config = { min: Number(rMin.value), max: Number(rMax.value), step: Number(rStep.value), low: rLow.value.trim(), high: rHigh.value.trim() };
-        if (k === 'number') body.config = { min: nMin.value === '' ? undefined : Number(nMin.value), max: nMax.value === '' ? undefined : Number(nMax.value) };
-      }
-      if (ed && isChoiceKind(k) && k !== 'yesno') body.answers = ed.collect();
-      try {
-        if (!body.title && !brk) throw new ApiError(400, 'bad_request', 'err.item_title');
-        if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
-        if (k === 'slider') {
-          const { min, max, step } = body.config, n = (max - min) / step;
-          if ([min, max, step].some(x => !Number.isFinite(x)) || max <= min || step <= 0 || n > 10000 || Math.abs(n - Math.round(n)) > 1e-9) throw new ApiError(400, 'bad_request', 'err.question_slider');
-        }
-        if (onSave) { dlg.close(); onSave(body); return; }
-        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
-        dlg.close(); announce(t('saved')); reload();
-      } catch (e) { formError(err, e); }
-    } }, stagedLabel(onSave, it)),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    complex ? reqField : null, capField, ed?.box, complex ? scaleBox : null, complex ? sliderBox : null, complex ? numberBox : null], () => {
+    const k = complex ? kind.value : 'choice';
+    const brk = k === 'page';
+    const body = { title: brk ? '' : title.value.trim(), description: brk ? '' : desc.value.trim(), capacity: isChoiceKind(k) && cap.value !== '' ? Number(cap.value) : 0 };
+    if (complex) {
+      body.kind = k;
+      body.required = required.checked && !['section', 'page'].includes(k);
+      if (k === 'scale') body.config = { min: Number(sMin.value), max: Number(sMax.value), low: sLow.value.trim(), high: sHigh.value.trim() };
+      if (k === 'slider') body.config = { min: Number(rMin.value), max: Number(rMax.value), step: Number(rStep.value), low: rLow.value.trim(), high: rHigh.value.trim() };
+      if (k === 'number') body.config = { min: nMin.value === '' ? undefined : Number(nMin.value), max: nMax.value === '' ? undefined : Number(nMax.value) };
+    }
+    if (ed && isChoiceKind(k) && k !== 'yesno') body.answers = ed.collect();
+    if (!body.title && !brk) throw new ApiError(400, 'bad_request', 'err.item_title');
+    if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
+    if (k === 'slider') {
+      const { min, max, step } = body.config, n = (max - min) / step;
+      if ([min, max, step].some(x => !Number.isFinite(x)) || max <= min || step <= 0 || n > 10000 || Math.abs(n - Math.round(n)) > 1e-9) throw new ApiError(400, 'bad_request', 'err.question_slider');
+    }
+    return body;
+  }, { list, it, reload, onSave });
   sync();
   (complex ? kind : title).focus();
 }
@@ -1373,29 +1376,20 @@ function dateDialog(list, it, reload, onSave) {
     setHelp(endField, t(days ? 'dates.last_day_help' : 'dates.end_help'));
   };
   allDay.addEventListener('change', sync);
-  const err = errBox();
-  const dlg = dialog(it ? t('dates.edit_title') : t('dates.add'), [
+  stagedDialog(it ? t('dates.edit_title') : t('dates.add'), [
     field(t('dates.all_day'), allDay, { help: t('dates.all_day_help') }), startField, endField,
     field(t('dates.note'), title, { help: t('dates.note_help') }), field(t('dates.capacity'), cap, { help: t('dates.capacity_help') }),
-    field(t('items.description'), desc), err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      const from = days ? fromDayInput : fromLocalInput;
-      const body = { title: title.value.trim(), description: desc.value.trim(), all_day: days, starts_at: from(start.value), ends_at: from(end.value),
-        capacity: cap.value === '' ? 0 : Number(cap.value) };
-      if (days && body.ends_at === body.starts_at) body.ends_at = null; // one day
-      try {
-        if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
-        state.lastCapacity = body.capacity || ''; // the next date gets the same number of places
-        state.lastAllDay = days;
-        if (onSave) {
-          if (!body.starts_at || (body.ends_at && new Date(body.ends_at) <= new Date(body.starts_at))) throw new ApiError(400, 'bad_request', 'err.date_times');
-          dlg.close(); onSave(body); return;
-        }
-        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
-        dlg.close(); announce(t('saved')); reload();
-      } catch (e) { formError(err, e); }
-    } }, stagedLabel(onSave, it)),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    field(t('items.description'), desc)], () => {
+    const from = days ? fromDayInput : fromLocalInput;
+    const body = { title: title.value.trim(), description: desc.value.trim(), all_day: days, starts_at: from(start.value), ends_at: from(end.value),
+      capacity: cap.value === '' ? 0 : Number(cap.value) };
+    if (days && body.ends_at === body.starts_at) body.ends_at = null; // one day
+    if (!Number.isInteger(body.capacity) || body.capacity < 0 || body.capacity > 10000) throw new ApiError(400, 'bad_request', 'err.capacity');
+    state.lastCapacity = body.capacity || ''; // the next date gets the same number of places
+    state.lastAllDay = days;
+    if (onSave && (!body.starts_at || (body.ends_at && new Date(body.ends_at) <= new Date(body.starts_at)))) throw new ApiError(400, 'bad_request', 'err.date_times');
+    return body;
+  }, { list, it, reload, onSave });
   sync();
   start.focus();
 }
@@ -1931,21 +1925,12 @@ function datesTable(v, items, { options, answersText, answerControls, save, fact
 function pollDialog(list, it, reload, onSave) {
   const title = h('input', { type: 'text', maxlength: '200', value: it?.title || '' });
   const desc = h('textarea', { maxlength: '2000', rows: '2' }, it?.description || '');
-  const err = errBox();
-  const dlg = dialog(it ? t('poll.edit_title', { title: it.title }) : t('poll.add'), [
-    field(t('poll.answer'), title, { required: true }), field(t('items.description'), desc), err], [
-    h('button', { class: 'btn primary', onclick: async () => {
-      const body = { title: title.value.trim(), description: desc.value.trim() };
-      try {
-        if (onSave) {
-          if (!body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
-          dlg.close(); onSave(body); return;
-        }
-        if (it) await put(`/lists/${list.id}/items/${it.id}`, body); else await post(`/lists/${list.id}/items`, body);
-        dlg.close(); announce(t('saved')); reload();
-      } catch (e) { formError(err, e); }
-    } }, stagedLabel(onSave, it)),
-    h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+  stagedDialog(it ? t('poll.edit_title', { title: it.title }) : t('poll.add'), [
+    field(t('poll.answer'), title, { required: true }), field(t('items.description'), desc)], () => {
+    const body = { title: title.value.trim(), description: desc.value.trim() };
+    if (onSave && !body.title) throw new ApiError(400, 'bad_request', 'err.item_title');
+    return body;
+  }, { list, it, reload, onSave });
   title.focus();
 }
 
@@ -2240,13 +2225,11 @@ async function listRoles(id) {
   const roleDialog = (r) => {
     const name = h('input', { type: 'text', maxlength: '100', value: r?.name || '' });
     const boxes = v.perms.map(k => h('input', { type: 'checkbox', value: k, checked: r?.perms.includes(k) }));
-    const err = errBox();
-    const dlg = dialog(r ? t('roles.edit_title', { name: r.name }) : t('roles.new'), [field(t('roles.name'), name, { required: true }),
-      h('fieldset', {}, h('legend', {}, t('roles.perms')), v.perms.map((k, i) => field(permLabel(k), boxes[i]))), err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        const body = { name: name.value, perms: boxes.filter(b => b.checked).map(b => b.value) };
-        try { if (r) await put(`/lists/${id}/roles/${r.id}`, body); else await post(`/lists/${id}/roles`, body); dlg.close(); announce(t('saved')); reload(); } catch (e) { formError(err, e); }
-      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    formDialog(r ? t('roles.edit_title', { name: r.name }) : t('roles.new'), [field(t('roles.name'), name, { required: true }),
+      h('fieldset', {}, h('legend', {}, t('roles.perms')), v.perms.map((k, i) => field(permLabel(k), boxes[i])))], async () => {
+      const body = { name: name.value, perms: boxes.filter(b => b.checked).map(b => b.value) };
+      if (r) await put(`/lists/${id}/roles/${r.id}`, body); else await post(`/lists/${id}/roles`, body);
+    }, { then: reload });
   };
   const rolesList = h('ul', { class: 'plain' }, v.roles.map(r => h('li', {}, h('strong', {}, roleName(r)), ': ', r.perms.map(permLabel).join(', ') || t('roles.no_perms'),
     r.own && r.perms.every(k => v.perms.includes(k)) ? h('span', { class: 'row-actions inline' },
@@ -2539,7 +2522,7 @@ async function editList(id, type, from) {
       return true;
     } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); return false; }
   };
-  const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); save(); } },
+  const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); return save(); } },
   h('section', {}, h('h2', {}, t('edit.basics')), field(t('edit.title'), title, { required: true }), field(t('edit.description'), desc)),
   datesBox,
   isItems(lt.id) && !extraQ ? null : h('section', {}, h('h2', {}, t(extraQ ? 'xq.title' : 'edit.columns')), h('p', { class: 'help' }, t(extraQ ? 'xq.help' : 'edit.columns_help')), colBox, addCol, removedBox),
@@ -2667,18 +2650,13 @@ async function groupsView() {
     };
     const addBtn = h('button', { type: 'button', class: 'btn', onclick: () => addRow(null, true) }, t('groups.person_add'));
     (g?.members || []).forEach(m => addRow(m));
-    const err = errBox();
-    const dlg = dialog(g ? t('groups.edit_title', { name: g.name }) : t('groups.new'), [
+    formDialog(g ? t('groups.edit_title', { name: g.name }) : t('groups.new'), [
       h('p', { class: 'help' }, t('groups.dialog_help')),
       field(t('groups.name'), name, { required: true }),
-      h('h3', {}, t('groups.members')), rows, rowsStatus, addBtn, err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        const members = [...rows.children].map(fs => { const [e, n] = fs.querySelectorAll('input'); return { email: e.value.trim(), name: n.value.trim() }; }).filter(m => m.email);
-        try {
-          if (g) await put(`/my-groups/${g.id}`, { name: name.value, members }); else await post('/my-groups', { name: name.value, members });
-          dlg.close(); announce(t('saved')); groupsView();
-        } catch (e) { formError(err, e); }
-      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+      h('h3', {}, t('groups.members')), rows, rowsStatus, addBtn], async () => {
+      const members = [...rows.children].map(fs => { const [e, n] = fs.querySelectorAll('input'); return { email: e.value.trim(), name: n.value.trim() }; }).filter(m => m.email);
+      if (g) await put(`/my-groups/${g.id}`, { name: name.value, members }); else await post('/my-groups', { name: name.value, members });
+    }, { then: groupsView });
   };
   const cap = uid('cap');
   const own = groups.length ? h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': cap }, h('table', { 'aria-labelledby': cap },
@@ -2820,23 +2798,17 @@ async function profile() {
       } catch (e) { formError(dataErr, e); }
     } }, t('mydata.download')));
   const delEmail = h('input', { type: 'email', autocomplete: 'off', spellcheck: false });
-  const delErr = errBox();
   const delAcc = fold('delete', t('account.delete_title'), h('p', {}, t('account.delete_text')),
     h('button', { class: 'btn danger', onclick: () => {
       delEmail.value = '';
-      formError(delErr, null);
-      const dlg = dialog(t('account.delete_title'), [h('p', {}, t('account.delete_confirm_text')),
-        field(t('account.delete_confirm', { email: state.me.email }), delEmail, { required: true }), delErr], [
-        h('button', { class: 'btn danger', onclick: async () => {
-          try {
-            await api('DELETE', '/me', { confirm: delEmail.value });
-            dlg.close();
-            await refreshMe();
-            announce(t('account.deleted'));
-            if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
-          } catch (e) { formError(delErr, e); }
-        } }, t('account.delete_button')),
-        h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+      formDialog(t('account.delete_title'), [h('p', {}, t('account.delete_confirm_text')),
+        field(t('account.delete_confirm', { email: state.me.email }), delEmail, { required: true })], async () => {
+        await api('DELETE', '/me', { confirm: delEmail.value });
+      }, { label: t('account.delete_button'), danger: true, said: null, then: async () => {
+        await refreshMe();
+        announce(t('account.deleted'));
+        if (location.hash && location.hash !== '#/') location.hash = '#/'; else route();
+      } });
     } }, t('account.delete_button')));
   const everywhere = fold('everywhere', t('session.all_title'), h('p', {}, t('session.all_text')),
     h('button', { class: 'btn', onclick: () => confirmDialog(t('session.all_title'), t('session.all_confirm'), t('session.all_button'), async () => {
@@ -3078,15 +3050,13 @@ async function adminView() {
     };
     scopes.forEach(x => x.addEventListener('change', draw));
     draw();
-    const err = errBox();
-    const dlg = dialog(r ? t('roles.edit_title', { name: roleName(r) }) : t('roles.new'), [
+    formDialog(r ? t('roles.edit_title', { name: roleName(r) }) : t('roles.new'), [
       r?.builtin ? h('p', {}, t('roles.builtin_help', { name: roleName(r) })) : field(t('roles.name'), name, { required: true }),
       h('fieldset', {}, h('legend', {}, t('roles.scope')), scopes.map(x => field(t('roles.scope_' + x.value), x, { help: t('roles.scope_' + x.value + '_help') }))),
-      box, err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        const body = { name: name.value, scope: scopes.find(x => x.checked).value, perms: boxes.filter(b => b.checked).map(b => b.value) };
-        try { if (r) await put(`/roles/${r.id}`, body); else await post('/roles', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
-      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+      box], async () => {
+      const body = { name: name.value, scope: scopes.find(x => x.checked).value, perms: boxes.filter(b => b.checked).map(b => b.value) };
+      if (r) await put(`/roles/${r.id}`, body); else await post('/roles', body);
+    }, { then: adminView });
   };
 
   const welcomeOpen = (u) => u.kind === 'user' && !u.confirmed && !u.disabled;
@@ -3099,31 +3069,27 @@ async function adminView() {
     const shared = groups.filter(g => !g.private);
     const gb = shared.map(g => h('input', { type: 'checkbox', value: String(g.id), checked: u?.groups.includes(g.id), disabled: g.synced }));
     const pb = roleBoxes(u?.roles);
-    const err = errBox();
-    const dlg = dialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
+    formDialog(u ? t('admin.user_edit', { email: u.email }) : t('admin.user_new'), [
       field(t('login.email'), email, { required: true, help: u ? undefined : t('admin.welcome_help') }), field(t('profile.name'), name),
       field(t('admin.username'), uname, { help: t('admin.username_help') }), field(t('profile.lang'), lng),
       u ? field(t('admin.disabled'), dis, { help: t('admin.disabled_help') }) : null,
       shared.length ? h('fieldset', {}, h('legend', {}, t('admin.groups')), shared.some(g => g.synced) ? h('p', { class: 'help' }, t('synced.groups_help')) : null,
         shared.map((g, i) => field(g.synced ? `${g.name} (${t('synced.' + g.source)})` : g.name, gb[i]))) : null,
-      roleFs(pb), err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        const body = { email: email.value.trim(), name: name.value, username: uname.value.trim(), lang: lng.value, disabled: dis.checked,
-          groups: gb.filter(b => b.checked && !b.disabled).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
-        try { if (u) await put(`/users/${u.id}`, body); else await post('/users', body); dlg.close(); announce(u ? t('saved') : t('admin.welcome_sent', { email: body.email })); adminView(); } catch (e) { formError(err, e); }
-      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+      roleFs(pb)], async () => {
+      const body = { email: email.value.trim(), name: name.value, username: uname.value.trim(), lang: lng.value, disabled: dis.checked,
+        groups: gb.filter(b => b.checked && !b.disabled).map(b => Number(b.value)), roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
+      if (u) await put(`/users/${u.id}`, body); else await post('/users', body);
+    }, { said: () => (u ? t('saved') : t('admin.welcome_sent', { email: email.value.trim() })), then: adminView });
   };
 
   const groupDialog = (g) => {
     const name = h('input', { type: 'text', maxlength: '200', value: g?.name || '', readonly: !!g?.synced });
     const pb = roleBoxes(g?.roles);
-    const err = errBox();
-    const dlg = dialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
-      field(t('admin.group_name'), name, { required: true, help: g?.synced ? t('synced.' + g.source + '_help') : undefined }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb), err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
-        try { if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
-      } }, t('save')), h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+    formDialog(g ? t('admin.group_edit', { name: g.name }) : t('admin.group_new'), [
+      field(t('admin.group_name'), name, { required: true, help: g?.synced ? t('synced.' + g.source + '_help') : undefined }), g?.private ? h('p', { class: 'help' }, t('groups.private_admin', { owner: g.owner })) : roleFs(pb)], async () => {
+      const body = { name: name.value, roles: pb.filter(b => b.checked).map(b => Number(b.value)) };
+      if (g) await put(`/groups/${g.id}`, body); else await post('/groups', body);
+    }, { then: adminView });
   };
 
   const uFilter = h('input', { type: 'search', autocomplete: 'off' });
@@ -3236,7 +3202,6 @@ async function adminView() {
     const subject = h('input', { type: 'text', maxlength: '200', value: m.text.subject, lang: m.lang, spellcheck: true });
     const body = h('textarea', { rows: '12', maxlength: '5000', lang: m.lang, spellcheck: true }, m.text.body);
     const vars = m.vars.map(v => `{{${v}}} ${t('mailtpl.var.' + v)}`).join(', ');
-    const err = errBox();
     // insert a placeholder where the cursor was last (subject or text)
     let target = body;
     subject.addEventListener('focus', () => { target = subject; });
@@ -3248,16 +3213,13 @@ async function adminView() {
       target.focus();
       announce(t('mailtpl.inserted', { v: text, field: t(target === subject ? 'mailtpl.subject' : 'mailtpl.body') }));
     } }, t('mailtpl.insert'));
-    const dlg = dialog(t('mailtpl.edit_title', { name: mailName(m) }), [
+    formDialog(t('mailtpl.edit_title', { name: mailName(m) }), [
       h('p', { class: 'help' }, t('mailtpl.help')),
       field(t('mailtpl.subject'), subject, { required: true }),
       field(t('mailtpl.body'), body, { required: true, help: t('mailtpl.vars', { vars }) }),
-      h('div', { class: 'inline-fields' }, field(t('mailtpl.var_choose'), varSel, { help: t('mailtpl.insert_help') }), h('p', {}, insert)), err], [
-      h('button', { class: 'btn primary', onclick: async () => {
-        try { await put(`/mail-templates/${m.key}/${m.lang}`, { subject: subject.value, body: body.value }); dlg.close(); announce(t('saved')); adminView(); } catch (e) { formError(err, e); }
-      } }, t('save')),
-      h('button', { class: 'btn', onclick: () => { subject.value = m.default.subject; body.value = m.default.body; announce(t('mailtpl.default_filled')); } }, t('mailtpl.fill_default')),
-      h('button', { class: 'btn', onclick: () => dlg.close() }, t('cancel'))]);
+      h('div', { class: 'inline-fields' }, field(t('mailtpl.var_choose'), varSel, { help: t('mailtpl.insert_help') }), h('p', {}, insert))],
+    () => put(`/mail-templates/${m.key}/${m.lang}`, { subject: subject.value, body: body.value }), { then: adminView, more:
+      h('button', { type: 'button', class: 'btn', onclick: () => { subject.value = m.default.subject; body.value = m.default.body; announce(t('mailtpl.default_filled')); } }, t('mailtpl.fill_default')) });
   };
   const mCap = 'fold-admin-mail';
   const mTable = h('table', { 'aria-labelledby': mCap },
@@ -3511,7 +3473,6 @@ function offerUpdate() {
 }
 
 function registerSW() {
-  setupOnline();
   showUpdated();
   document.addEventListener('input', (ev) => { if (!ev.target.closest?.('#menu')) update.dirty = true; });
   if (!('serviceWorker' in navigator)) return;
@@ -3537,4 +3498,4 @@ function registerSW() {
   }).catch(() => {});
 }
 
-start().catch(showError);
+start().catch(e => { renderChrome(); showError(e, () => location.reload()); });
