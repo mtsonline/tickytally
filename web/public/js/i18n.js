@@ -69,9 +69,10 @@ export function fromZoneInput(v) {
   if (!v) return null;
   if (!zone) return new Date(v).toISOString();
   const guess = Date.parse(v + ':00Z'); // the wall time read as UTC
-  let t = guess - (wallMs(guess) - guess);
-  t = guess - (wallMs(t) - t); // second step: right also next to a change to or from summer time
-  return new Date(t).toISOString();
+  const first = guess - (wallMs(guess) - guess);
+  const t = guess - (wallMs(first) - first); // second step: right also next to a change to or from summer time
+  // a time that the change to summer time skips (in some zones midnight): forward, like Date does it
+  return new Date(wallMs(t) === guess ? t : Math.max(first, t)).toISOString();
 }
 
 /** The day of an <input type=date> as the start of that day in the chosen zone (ISO), next = the day after. */

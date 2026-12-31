@@ -553,10 +553,83 @@
   "/lists": {
    "get": {
     "operationId": "lists",
-    "summary": "Own lists, lists with own entries and lists the caller may see (max. 500)",
+    "summary": "Own lists, lists with own entries and lists the caller may see, newest first, in pages",
+    "parameters": [
+     {
+      "name": "part",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "mine",
+        "other"
+       ]
+      },
+      "description": "mine: own lists and lists with a role of the caller; other: all the rest"
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "part of the title, in any case"
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "open",
+        "closed",
+        "scheduled",
+        "confirmed"
+       ]
+      },
+      "description": "only lists in this state"
+     },
+     {
+      "name": "todo",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "true: only lists where the caller still has to do something"
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1
+      },
+      "description": "page"
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 500,
+       "default": 500
+      },
+      "description": "lists on one page"
+     }
+    ],
     "responses": {
      "200": {
       "description": "OK",
+      "headers": {
+       "X-Total-Count": {
+        "description": "number of matching lists on all pages",
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4704,6 +4777,13 @@
      "confirmed": {
       "type": "boolean",
       "description": "all requested reviews are confirmed"
+     },
+     "publish_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
      },
      "closes_at": {
       "type": [

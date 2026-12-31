@@ -56,5 +56,14 @@ Version 0.10.0, Punkt 4, API-Schlüssel beschränken (Migration 0031; vorhandene
   `s.user` anmelden. Fallen `apikey.*`.
 - Das Profil zeigt je Schlüssel Ablauf, „Nur lesen“ und die letzte Benutzung.
 
-Danach: 5 Übersicht über 500 Listen, 6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden
-extern gesichert. Nächste Migration 0032.
+Version 0.11.0, Punkt 5, Übersicht über 500 Listen hinaus:
+
+- `GET /lists` hat Seiten (`page`, `size`) und Filter (`part`, `q`, `state`, `todo`), die Zahl aller Treffer steht in
+  `X-Total-Count`. Ohne Angaben wie bisher die 500 zuletzt geänderten.
+- `internal/lists/overview.go`: Zuerst wird für jede Liste entschieden, ob die Person sie sehen darf, dann gefiltert und
+  geteilt; Teures (Punkte, Zähler) nur für die Seite. Gemessen mit 5000 Listen: rund 0,08 s je Anfrage.
+- „Listen“ und „Für dich offen“ zeigen je 50 mit „Mehr anzeigen“; gesucht wird auf dem Server in allen Listen.
+- Fehler dabei behoben: In der Übersicht standen geplante Listen als „offen“, der Filter „geplant“ fand nie etwas.
+
+Danach: 6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden extern gesichert.
+Nächste Migration 0032.

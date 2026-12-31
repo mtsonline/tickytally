@@ -266,6 +266,18 @@ test('passkey: add, log out, log in with it', async ({ page, playwright }) => {
   await until.fill('2020-01-01');
   await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
   await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  // a year with five digits must not become "no end"
+  await until.evaluate(el => { el.value = '12026-05-01'; });
+  await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+  await expect(page.getByRole('dialog', { name: 'Schlüssel erzeugt' })).toHaveCount(0);
+  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  // the end of a day also where the clock change skips midnight
+  expect(await page.evaluate(async () => {
+    const m = await import('/js/i18n.js?test');
+    return [['America/Santiago', '2027-09-04'], ['America/Santiago', '2027-09-03'], ['Europe/Vienna', '2027-03-27'], ['Europe/Vienna', '2027-10-31']]
+      .map(([z, d]) => { m.setZone(z); return m.dayStart(d, true); });
+  })).toEqual(['2027-09-05T04:00:00.000Z', '2027-09-04T04:00:00.000Z', '2027-03-27T23:00:00.000Z', '2027-10-31T23:00:00.000Z']);
   await until.fill(new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10));
   await page.getByLabel('Nur lesen').check();
   await checkA11y(page, 'new API key');
@@ -455,8 +467,39 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png/);
   await page.locator('main').getByRole('link', { name: 'Aussehen', exact: true }).click(); // the menu carries the new name now
+  // stored, but the page could not be read again: the same logo can be sent again
+  const file = page.getByLabel('Logo', { exact: true });
+  await file.setInputFiles('web/public/icons/icon-192.png');
+  await page.route('**/api/v1/site', r => r.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  const logoForm = page.locator('form').filter({ has: file });
+  await expect(logoForm.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect(logoForm.getByRole('alert')).toBeHidden();
+  await expect(file).toHaveValue('');
+  // a failed save of the name stays unsaved, also when the logo was uploaded meanwhile
+  let failBrand;
+  await page.route('**/api/v1/branding', async (r) => { await new Promise(res => { failBrand = res; }); await r.fulfill({ status: 500, json: {} }); }, { times: 1 });
+  await page.getByLabel('Name der Seite').fill('Verein');
+  await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
+  await expect.poll(() => !!failBrand).toBe(true);
+  await file.setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect(file).toHaveValue('');
+  failBrand();
+  await expect(page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('alert')).toBeVisible();
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+  await page.getByLabel('Name der Seite').fill('Musikverein');
+  // removing the logo also drops a new one that was chosen
+  await file.setInputFiles('web/public/icons/icon-192.png');
   await page.getByRole('button', { name: 'Logo entfernen' }).click();
   await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
+  const brandPut = page.waitForResponse(r => r.url().endsWith('/api/v1/branding') && r.request().method() === 'PUT');
+  await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
+  await brandPut;
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
   await page.getByLabel('Akzentfarbe dunkel').fill('');
   await page.getByLabel('Name der Seite').fill('');

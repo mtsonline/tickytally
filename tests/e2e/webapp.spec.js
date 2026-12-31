@@ -111,3 +111,40 @@ test('forced colours: bars and dialogs are not transparent', async ({ page }) =>
   await page.getByRole('button', { name: 'Menü' }).click();
   for (const el of ['.topbar', '.tabbar', '#menu']) expect(await page.locator(el).evaluate(e => getComputedStyle(e).backgroundColor), el).toMatch(/^rgb\(/);
 });
+
+test('many lists: pages of 50 and a search over all of them', async ({ page }) => {
+  await loginAgain(page, admin);
+  const api = (method, path, body) => page.evaluate(async ([m, p, b]) => {
+    const r = await fetch(`/api/v1${p}`, { method: m, headers: { 'X-Requested-With': 'tickytally', 'Content-Type': 'application/json' }, body: b && JSON.stringify(b) });
+    if (!r.ok) throw new Error(`${m} ${p}: ${r.status}`);
+    return r.json();
+  }, [method, path, body]);
+  const ids = [];
+  for (let n = 1; n <= 55; n++) ids.push((await api('POST', '/lists', { type: 'checklist', title: `Vorrat ${n}`, visibility: 'authenticated', columns: [], settings: {} })).id);
+  await menu(page, 'Listen');
+  const mine = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Meine Listen/ }) });
+  const more = mine.getByRole('button', { name: /^Mehr anzeigen \(50 von \d+\)/ });
+  await expect(mine.getByRole('listitem')).toHaveCount(50);
+  await expect(mine.getByRole('link', { name: 'Vorrat 1', exact: true })).toHaveCount(0); // the oldest: not on the page yet
+  await noOverflow(page, 'lists with more');
+  await checkA11y(page, 'lists with more');
+  // the search finds it nevertheless, and says how many there are
+  const search = page.getByLabel('Listen filtern');
+  await search.fill('vorrat 1');
+  await expect(mine.getByRole('listitem')).toHaveCount(11);
+  await expect(mine.getByRole('link', { name: 'Vorrat 1', exact: true })).toBeVisible();
+  await expect(page.locator('main').getByRole('status')).toHaveText('11 Treffer');
+  await page.getByLabel('Status').selectOption('closed');
+  await expect(mine.getByText('Keine Treffer.')).toBeVisible();
+  await expect(search).toHaveValue('vorrat 1');
+  await checkA11y(page, 'lists without a match');
+  await page.getByLabel('Status').selectOption('');
+  await search.fill('vorrat');
+  await expect(mine.getByRole('button', { name: /^Mehr anzeigen \(50 von 55\)/ })).toBeVisible();
+  await more.press('Enter');
+  await expect(mine.getByRole('listitem')).toHaveCount(55);
+  await expect(more).toHaveCount(0);
+  await expect(mine.getByRole('listitem').nth(50).getByRole('link')).toBeFocused(); // the first new one
+  await expect(page.locator('#live')).toContainText('55 von 55 Listen sichtbar');
+  for (const id of ids) await api('DELETE', `/lists/${id}`);
+});
