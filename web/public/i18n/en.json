@@ -514,6 +514,7 @@
  "err.api_key_expired": "The API key has expired.",
  "err.api_key_lasting": "A key with an end date must not create access that lasts longer.",
  "err.api_key_past": "Please give an end date in the future or leave the field empty.",
+ "err.api_key_until": "Please give a valid date up to 30 December 9999 or leave the field empty.",
  "err.api_key_read_only": "This API key may only read.",
  "err.assignees": "At most 50 assigned people.",
  "err.audit_filter": "The selection is not valid.",

@@ -151,10 +151,25 @@ test('many lists: pages of 50 and a search over all of them', async ({ page }) =
   await search.fill('Vorrat');
   await expect(mine.getByRole('listitem')).toHaveCount(50);
   await api('PUT', `/lists/${ids[0]}`, { type: 'checklist', title: 'Vorrat 1', visibility: 'authenticated', columns: [], settings: {}, description: 'neu' });
+  const anyMore = mine.getByRole('button', { name: /^Mehr anzeigen/ }), firstPage = /\/api\/v1\/lists\?.*page=1(&|$)/;
+  await page.route(firstPage, r => r.fulfill({ status: 500, json: {} }), { times: 1 });
   await more.press('Enter');
-  await expect(mine.getByRole('listitem')).toHaveCount(55);
+  await expect(mine.getByRole('listitem')).toHaveCount(54);
+  await expect(mine.getByRole('listitem').nth(50).getByRole('link')).toBeFocused(); // also when reading again failed
+  await expect(anyMore).toHaveText(/54 von 55/);
+  // one more list is made while the pages are read again: "more" stays until it is shown, too
+  await page.route(firstPage, async (r) => {
+    const answer = await r.fetch();
+    ids.push((await api('POST', '/lists', { type: 'checklist', title: 'Vorrat 56', visibility: 'authenticated', columns: [], settings: {} })).id);
+    await r.fulfill({ response: answer });
+  }, { times: 1 });
+  await anyMore.press('Enter');
+  await expect(anyMore).toHaveText(/55 von 56/);
   await expect(mine.getByRole('link', { name: 'Vorrat 1', exact: true })).toHaveCount(1);
-  await expect(mine.getByRole('button', { name: /^Mehr anzeigen/ })).toHaveCount(0);
+  await anyMore.press('Enter');
+  await expect(mine.getByRole('listitem')).toHaveCount(56);
+  await expect(mine.getByRole('link', { name: 'Vorrat 56', exact: true })).toBeFocused();
+  await expect(anyMore).toHaveCount(0);
   // the error of a search that a newer one has replaced is not shown
   let failOld;
   await page.route(/\/api\/v1\/lists\?.*q=alt/, async (r) => { await new Promise(res => { const before = failOld; failOld = () => { before?.(); res(); }; }); await r.fulfill({ status: 500, json: {} }); });

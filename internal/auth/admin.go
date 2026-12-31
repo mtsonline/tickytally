@@ -129,6 +129,11 @@ func (s *Service) SaveUser(ctx context.Context, p *Principal, id int64, in UserI
 			}
 			created = true
 		} else {
+			// what an admin decides counts from now on: the sync no longer takes back a lock of its own
+			if _, err := tx.Exec(ctx, `UPDATE user_identities i SET sync_disabled=false FROM users u WHERE i.user_id=$1 AND u.id=$1 AND i.sync_disabled
+				AND (u.disabled_at IS NOT NULL) <> $2`, id, in.Disabled); err != nil {
+				return err
+			}
 			tag, err := tx.Exec(ctx, `UPDATE users SET name=$2, lang=$3, kind='user', disabled_at = CASE WHEN $4 THEN coalesce(disabled_at, now()) END WHERE id=$1 AND kind <> 'deleted'`,
 				id, in.Name, in.Lang, in.Disabled)
 			if err != nil {

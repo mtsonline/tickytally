@@ -1,8 +1,8 @@
 // Charts of the answers.
-import { h } from './dom.js?v=0.11.1';
-import { t } from './i18n.js?v=0.11.1';
-import { shownTitle } from './lists.js?v=0.11.1';
-import { ansLabel, answersOf } from './points.js?v=0.11.1';
+import { h } from './dom.js?v=0.11.2';
+import { t } from './i18n.js?v=0.11.2';
+import { shownTitle } from './lists.js?v=0.11.2';
+import { ansLabel, answersOf } from './points.js?v=0.11.2';
 
 /** Green ball for the best option; the text next to it says it (never colour alone). */
 export const bestBall = () => h('span', { class: 'ball', 'aria-hidden': 'true' });

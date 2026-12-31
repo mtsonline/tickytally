@@ -81,5 +81,12 @@ Version 0.11.1, Punkt 6, Serverteil geordnet:
   `overview.go`), die Regel dazu steht nur in `pointState`. „Für dich offen“ mit 5000 Listen: 0,1 statt 2,7 s. „Mehr
   anzeigen“ holt am Ende nach, was inzwischen auf schon gelesene Seiten gerutscht ist.
 
+Version 0.11.2, LDAP-Abgleich und Sperren (Martin 13:27, Fehler aus dem Serverinventar, dort PR 30):
+
+- Der Abgleich hebt nur Sperren auf, die er selbst gesetzt hat. Zwei Wege führten daran vorbei: Er hatte das Konto früher
+  gesperrt, Admins gaben es frei und sperrten es später selbst. Oder das Konto war schon gesperrt, als er es verknüpfte.
+- Bekannte Grenze: Hat der Abgleich ein Konto gesperrt, und Admins speichern es unverändert gesperrt, bleibt es seine Sperre.
+- Test `TestDirectoryKeepsAdminLock`, Fallen `ldap.admin-lock` und `ldap.older-lock`.
+
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.

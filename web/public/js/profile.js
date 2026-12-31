@@ -1,14 +1,14 @@
 // Profile: own data, notifications, calendar, passkeys, keys for the API, deleting the account.
-import { state } from './state.js?v=0.11.1';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.11.1';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.11.1';
-import { t, fmtDate, deviceZone, toDayInput, dayStart } from './i18n.js?v=0.11.1';
-import * as passkey from './passkey.js?v=0.11.1';
-import * as notify from './notify.js?v=0.11.1';
-import { route, page, formError, errBox } from './page.js?v=0.11.1';
-import { formDialog, confirmDialog, fold } from './forms.js?v=0.11.1';
-import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.11.1';
-import { loginView } from './login.js?v=0.11.1';
+import { state } from './state.js?v=0.11.2';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.11.2';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.11.2';
+import { t, fmtDate, deviceZone, toDayInput, dayStart } from './i18n.js?v=0.11.2';
+import * as passkey from './passkey.js?v=0.11.2';
+import * as notify from './notify.js?v=0.11.2';
+import { route, page, formError, errBox } from './page.js?v=0.11.2';
+import { formDialog, confirmDialog, fold } from './forms.js?v=0.11.2';
+import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.11.2';
+import { loginView } from './login.js?v=0.11.2';
 
 export async function profile() {
   if (!state.me) return loginView();
@@ -96,7 +96,7 @@ export async function profile() {
     h('form', { novalidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
       const until = dayStart(akUntil.value, true);
-      if (akUntil.validity.badInput || (akUntil.value && !until)) { formError(akErr, new ApiError(400, 'bad_request', 'err.api_key_past')); return; } // half a date or a wrong one must not become "no end"
+      if (akUntil.validity.badInput || (akUntil.value && !until)) { formError(akErr, new ApiError(400, 'bad_request', 'err.api_key_until')); return; } // half a date or a wrong one must not become "no end"
       try {
         const r = await post('/me/apikeys', { name: akName.value, expires_at: until || null, read_only: akRead.checked });
         formError(akErr, null);
