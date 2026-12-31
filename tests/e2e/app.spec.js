@@ -161,7 +161,7 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
 });
 
-test('passkey: add, log out, log in with it', async ({ page }) => {
+test('passkey: add, log out, log in with it', async ({ page, playwright }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
@@ -257,6 +257,32 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
   expect(data.account.email).toBe('admin@example.com');
+  // API key: limited in time (a year unless changed) and to reading
+  await section('API-Schlüssel');
+  await expect(page.getByText('Du hast noch keine API-Schlüssel.')).toBeVisible();
+  const until = page.getByLabel('Gültig bis einschließlich');
+  await expect(until).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await page.getByLabel('Name des Schlüssels').fill('Anzeige');
+  await until.fill('2020-01-01');
+  await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
+  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  await until.fill(new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10));
+  await page.getByLabel('Nur lesen').check();
+  await checkA11y(page, 'new API key');
+  await page.getByLabel('Name des Schlüssels').press('Enter');
+  const keyDlg = page.getByRole('dialog', { name: 'Schlüssel erzeugt' });
+  const token = await keyDlg.getByLabel('Schlüssel', { exact: true }).inputValue();
+  const asTool = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
+  expect((await asTool.get('/api/v1/lists')).status()).toBe(200);
+  expect((await asTool.post('/api/v1/my-groups', { data: { name: 'x' } })).status()).toBe(403);
+  await asTool.dispose();
+  await page.keyboard.press('Escape'); // the list is drawn anew, however the dialog closes
+  const keyRow = page.getByRole('listitem').filter({ hasText: 'Anzeige' });
+  await expect(keyRow).toContainText(/Nur lesen, gültig bis .*, zuletzt benutzt am/);
+  await checkA11y(page, 'API keys');
+  await keyRow.getByRole('button', { name: 'Löschen Anzeige' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByText('Du hast noch keine API-Schlüssel.')).toBeVisible();
   await section('Konto löschen');
   await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
   const delDlg = page.getByRole('dialog', { name: 'Konto löschen' });

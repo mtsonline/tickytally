@@ -44,9 +44,30 @@ var traps = []trap{
 	{
 		ID: "apikey.unknown", About: "an unknown API key counts as no login instead of being refused",
 		File: "internal/server/server.go",
-		Old:  "\t\t\tif p, err = s.Auth.FromAPIKey(r.Context(), bearer); err != nil {\n\t\t\t\twriteErr(w, r, apperr.Unauthorized(\"err.api_key\"))\n\t\t\t\treturn\n\t\t\t}",
+		Old:  "\t\t\tif p, err = s.Auth.FromAPIKey(r.Context(), bearer); err != nil {\n\t\t\t\twriteErr(w, r, err)\n\t\t\t\treturn\n\t\t\t}",
 		New:  "\t\t\tif p, err = s.Auth.FromAPIKey(r.Context(), bearer); err != nil {\n\t\t\t\tp = nil\n\t\t\t}",
 		Pkg:  srv, Tests: "^TestAPIKey$",
+	},
+	{
+		ID: "apikey.expired", About: "an API key works after its end",
+		File: "internal/auth/auth.go",
+		Old:  "WHERE token_hash=$1 AND (expires_at IS NULL OR expires_at > now())\n\t\tRETURNING",
+		New:  "WHERE token_hash=$1\n\t\tRETURNING",
+		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
+	},
+	{
+		ID: "apikey.read-only", About: "an API key for reading only may write",
+		File: "internal/server/server.go",
+		Old:  "if !safe && p.ReadOnly() {",
+		New:  "if false {",
+		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
+	},
+	{
+		ID: "apikey.lasting", About: "an API key with an end creates access without one",
+		File: "internal/server/server.go",
+		Old:  "if p.Expiring() {",
+		New:  "if false {",
+		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
 	},
 	{
 		ID: "login.reuse", About: "a login link works more than once",

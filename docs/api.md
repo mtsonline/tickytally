@@ -10,7 +10,9 @@ Alle Beispiele in den `sh`-Blöcken laufen bei jedem Test der Reihe nach gegen e
 ## Anmeldung mit API-Schlüssel
 
 1. Im Profil unter „API-Schlüssel“ einen Schlüssel anlegen (er wird nur einmal angezeigt, beginnt mit `tt_`).
-   Per API geht das mit `POST /me/apikeys` und `{"name":"Wiki"}`, wenn man schon angemeldet ist.
+   Per API geht das mit `POST /me/apikeys` und `{"name":"Wiki"}`, wenn man schon angemeldet ist. Freiwillig dazu:
+   `"expires_at":"2028-01-01T00:00:00Z"` (danach 401 mit `err.api_key_expired`; ohne Angabe kein Ablauf) und
+   `"read_only":true` (nur `GET`, alles andere 403 mit `err.api_key_read_only`).
 2. Bei jeder Anfrage mitschicken: `Authorization: Bearer tt_…`.
 
 Der Schlüssel handelt mit den Rechten der Person, der er gehört (Rollen, Gruppen, Listen). Für ein
@@ -18,6 +20,9 @@ Wiki-Plugin heißt das: entweder ein Schlüssel pro Wiki-Person oder ein eigenes
 passenden Rollen. Schlüssel im Wiki nur serverseitig speichern, nie im Browser. Mit Schlüssel ist kein
 CSRF-Header nötig; Anfragen aus dem Browser mit Sitzung brauchen `X-Requested-With: tickytally`.
 Schlüssel löschen: `DELETE /me/apikeys/{id}` (die IDs liefert `GET /me/apikeys`).
+
+Für Auswertungen und Anzeigen reicht ein Schlüssel „Nur lesen“. Ein Schlüssel mit Ablauf darf keine Zugänge anlegen, die
+ihn überdauern: neue Schlüssel, Passkeys, Kalender-Adresse, Geräte für Mitteilungen (403, `err.api_key_lasting`).
 
 ## Antworten und Fehler
 

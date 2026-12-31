@@ -1,10 +1,10 @@
 // Administration: logging in and the directory.
-import { state } from './state.js?v=0.9.0';
-import { h, field } from './dom.js?v=0.9.0';
-import { get, post, put } from './api.js?v=0.9.0';
-import { t, fmtDate } from './i18n.js?v=0.9.0';
-import { formError } from './page.js?v=0.9.0';
-import { settingsForm } from './forms.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, field } from './dom.js?v=0.10.0';
+import { get, post, put } from './api.js?v=0.10.0';
+import { t, fmtDate } from './i18n.js?v=0.10.0';
+import { formError } from './page.js?v=0.10.0';
+import { settingsForm } from './forms.js?v=0.10.0';
 
 /** Admin: sync of people and groups from a directory (LDAP), with preview, run and the newest runs. */
 export function directoryPart(again, ds, runs) {

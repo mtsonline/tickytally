@@ -73,3 +73,11 @@ export function fromZoneInput(v) {
   t = guess - (wallMs(t) - t); // second step: right also next to a change to or from summer time
   return new Date(t).toISOString();
 }
+
+/** The day of an <input type=date> as the start of that day in the chosen zone (ISO), next = the day after. */
+export function dayStart(v, next) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return '';
+  const d = new Date(`${v}T00:00:00Z`);
+  if (next) d.setUTCDate(d.getUTCDate() + 1);
+  return fromZoneInput(d.toISOString().slice(0, 16));
+}

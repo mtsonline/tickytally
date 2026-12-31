@@ -3,7 +3,7 @@
  "info": {
   "title": "Tickytally API",
   "version": "1",
-  "description": "General API for the frontend and other tools. Changes within v1 only add; the few removed routes are listed in docs/api.md (section \u00c4nderungen). Writes with the session cookie need the header X-Requested-With: tickytally; with an API key (Authorization: Bearer tt_\u2026) they do not. Error messages are translation keys."
+  "description": "General API for the frontend and other tools. Changes within v1 only add; the few removed routes are listed in docs/api.md (section Änderungen). Writes with the session cookie need the header X-Requested-With: tickytally; with an API key (Authorization: Bearer tt_…) they do not. Error messages are translation keys."
  },
  "servers": [
   {
@@ -502,7 +502,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Name"
+        "$ref": "#/components/schemas/APIKeyInput"
        }
       }
      }
@@ -521,7 +521,8 @@
      "default": {
       "$ref": "#/components/responses/Error"
      }
-    }
+    },
+    "description": "An API key with an end cannot create further access (keys, passkeys, calendar link, devices)."
    }
   },
   "/me/apikeys/{id}": {
@@ -4327,18 +4328,6 @@
      }
     }
    },
-   "Name": {
-    "type": "object",
-    "required": [
-     "name"
-    ],
-    "properties": {
-     "name": {
-      "type": "string",
-      "maxLength": 100
-     }
-    }
-   },
    "APIKey": {
     "type": "object",
     "properties": {
@@ -4358,6 +4347,46 @@
        "null"
       ],
       "format": "date-time"
+     },
+     "expires_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "End of the key; null = no end"
+     },
+     "read_only": {
+      "type": "boolean",
+      "description": "The key may only read (GET)"
+     },
+     "expired": {
+      "type": "boolean"
+     }
+    }
+   },
+   "APIKeyInput": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "expires_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "End of the key, in the future; without it the key has no end"
+     },
+     "read_only": {
+      "type": "boolean",
+      "default": false,
+      "description": "The key may only read (GET)"
      }
     }
    },
@@ -4749,7 +4778,7 @@
     "properties": {
      "values": {
       "type": "object",
-      "description": "column id \u2192 value (string, number, boolean; duration in seconds; list of options for a select column with multiple)"
+      "description": "column id → value (string, number, boolean; duration in seconds; list of options for a select column with multiple)"
      }
     }
    },
@@ -4794,7 +4823,7 @@
      },
      "nr": {
       "type": "integer",
-      "description": "Place in the order of the managers (1, 2, \u2026), only for those who see all entries; missing on the waiting list"
+      "description": "Place in the order of the managers (1, 2, …), only for those who see all entries; missing on the waiting list"
      }
     }
    },
@@ -5896,7 +5925,7 @@
    },
    "QuestionConfig": {
     "type": "object",
-    "description": "Scale: min 0 or 1, max 2 to 10, labels low and high; slider: min and max (default 0 and 100, within \u00b11000000), step (default 1, at most 10000 steps), labels low and high; number: optional min and max",
+    "description": "Scale: min 0 or 1, max 2 to 10, labels low and high; slider: min and max (default 0 and 100, within ±1000000), step (default 1, at most 10000 steps), labels low and high; number: optional min and max",
     "properties": {
      "min": {
       "type": "number"
@@ -6557,7 +6586,7 @@
    "apiKey": {
     "type": "http",
     "scheme": "bearer",
-    "description": "API key from the profile (tt_\u2026)"
+    "description": "API key from the profile (tt_…)"
    }
   }
  }

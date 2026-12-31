@@ -1,9 +1,9 @@
 // Building blocks for forms and dialogs that several views use.
-import { state } from './state.js?v=0.9.0';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.9.0';
-import { get } from './api.js?v=0.9.0';
-import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.9.0';
-import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.10.0';
+import { get } from './api.js?v=0.10.0';
+import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.10.0';
+import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.10.0';
 
 /**
  * A dialog with one thing to do. When action has worked, the dialog closes, said (text or function of the

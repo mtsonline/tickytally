@@ -1,14 +1,14 @@
 // Profile: own data, notifications, calendar, passkeys, keys for the API, deleting the account.
-import { state } from './state.js?v=0.9.0';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.9.0';
-import { api, get, post, put, del, ApiError } from './api.js?v=0.9.0';
-import { t, fmtDate, deviceZone } from './i18n.js?v=0.9.0';
-import * as passkey from './passkey.js?v=0.9.0';
-import * as notify from './notify.js?v=0.9.0';
-import { route, page, formError, errBox } from './page.js?v=0.9.0';
-import { formDialog, confirmDialog, fold } from './forms.js?v=0.9.0';
-import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.9.0';
-import { loginView } from './login.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.10.0';
+import { api, get, post, put, del, ApiError } from './api.js?v=0.10.0';
+import { t, fmtDate, deviceZone, toDayInput, dayStart } from './i18n.js?v=0.10.0';
+import * as passkey from './passkey.js?v=0.10.0';
+import * as notify from './notify.js?v=0.10.0';
+import { route, page, formError, errBox } from './page.js?v=0.10.0';
+import { formDialog, confirmDialog, fold } from './forms.js?v=0.10.0';
+import { refreshMe, VIEW_KEY, viewSetting, appView, applyView } from './chrome.js?v=0.10.0';
+import { loginView } from './login.js?v=0.10.0';
 
 export async function profile() {
   if (!state.me) return loginView();
@@ -83,21 +83,31 @@ export async function profile() {
 
   const apiKeys = await get('/me/apikeys');
   const akName = h('input', { type: 'text', maxlength: '100' });
+  const akUntil = h('input', { type: 'date', min: toDayInput(Date.now()), value: toDayInput(Date.now() + 365 * 864e5) });
+  const akRead = h('input', { type: 'checkbox' });
   const akErr = errBox();
+  const keyInfo = (k) => [k.name, t('passkey.created', { date: fmtDate(k.created_at) }), k.read_only ? t('apikey.read_only') : null,
+    k.expires_at ? t(k.expired ? 'apikey.expired' : 'apikey.valid', { date: fmtDate(k.expires_at) }) : t('apikey.unlimited'),
+    k.last_used ? t('apikey.used', { date: fmtDate(k.last_used) }) : t('apikey.unused')].filter(Boolean).join(', ');
   const ak = fold('apikey', t('apikey.title'), h('p', {}, t('apikey.text')),
-    apiKeys.length ? h('ul', {}, apiKeys.map(k => h('li', {}, `${k.name} – ${t('passkey.created', { date: fmtDate(k.created_at) })} `,
+    apiKeys.length ? h('ul', {}, apiKeys.map(k => h('li', {}, `${keyInfo(k)} `,
       h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('apikey.delete_title'), t('apikey.delete_text'), t('delete'), async () => { await del(`/me/apikeys/${k.id}`); profile(); }) },
-        t('delete'), h('span', { class: 'sr-only' }, ` ${k.name}`))))) : null,
-    field(t('apikey.name'), akName), akErr,
-    h('button', { class: 'btn', onclick: async () => {
+        t('delete'), h('span', { class: 'sr-only' }, ` ${k.name}`))))) : h('p', { class: 'muted' }, t('apikey.none')),
+    h('form', { novalidate: true, onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (akUntil.validity.badInput) { formError(akErr, new ApiError(400, 'bad_request', 'err.api_key_past')); return; } // half a date must not become "no end"
       try {
-        const r = await post('/me/apikeys', { name: akName.value });
+        const r = await post('/me/apikeys', { name: akName.value, expires_at: dayStart(akUntil.value, true) || null, read_only: akRead.checked });
+        formError(akErr, null);
         const out = h('input', { type: 'text', readonly: true, value: r.token });
         const dlg = dialog(t('apikey.created_title'), [h('p', {}, t('apikey.created_text')), field(t('apikey.token'), out)],
-          [h('button', { class: 'btn primary', onclick: () => { dlg.close(); profile(); } }, t('close'))]);
+          [h('button', { class: 'btn primary', onclick: () => dlg.close() }, t('close'))]);
+        dlg.addEventListener('close', () => profile());
         out.select();
       } catch (e) { formError(akErr, e); }
-    } }, t('apikey.create')));
+    } }, field(t('apikey.name'), akName, { required: true }), field(t('apikey.expires'), akUntil, { help: t('apikey.expires_help') }),
+      field(t('apikey.read_only'), akRead, { help: t('apikey.read_only_help') }), akErr,
+      h('button', { class: 'btn', type: 'submit' }, t('apikey.create'))));
   const dataErr = errBox();
   const mydata = fold('mydata', t('mydata.title'), h('p', {}, t('mydata.text')), dataErr,
     h('button', { class: 'btn', onclick: async () => {

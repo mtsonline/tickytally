@@ -48,6 +48,13 @@ Version 0.9.0, Punkt 3, Verwaltung in eigenen Seiten (keine Funktion entfällt):
 - Logo hochladen oder entfernen verwirft getippte Namen und Farben nicht mehr.
 - `dataTable` in `forms.js` für Tabellen der Verwaltung. Tests: Helfer `adminArea()`.
 
-Danach, in dieser Reihenfolge: 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen,
-6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden extern gesichert.
-Nächste Migration 0031.
+Version 0.10.0, Punkt 4, API-Schlüssel beschränken (Migration 0031; vorhandene Schlüssel gelten weiter wie bisher):
+
+- Freiwillig mit Ablauf (`expires_at`, im Profil auf ein Jahr vorbelegt) und „Nur lesen“ (`read_only`: nur GET und HEAD,
+  geprüft an einer Stelle in `wrap`, der Test geht alle schreibenden Routen aus `openapi.json` durch).
+- Ein Schlüssel mit Ablauf darf keine Zugänge anlegen, die ihn überdauern: neue solche Routen mit `s.lasting` statt
+  `s.user` anmelden. Fallen `apikey.*`.
+- Das Profil zeigt je Schlüssel Ablauf, „Nur lesen“ und die letzte Benutzung.
+
+Danach: 5 Übersicht über 500 Listen, 6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden
+extern gesichert. Nächste Migration 0032.

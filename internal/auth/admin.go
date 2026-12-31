@@ -317,11 +317,15 @@ func (s *Service) PushAsked(ctx context.Context, p *Principal) error {
 	return err
 }
 
+// KeyInfo describes an API key; the key itself is never stored.
 type KeyInfo struct {
 	ID       int64      `json:"id"`
 	Name     string     `json:"name"`
 	Created  time.Time  `json:"created_at"`
 	LastUsed *time.Time `json:"last_used"`
+	Expires  *time.Time `json:"expires_at"`
+	ReadOnly bool       `json:"read_only"`
+	Expired  bool       `json:"expired"`
 }
 
 // Passkeys lists the own passkeys.
@@ -355,7 +359,7 @@ func (s *Service) DeletePasskey(ctx context.Context, p *Principal, hexID string)
 
 // APIKeys lists the own API keys.
 func (s *Service) APIKeys(ctx context.Context, p *Principal) ([]KeyInfo, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, name, created_at, last_used FROM api_keys WHERE user_id=$1 ORDER BY id`, p.UserID)
+	rows, err := s.Pool.Query(ctx, `SELECT id, name, created_at, last_used, expires_at, read_only, coalesce(expires_at <= now(), false) FROM api_keys WHERE user_id=$1 ORDER BY id`, p.UserID)
 	if err != nil {
 		return nil, err
 	}

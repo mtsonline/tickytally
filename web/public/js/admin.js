@@ -1,14 +1,14 @@
 // Administration: the overview and one page per area.
-import { state } from './state.js?v=0.9.0';
-import { h, uid } from './dom.js?v=0.9.0';
-import { get } from './api.js?v=0.9.0';
-import { t } from './i18n.js?v=0.9.0';
-import { page, notFound } from './page.js?v=0.9.0';
-import { guardSettings } from './forms.js?v=0.9.0';
-import { usersPart, groupsPart, rolesPart } from './admin-people.js?v=0.9.0';
-import { loginPart, directoryPart } from './admin-login.js?v=0.9.0';
-import { brandPart, mailPart, pushPart, sessionPart, trashPart, retentionPart } from './admin-settings.js?v=0.9.0';
-import { auditPanel } from './audit.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, uid } from './dom.js?v=0.10.0';
+import { get } from './api.js?v=0.10.0';
+import { t } from './i18n.js?v=0.10.0';
+import { page, notFound } from './page.js?v=0.10.0';
+import { guardSettings } from './forms.js?v=0.10.0';
+import { usersPart, groupsPart, rolesPart } from './admin-people.js?v=0.10.0';
+import { loginPart, directoryPart } from './admin-login.js?v=0.10.0';
+import { brandPart, mailPart, pushPart, sessionPart, trashPart, retentionPart } from './admin-settings.js?v=0.10.0';
+import { auditPanel } from './audit.js?v=0.10.0';
 
 /** The areas: title, what the page loads, and its content (again draws it anew, then the loaded data). */
 const AREAS = {

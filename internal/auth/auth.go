@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
@@ -53,6 +54,7 @@ type Principal struct {
 	PushAsked  bool `json:"push_asked"` // the one offer to allow notifications was shown
 	perms      map[string]bool
 	admin      bool
+	key        *keyLimits // set when an API key acts
 }
 
 // Guest reports an account that was created only to sign up on a list.
@@ -439,12 +441,39 @@ func (s *Service) FromSession(ctx context.Context, token string) (*Principal, er
 // FromAPIKey resolves a bearer token.
 func (s *Service) FromAPIKey(ctx context.Context, token string) (*Principal, error) {
 	var uid int64
-	err := s.Pool.QueryRow(ctx, `UPDATE api_keys SET last_used = now() WHERE token_hash=$1 RETURNING user_id`, Hash(token)).Scan(&uid)
+	var k keyLimits
+	err := s.Pool.QueryRow(ctx, `UPDATE api_keys SET last_used = now() WHERE token_hash=$1 AND (expires_at IS NULL OR expires_at > now())
+		RETURNING user_id, expires_at IS NOT NULL, read_only`, Hash(token)).Scan(&uid, &k.expires, &k.readOnly)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var expired bool
+		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM api_keys WHERE token_hash=$1)`, Hash(token)).Scan(&expired); err != nil {
+			return nil, err
+		}
+		if expired {
+			return nil, apperr.Unauthorized("err.api_key_expired")
+		}
+		return nil, apperr.Unauthorized("err.api_key")
+	}
 	if err != nil {
 		return nil, err
 	}
-	return s.Load(ctx, uid)
+	p, err := s.Load(ctx, uid)
+	if err != nil {
+		return nil, apperr.Unauthorized("err.api_key")
+	}
+	p.key = &k
+	return p, nil
 }
+
+// keyLimits are the limits of the API key that acts for a person.
+type keyLimits struct{ expires, readOnly bool }
+
+// ReadOnly says that the caller uses an API key that may only read.
+func (p *Principal) ReadOnly() bool { return p.key != nil && p.key.readOnly }
+
+// Expiring says that the caller uses an API key with an end. It must not
+// create access that lasts longer (keys, passkeys, calendar link, devices).
+func (p *Principal) Expiring() bool { return p.key != nil && p.key.expires }
 
 // Load reads a person with groups and permissions; disabled accounts fail.
 func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
@@ -483,22 +512,32 @@ func (s *Service) Load(ctx context.Context, uid int64) (*Principal, error) {
 	return p, nil
 }
 
+// KeyInput describes a new API key. Without ExpiresAt it has no end.
+type KeyInput struct {
+	Name      string     `json:"name"`
+	ExpiresAt *time.Time `json:"expires_at"`
+	ReadOnly  bool       `json:"read_only"`
+}
+
 // NewAPIKey creates a key for scripts and other tools; the token is shown once.
-func (s *Service) NewAPIKey(ctx context.Context, p *Principal, name string) (int64, string, error) {
+func (s *Service) NewAPIKey(ctx context.Context, p *Principal, in KeyInput) (int64, string, error) {
 	if p.Guest() {
 		return 0, "", apperr.Forbidden("err.forbidden")
 	}
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 100 {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 {
 		return 0, "", apperr.BadRequest("err.name")
+	}
+	if in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
+		return 0, "", apperr.BadRequest("err.api_key_past")
 	}
 	t, h := NewToken("tt_")
 	var id int64
 	err := db.Tx(ctx, s.Pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (user_id, name, token_hash) VALUES ($1,$2,$3) RETURNING id`, p.UserID, name, h).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (user_id, name, token_hash, expires_at, read_only) VALUES ($1,$2,$3,$4,$5) RETURNING id`, p.UserID, in.Name, h, in.ExpiresAt, in.ReadOnly).Scan(&id); err != nil {
 			return err
 		}
-		return audit.Log(ctx, tx, p.UserID, "apikey.create", "api_key", id, nil, map[string]any{"name": name})
+		return audit.Log(ctx, tx, p.UserID, "apikey.create", "api_key", id, nil, in)
 	})
 	return id, t, err
 }

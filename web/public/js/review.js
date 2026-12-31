@@ -1,10 +1,10 @@
 // Checking the own entries through the link in the mail.
-import { main } from './state.js?v=0.9.0';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.9.0';
-import { get, post, put } from './api.js?v=0.9.0';
-import { t, errText, fmtDate } from './i18n.js?v=0.9.0';
-import { page, formError, errBox } from './page.js?v=0.9.0';
-import { listStatus, valueText, inputFor, readValues } from './lists.js?v=0.9.0';
+import { main } from './state.js?v=0.10.0';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.10.0';
+import { get, post, put } from './api.js?v=0.10.0';
+import { t, errText, fmtDate } from './i18n.js?v=0.10.0';
+import { page, formError, errBox } from './page.js?v=0.10.0';
+import { listStatus, valueText, inputFor, readValues } from './lists.js?v=0.10.0';
 
 /** Review link: one person checks, changes and confirms the own entries. No login needed. */
 export async function reviewView(token, editEntry) {
