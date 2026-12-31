@@ -3,7 +3,7 @@ import { state } from './state.js?v=0.9.0';
 import { h, field, announce } from './dom.js?v=0.9.0';
 import { post, put, del, ApiError } from './api.js?v=0.9.0';
 import { t, fmtDate } from './i18n.js?v=0.9.0';
-import { showError, formError, errBox } from './page.js?v=0.9.0';
+import { leave, markDirty, showError, formError, errBox } from './page.js?v=0.9.0';
 import { formDialog, confirmDialog, settingsForm, dataTable } from './forms.js?v=0.9.0';
 import { reloadBrand } from './chrome.js?v=0.9.0';
 
@@ -88,24 +88,45 @@ export function brandPart() {
   const name = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v, example) => h('input', { type: 'text', value: v || '', placeholder: example, pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
   const accent = colorIn(brand.accent, '#2f2a8f'), dark = colorIn(brand.accent_dark, '#a9a3ff');
+  // a logo that is chosen but not uploaded is an unsaved change, too: "Save" takes it along
+  let typed = false, chosen = null;
+  const upload = async () => {
+    const file = chosen;
+    file.disabled = true; // no other choice until this one is saved
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file.files[0]); });
+      await put('/branding/logo', { data });
+    } finally { file.disabled = false; }
+    chosen = null;
+    await reloadBrand();
+  };
   const form = settingsForm([h('p', { class: 'help' }, t('brand.help')),
     field(t('brand.name'), name, { help: t('brand.name_help') }),
     field(t('brand.accent'), accent, { help: t('brand.accent_help') }),
     field(t('brand.accent_dark'), dark, { help: t('brand.accent_dark_help') })],
-  async () => { await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value }); await reloadBrand(); });
+  async () => {
+    typed = false;
+    try { await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value }); } catch (e) { typed = true; throw e; }
+    await reloadBrand();
+    if (chosen) { await upload(); draw(); }
+  });
+  form.addEventListener('input', () => { typed = true; });
   // the logo is saved on its own; only its part is drawn anew, so that nothing typed above gets lost
   const logo = h('div', {});
   const draw = (focus) => {
-    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg' });
+    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', onchange: () => {
+      chosen = file.files.length ? file : null;
+      if (chosen) markDirty(); else leave.dirty = typed;
+    } });
     const err = errBox();
     logo.replaceChildren(h('form', { novalidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
-      const f = file.files[0];
-      if (!f) { formError(err, new ApiError(400, 'bad_request', 'err.logo_format')); return; }
+      if (!chosen) { formError(err, new ApiError(400, 'bad_request', 'err.logo_format')); return; }
       try {
-        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f); });
-        await put('/branding/logo', { data });
-        await reloadBrand(); announce(t('brand.logo_saved')); draw(true);
+        await upload(); announce(t('brand.logo_saved'));
+        if (!form.isConnected) return; // meanwhile on another page
+        leave.dirty = typed;
+        draw(true);
       } catch (e) { formError(err, e); }
     } }, field(t('brand.logo'), file, { help: t('brand.logo_help') }), err,
       h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('brand.logo_upload')),

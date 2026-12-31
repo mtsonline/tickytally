@@ -357,6 +357,23 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   await adminArea(page, 'Aufbewahrung');
   await expect(mailDays).toHaveValue('91');
+  // typed while the save is under way: that change still counts as unsaved
+  let goOn;
+  await page.route('**/api/v1/retention', async (r) => { if (r.request().method() === 'PUT') await new Promise(res => { goOn = res; }); await r.continue(); });
+  await mailDays.fill('92');
+  await page.locator('form').filter({ has: mailDays }).getByRole('button', { name: 'Speichern' }).click();
+  await expect.poll(() => !!goOn).toBe(true);
+  await mailDays.fill('93');
+  const saved92 = page.waitForResponse(r => r.url().endsWith('/api/v1/retention') && r.request().method() === 'PUT');
+  goOn();
+  await saved92;
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await page.unroute('**/api/v1/retention');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await adminArea(page, 'Aufbewahrung');
+  await expect(mailDays).toHaveValue('93');
   // notifications: default urgency for all devices
   await adminArea(page, 'Mitteilungen');
   const urgency = page.getByLabel('Standard-Dringlichkeit für alle Geräte');
@@ -370,6 +387,19 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await urgencySaved;
   // appearance: name and colours (contrast checked), logo upload and removal
   await adminArea(page, 'Aussehen');
+  // an area that fails after the person has left it does not replace the page with what was typed
+  let failNow;
+  await page.route('**/api/v1/users', async (r) => { await new Promise(res => { failNow = res; }); await r.fulfill({ status: 500, json: {} }); });
+  await page.evaluate(() => { location.hash = '#/admin/users'; });
+  await expect.poll(() => !!failNow).toBe(true);
+  await page.evaluate(() => { location.hash = '#/admin/brand'; });
+  await page.getByLabel('Name der Seite').fill('Getippt');
+  const failed = page.waitForResponse(r => r.url().endsWith('/api/v1/users'));
+  failNow();
+  await (await failed).finished();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 100); }));
+  await expect(page.getByLabel('Name der Seite')).toHaveValue('Getippt');
+  await page.unroute('**/api/v1/users');
   await page.getByLabel('Akzentfarbe hell').fill('#ffff00');
   const brandForm = page.locator('form').filter({ has: page.getByLabel('Name der Seite') });
   await brandForm.getByRole('button', { name: 'Speichern' }).click();
@@ -390,6 +420,18 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
   await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0);
   await expect(page.getByLabel('Akzentfarbe dunkel')).toHaveValue('#a9a3ff');
+  // a chosen logo is an unsaved change, too: "Speichern" uploads it and goes on
+  await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await page.getByLabel('Logo', { exact: true }).setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png/);
+  await page.locator('main').getByRole('link', { name: 'Aussehen', exact: true }).click(); // the menu carries the new name now
+  await page.getByRole('button', { name: 'Logo entfernen' }).click();
+  await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
   await page.getByLabel('Akzentfarbe dunkel').fill('');
   await page.getByLabel('Name der Seite').fill('');
   await page.getByLabel('Akzentfarbe hell').fill('');

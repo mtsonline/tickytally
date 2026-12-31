@@ -200,9 +200,12 @@ const guards = new WeakMap();
 export function settingsForm(content, action, more) {
   const err = errBox();
   const save = async (said = true) => {
+    const { edits } = leave;
     try { await action(); } catch (e) { formError(err, e); return false; }
     formError(err, null);
     if (said) announce(t('saved'));
+    if (leave.form !== form) return true; // meanwhile on another page
+    if (leave.edits !== edits) { leave.next = null; return true; } // typed while it was saved: still to be saved
     leave.dirty = false;
     if (leave.next) saved(); // the person was on the way to another page
     return true;
