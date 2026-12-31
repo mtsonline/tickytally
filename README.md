@@ -22,7 +22,8 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   Directory (ldaps:// oder StartTLS, eigenes CA-Zertifikat möglich; unverschlüsselt nur zum eigenen Rechner). Filter,
   Attribute (stabile ID wie `entryUUID`/`objectGUID`, Mail, Name, optional Benutzername wie `uid`/`sAMAccountName`) und Gruppen (über `memberOf` oder Gruppensuche)
   sind einstellbar, ebenso der Abstand der Läufe. Vorschau ohne Änderungen; Konten, die im Verzeichnis fehlen, werden
-  auf Wunsch gesperrt (mit Obergrenze in Prozent) und kommen sie zurück, wieder freigegeben. Gruppen aus dem Verzeichnis
+  auf Wunsch gesperrt (mit Obergrenze in Prozent) und kommen sie zurück, wieder freigegeben. Ein neuer Eintrag mit
+  derselben Adresse bekommt ein so gesperrtes Konto erst, wenn die Verwaltung es entsperrt. Gruppen aus dem Verzeichnis
   sind in Tickytally schreibgeschützt (Name, Mitglieder), Rollen bleiben frei zuweisbar. Passwörter liest der Abgleich nie.
 - **Anmeldelisten:** Spalten frei festlegen (Text, Zahl, E-Mail, Datum, Ja/Nein, Auswahl;
   Pflichtfelder), Einträge pro Person (min./max.), Plätze insgesamt, öffnen/schließen.

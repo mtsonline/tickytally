@@ -1,20 +1,20 @@
 // Date finding and surveys: table, list and chart of the answers.
-import { state } from './state.js?v=0.11.4';
-import { h, field, announce, uid } from './dom.js?v=0.11.4';
-import { get, post, put, del } from './api.js?v=0.11.4';
-import { t, errText } from './i18n.js?v=0.11.4';
-import { page } from './page.js?v=0.11.4';
-import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.4';
-import { loginForm } from './login.js?v=0.11.4';
-import { listStatus, personName, numberedTitle, numberItems } from './lists.js?v=0.11.4';
+import { state } from './state.js?v=0.11.5';
+import { h, field, announce, uid } from './dom.js?v=0.11.5';
+import { get, post, put, del } from './api.js?v=0.11.5';
+import { t, errText } from './i18n.js?v=0.11.5';
+import { page } from './page.js?v=0.11.5';
+import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.5';
+import { loginForm } from './login.js?v=0.11.5';
+import { listStatus, personName, numberedTitle, numberItems } from './lists.js?v=0.11.5';
 import {
   commentsBlock, dateText, isChoiceKind, isValueKind, pointDialog, dateDialog, ansLabel, answersOf, ansOf, SURVEY_KEYS, myAnswers,
   myPromise, theirAnswers,
-} from './points.js?v=0.11.4';
-import { listActions } from './list-actions.js?v=0.11.4';
-import { entryForm, entriesTable } from './entries.js?v=0.11.4';
-import { bestBall, topAnswers, answersChart } from './charts.js?v=0.11.4';
-import { requiredMark, valueQuestion } from './questions.js?v=0.11.4';
+} from './points.js?v=0.11.5';
+import { listActions } from './list-actions.js?v=0.11.5';
+import { entryForm, entriesTable } from './entries.js?v=0.11.5';
+import { bestBall, topAnswers, answersChart } from './charts.js?v=0.11.5';
+import { requiredMark, valueQuestion } from './questions.js?v=0.11.5';
 
 export async function showDates(v, reload, focusId) {
   const list = v.list, id = list.id;

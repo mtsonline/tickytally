@@ -100,5 +100,14 @@ Version 0.11.4, Prozentgrenze des LDAP-Abgleichs (Hinweis aus der Durchsicht von
 - „Höchstens so viel Prozent auf einmal sperren“ wird erst nach dem Verknüpfen geprüft und zählt Konten, auch solche, die
   der Lauf gerade erst verknüpft. Ein abgelehnter Lauf ändert nichts. Test `TestDirectoryLimit`.
 
+Version 0.11.5, LDAP-Abgleich und neu vergebene Adressen (CodeRabbit zu PR 33 im Serverinventar; seit 0.11.3 auch hier):
+
+- Ein neuer Eintrag mit der Adresse oder dem Benutzernamen eines Kontos, das der Abgleich gesperrt hat, bekommt dieses
+  Konto nicht mehr: Es könnte jemand anderes sein, dem die Adresse neu gegeben wurde. Der Lauf zählt ihn unter „nicht
+  übernommen, Konto gesperrt“. Ist es dieselbe Person, entsperrt ein Admin das Konto, der nächste Lauf verknüpft es.
+- Test `TestDirectoryReplacedEntry`, Falle `ldap.handover`.
+- Offen: Für jemand anderen mit derselben Adresse legt der Abgleich kein Konto an, solange das alte sie hat; ein Admin
+  kann die Adresse eines Kontos bisher nicht ändern.
+
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.
