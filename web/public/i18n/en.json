@@ -434,7 +434,7 @@
  "directory.note_email_taken": "The new address {v} already has another account; the old one stays.",
  "directory.note_group_exists": "Group {v} already exists in the administration and is not taken over.",
  "directory.note_group_name": "Group without a valid name: {v}",
- "directory.note_locked": "The sync has disabled the account {v}. A new entry with the same address or user name does not get it by itself, as it may be somebody else. If it is the same person, enable the account in the administration, and the next run links it.",
+ "directory.note_locked": "The sync has disabled the account {v}. A new entry with the same address or user name does not get it by itself, as it may be somebody else. If it is the same person, enable the account in the administration, and the next run links it. If the old entry is still in the directory and disabled, remove it there first.",
  "directory.note_no_email": "Skipped without a valid e-mail address: {v}",
  "directory.note_username_invalid": "Invalid user name at {v}, not taken over.",
  "directory.note_username_taken": "User name {v} already belongs to another account.",

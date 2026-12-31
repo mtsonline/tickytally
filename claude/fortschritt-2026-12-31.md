@@ -106,6 +106,8 @@ Version 0.11.5, LDAP-Abgleich und neu vergebene Adressen (CodeRabbit zu PR 33 im
   Konto nicht mehr: Es könnte jemand anderes sein, dem die Adresse neu gegeben wurde. Der Lauf zählt ihn unter „nicht
   übernommen, Konto gesperrt“. Ist es dieselbe Person, entsperrt ein Admin das Konto, der nächste Lauf verknüpft es.
 - Test `TestDirectoryReplacedEntry`, Falle `ldap.handover`.
+- Nachtrag 0.11.6: Der Hinweis im Ergebnis nennt jetzt auch, dass ein noch vorhandener gesperrter alter Eintrag zuerst aus dem
+  Verzeichnis muss; sonst sperrt der nächste Lauf das Konto wieder.
 - Offen: Für jemand anderen mit derselben Adresse legt der Abgleich kein Konto an, solange das alte sie hat; ein Admin
   kann die Adresse eines Kontos bisher nicht ändern.
 

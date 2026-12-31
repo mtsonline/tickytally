@@ -1,15 +1,15 @@
 // The form for a new list or to change one.
-import { state } from './state.js?v=0.11.5';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.5';
-import { get, post, put, del, ApiError } from './api.js?v=0.11.5';
-import { t, tx, errText, fmtDate } from './i18n.js?v=0.11.5';
-import { guardForm, markDirty, saved, page, formError, errBox } from './page.js?v=0.11.5';
-import { confirmDialog, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.5';
-import { formBar } from './chrome.js?v=0.11.5';
-import { loginView } from './login.js?v=0.11.5';
-import { groupLabel, isItems, newLabel, joinURL } from './lists.js?v=0.11.5';
-import { itemDialog, dateText, answersEditor, pointDialog, dateDialog, pollDialog } from './points.js?v=0.11.5';
-import { listSnapshot } from './list-actions.js?v=0.11.5';
+import { state } from './state.js?v=0.11.6';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.6';
+import { get, post, put, del, ApiError } from './api.js?v=0.11.6';
+import { t, tx, errText, fmtDate } from './i18n.js?v=0.11.6';
+import { guardForm, markDirty, saved, page, formError, errBox } from './page.js?v=0.11.6';
+import { confirmDialog, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.6';
+import { formBar } from './chrome.js?v=0.11.6';
+import { loginView } from './login.js?v=0.11.6';
+import { groupLabel, isItems, newLabel, joinURL } from './lists.js?v=0.11.6';
+import { itemDialog, dateText, answersEditor, pointDialog, dateDialog, pollDialog } from './points.js?v=0.11.6';
+import { listSnapshot } from './list-actions.js?v=0.11.6';
 
 export async function editList(id, type, from) {
   if (!state.me) return loginView();
