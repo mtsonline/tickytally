@@ -426,13 +426,16 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await adminArea(page, 'Mitteilungen');
   const urgency = page.getByLabel('Standard-Dringlichkeit für alle Geräte');
   await expect(urgency).toHaveValue('high');
+  // the message of an earlier save may still be there: wait for the one of this save
+  const saveUrgency = async () => {
+    await page.locator('#live').evaluate(el => { el.textContent = ''; });
+    await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.locator('#live')).toContainText('Gespeichert');
+  };
   await urgency.selectOption('normal');
-  await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await saveUrgency();
   await urgency.selectOption('high');
-  const urgencySaved = page.waitForResponse(r => r.url().endsWith('/api/v1/push-urgency') && r.request().method() === 'PUT');
-  await page.locator('form').filter({ has: urgency }).getByRole('button', { name: 'Speichern' }).click();
-  await urgencySaved;
+  await saveUrgency();
   // appearance: name and colours (contrast checked), logo upload and removal
   await adminArea(page, 'Aussehen');
   // an area that fails after the person has left it does not replace the page with what was typed
