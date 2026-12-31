@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -346,5 +347,93 @@ func TestDirectoryKeepsAdminLock(t *testing.T) {
 	}
 	if r := sync(both); r.Counts["enabled"] != 0 || !locked(id) {
 		t.Fatalf("the sync took back an older lock of an admin: %+v", r)
+	}
+}
+
+// TestDirectoryReplacedEntry: a person whose entry in the directory was replaced
+// (old one gone, new one with the same address) has one stable state.
+func TestDirectoryReplacedEntry(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	var s map[string]any
+	a.must("GET", "/directory", nil, &s, 200)
+	for k, v := range map[string]any{"enabled": true, "url": "ldaps://ldap.example.com", "base_dn": "dc=example,dc=com", "group_mode": "none",
+		"max_disable_percent": 50, "disable_missing": true} {
+		s[k] = v
+	}
+	a.must("PUT", "/directory", s, nil, 200)
+	entry := func(sub, name string) directory.Entry {
+		return directory.Entry{Subject: sub, Email: name + "@example.com", Name: name}
+	}
+	stay := []directory.Entry{entry("u-1", "eins"), entry("u-2", "zwei"), entry("u-3", "drei")}
+	sync := func(who []directory.Entry, off ...string) directory.Report {
+		t.Helper()
+		e.dir.set(append(slices.Clone(stay), who...), off...)
+		var r directory.Report
+		a.must("POST", "/directory/run", map[string]any{}, &r, 200)
+		if r.Status != "ok" {
+			t.Fatalf("run: %+v", r)
+		}
+		return r
+	}
+	locked := func(name string) bool {
+		t.Helper()
+		return e.count(t, `SELECT count(*) FROM users WHERE id=$1 AND disabled_at IS NOT NULL`, e.userID(t, name+"@example.com")) == 1
+	}
+	// several runs that must not change anything
+	stable := func(name string, want bool, who []directory.Entry, off ...string) {
+		t.Helper()
+		for n := range 3 {
+			if r := sync(who, off...); r.Counts["disabled"]+r.Counts["enabled"] != 0 || locked(name) != want {
+				t.Fatalf("%s, run %d: locked %v, %+v", name, n, !want, r)
+			}
+		}
+	}
+	old, repl := []directory.Entry{entry("old", "bert")}, []directory.Entry{entry("new", "bert")}
+
+	// control: one entry, gone and back
+	sync(old)
+	if r := sync(nil); r.Counts["disabled"] != 1 || !locked("bert") {
+		t.Fatalf("gone: %+v", r)
+	}
+	stable("bert", true, nil)
+	if r := sync(old); r.Counts["enabled"] != 1 || locked("bert") {
+		t.Fatalf("back: %+v", r)
+	}
+	// replaced in one run: never locked
+	if r := sync(repl); r.Counts["linked"] != 1 || r.Counts["disabled"] != 0 || locked("bert") {
+		t.Fatalf("replaced: %+v", r)
+	}
+	stable("bert", false, repl)
+	// both gone: locked once; one of them back: unlocked once
+	if r := sync(nil); r.Counts["disabled"] != 1 || !locked("bert") {
+		t.Fatalf("both gone: %+v", r)
+	}
+	stable("bert", true, nil)
+	if r := sync(old); r.Counts["enabled"] != 1 || locked("bert") {
+		t.Fatalf("the old one back: %+v", r)
+	}
+	stable("bert", false, old)
+
+	// the new entry comes later, to a locked account
+	carla, carla2 := []directory.Entry{entry("c-old", "carla"), old[0]}, []directory.Entry{entry("c-new", "carla"), old[0]}
+	sync(carla)
+	sync(old)
+	if !locked("carla") {
+		t.Fatal("carla is not locked")
+	}
+	if r := sync(carla2); r.Counts["linked"] != 1 || r.Counts["enabled"] != 1 || locked("carla") {
+		t.Fatalf("linked later: %+v", r)
+	}
+	stable("carla", false, carla2)
+
+	// an entry disabled in the directory locks, also beside an enabled one
+	both := append(slices.Clone(carla2), carla[0])
+	if r := sync(both, "c-old"); r.Counts["disabled"] != 1 || !locked("carla") {
+		t.Fatalf("disabled in the directory: %+v", r)
+	}
+	stable("carla", true, both, "c-old")
+	if r := sync(both); r.Counts["enabled"] != 1 || locked("carla") {
+		t.Fatalf("enabled in the directory: %+v", r)
 	}
 }

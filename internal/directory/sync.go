@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -265,39 +266,62 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 	for _, e := range entries {
 		seen[e.Subject] = true
 	}
-	var toDisable []int64
-	active := 0
+	people := map[int64]*standing{}
+	at := func(uid int64) *standing {
+		if people[uid] == nil {
+			people[uid] = &standing{}
+		}
+		return people[uid]
+	}
 	for sub, l := range have {
-		if l.disabled {
+		p := at(l.uid)
+		p.active = !l.disabled
+		p.add(seen[sub], off[sub])
+	}
+	toDisable, active := 0, 0
+	for uid, p := range people {
+		if !p.active {
 			continue
 		}
 		active++
-		if (off[sub] || (st.DisableMissing && !seen[sub])) && !slices.Contains(k.users, l.uid) {
-			toDisable = append(toDisable, l.uid)
+		if p.lock(st) && !slices.Contains(k.users, uid) {
+			toDisable++
 		}
 	}
-	if active > 0 && len(toDisable)*100 > active*st.MaxDisablePercent && !force {
+	if active > 0 && toDisable*100 > active*st.MaxDisablePercent && !force {
 		rep.Status, rep.Message = "refused", "err.ldap_too_many_disabled"
-		c["would_disable"], c["active"] = len(toDisable), active
+		c["would_disable"], c["active"] = toDisable, active
 		return nil
 	}
 	members := map[string][]int64{} // group DN -> accounts
 	names := map[string]string{}
 	for _, e := range entries {
-		uid, err := s.account(ctx, tx, st, e, have, off[e.Subject], k, rep)
+		uid, err := s.account(ctx, tx, st, e, have, off[e.Subject], rep)
 		if err != nil {
 			return err
 		}
 		if uid == 0 {
 			continue
 		}
+		if _, known := have[e.Subject]; !known { // linked just now
+			at(uid).add(true, off[e.Subject])
+		}
 		for _, g := range e.Groups {
 			members[g.DN] = append(members[g.DN], uid)
 			names[g.DN] = g.Name
 		}
 	}
-	for _, uid := range toDisable {
-		if err := disable(ctx, tx, uid, c); err != nil {
+	// only now, with the entries linked in this run: one decision per account
+	for _, uid := range slices.Sorted(maps.Keys(people)) {
+		p := people[uid]
+		var err error
+		switch {
+		case p.lock(st) && !slices.Contains(k.users, uid):
+			err = disable(ctx, tx, uid, c)
+		case p.present && !p.off:
+			err = enable(ctx, tx, uid, c)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -307,6 +331,33 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 		}
 	}
 	return nil
+}
+
+// standing is what the directory says about one account, over all entries
+// linked to it (a replaced entry leaves the old one behind).
+type standing struct{ active, present, missing, off bool }
+
+func (p *standing) add(seen, off bool) {
+	p.present, p.missing, p.off = p.present || seen, p.missing || !seen, p.off || off
+}
+
+// lock: an entry disabled in the directory locks the account; a missing one
+// only when no other entry of the person is there.
+func (p *standing) lock(st Settings) bool {
+	return p.off || (st.DisableMissing && p.missing && !p.present)
+}
+
+// enable takes back a lock of the sync, never one of an admin.
+func enable(ctx context.Context, tx pgx.Tx, uid int64, counts map[string]int) error {
+	tag, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=false WHERE user_id=$1 AND provider=$2 AND sync_disabled`, uid, Provider)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if tag, err = tx.Exec(ctx, `UPDATE users SET disabled_at=NULL WHERE id=$1 AND disabled_at IS NOT NULL`, uid); err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	counts["enabled"]++
+	return audit.Log(ctx, tx, 0, "user.enable", "user", uid, nil, map[string]any{"via": "directory"})
 }
 
 // disable locks an account and remembers that the sync did it. An account that
@@ -329,13 +380,13 @@ func disable(ctx context.Context, tx pgx.Tx, uid int64, counts map[string]int) e
 // account finds, links or creates the account of a directory entry and
 // brings name and address up to date. It returns 0 for entries that are
 // skipped (no valid address, no account and none to be created).
-func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, k keep, rep *Report) (int64, error) {
+func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, have map[string]linked, off bool, rep *Report) (int64, error) {
 	uname, ok := auth.ValidUsername(e.Username)
 	if !ok {
 		rep.Notes = append(rep.Notes, "username_invalid:"+e.Subject)
 		uname = ""
 	}
-	uid, err := s.findAccount(ctx, tx, st, e, uname, have, off, k, rep)
+	uid, err := s.findAccount(ctx, tx, st, e, uname, have, off, rep)
 	if err != nil || uid == 0 || uname == "" {
 		return uid, err
 	}
@@ -361,7 +412,7 @@ func (s *Service) account(ctx context.Context, tx pgx.Tx, st Settings, e Entry, 
 	return uid, nil
 }
 
-func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, k keep, rep *Report) (int64, error) {
+func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Entry, uname string, have map[string]linked, off bool, rep *Report) (int64, error) {
 	c := rep.Counts
 	email, err := auth.NormEmail(e.Email)
 	if l, ok := have[e.Subject]; ok {
@@ -389,23 +440,6 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 				return 0, err
 			}
 			c["updated"]++
-		}
-		// back in the directory: an account the sync disabled is enabled again
-		if l.disabled && !off {
-			tag, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=false WHERE user_id=$1 AND provider=$2 AND sync_disabled`, l.uid, Provider)
-			if err != nil {
-				return 0, err
-			}
-			if tag.RowsAffected() == 0 { // locked by an admin
-				return l.uid, nil
-			}
-			if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at=NULL WHERE id=$1`, l.uid); err != nil {
-				return 0, err
-			}
-			if err := audit.Log(ctx, tx, 0, "user.enable", "user", l.uid, nil, map[string]any{"via": "directory"}); err != nil {
-				return 0, err
-			}
-			c["enabled"]++
 		}
 		return l.uid, nil
 	}
@@ -444,11 +478,6 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1,$2,$3)`, Provider, e.Subject, uid); err != nil {
 		return 0, err
-	}
-	if off && !slices.Contains(k.users, uid) {
-		if err := disable(ctx, tx, uid, c); err != nil {
-			return 0, err
-		}
 	}
 	return uid, nil
 }
