@@ -956,10 +956,22 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request, p *auth.Pr
 }
 
 func (s *Server) listOverview(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	l, err := s.Lists.Overview(r.Context(), p)
+	q := r.URL.Query()
+	f := lists.OverviewFilter{Part: q.Get("part"), Text: q.Get("q"), State: q.Get("state"), Todo: q.Get("todo") == "true"}
+	for name, to := range map[string]*int{"page": &f.Page, "size": &f.Size} {
+		if v := q.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 1_000_000 {
+				return apperr.BadRequest("err.list_filter")
+			}
+			*to = n
+		}
+	}
+	l, total, err := s.Lists.Overview(r.Context(), p, f)
 	if err != nil {
 		return err
 	}
+	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	return writeJSON(w, 200, l)
 }
 

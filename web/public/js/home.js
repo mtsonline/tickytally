@@ -1,26 +1,65 @@
 // Overview, all lists and the own templates.
-import { APP_VERSION, state, main } from './state.js?v=0.10.0';
-import { h, field, announce, uid } from './dom.js?v=0.10.0';
-import { get, del } from './api.js?v=0.10.0';
-import { t, tx } from './i18n.js?v=0.10.0';
-import { page } from './page.js?v=0.10.0';
-import { confirmDialog } from './forms.js?v=0.10.0';
-import { loginView } from './login.js?v=0.10.0';
-import { listStatus, roleName, listState, confirmedBadge, creatableTypes, canCreate, newLabel } from './lists.js?v=0.10.0';
+import { APP_VERSION, state } from './state.js?v=0.11.0';
+import { h, field, announce, uid } from './dom.js?v=0.11.0';
+import { get, getPage, del } from './api.js?v=0.11.0';
+import { t, tx, errText } from './i18n.js?v=0.11.0';
+import { page, formError, errBox } from './page.js?v=0.11.0';
+import { confirmDialog } from './forms.js?v=0.11.0';
+import { loginView } from './login.js?v=0.11.0';
+import { listStatus, roleName, confirmedBadge, creatableTypes, canCreate, newLabel } from './lists.js?v=0.11.0';
 
 const todoText = (d) => d.kind === 'items' ? t(d.n === 1 ? 'todo.items_1' : 'todo.items_n', { n: d.n }) : t(`todo.${d.kind}`);
+
+const PAGE = 50;
+
+/**
+ * Lists in pages of 50, with a button for more. row: content of one list, empty: what to show without any.
+ * load(query) shows the first page and returns the number of all matches (undefined: a newer query is on its way).
+ */
+function pagedLists(title, base, row, empty) {
+  const count = h('span', { class: 'muted' }), ul = h('ul', { class: 'cards' }), box = h('div', {}), more = h('p', { class: 'no-print' });
+  let turn = 0, query = {}, pageNo = 1, shown = new Set();
+  const fetchPage = (q, n) => getPage(`/lists?${new URLSearchParams({ ...base, ...q, page: String(n), size: String(PAGE) })}`);
+  const add = ({ items, total }) => {
+    const fresh = items.filter(l => !shown.has(l.id)); // a list changed meanwhile moves the others down
+    fresh.forEach(l => shown.add(l.id));
+    const rows = fresh.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title), row(l)));
+    ul.append(...rows);
+    count.textContent = `(${total})`;
+    more.replaceChildren(...(pageNo * PAGE < total ? [h('button', { type: 'button', class: 'btn', onclick: next }, t('home.more', { n: shown.size, total }),
+      h('span', { class: 'sr-only' }, ` – ${title}`))] : []));
+    return rows;
+  };
+  const next = async () => {
+    const mine = turn;
+    try {
+      const r = await fetchPage(query, pageNo + 1);
+      if (mine !== turn) return;
+      pageNo++;
+      const rows = add(r);
+      announce(t('home.more_loaded', { n: shown.size, total: r.total }));
+      (rows[0]?.querySelector('a') || more.querySelector('button'))?.focus(); // keep the place: on the first new list
+    } catch (e) { announce(errText(e)); }
+  };
+  const load = async (q = {}) => {
+    const mine = ++turn;
+    const r = await fetchPage(q, 1);
+    if (mine !== turn) return undefined;
+    turn++; // a "more" of the old query that is still on its way is dropped
+    query = q; pageNo = 1; shown = new Set(); ul.replaceChildren();
+    add(r);
+    box.replaceChildren(r.total ? ul : empty(Object.keys(q).length > 0));
+    return r.total;
+  };
+  return { el: [h('h2', {}, title, ' ', count), box, more], load };
+}
 
 /** Start page: what is open for me (lists without my reaction, points assigned to me). */
 export async function overview() {
   if (!state.me) return loginView();
-  const lists = await get('/lists');
-  const todo = lists.filter(l => l.todo);
-  page(t('overview.title'), h('section', { class: 'todo' },
-    h('h2', {}, t('todo.title'), ' ', h('span', { class: 'muted' }, `(${todo.length})`)),
-    todo.length ? h('ul', { class: 'cards' }, todo.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title),
-      h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : ''))))
-      : emptyOverview()),
-    h('p', {}, h('a', { href: '#/lists' }, t('overview.all_lists'))));
+  const todo = pagedLists(t('todo.title'), { todo: 'true' }, l => h('p', {}, todoText(l.todo), l.closes_at ? [' · ', listStatus(l)] : ''), emptyOverview);
+  await todo.load();
+  page(t('overview.title'), h('section', { class: 'todo' }, todo.el), h('p', {}, h('a', { href: '#/lists' }, t('overview.all_lists'))));
 }
 
 /** Nothing open: the big logo (decoration only, empty alt text), a short sentence and "New list". */
@@ -46,38 +85,35 @@ function newListBox() {
 
 export async function home() {
   if (!state.me) return loginView();
-  const lists = await get('/lists');
-  const filter = h('input', { type: 'search', autocomplete: 'off' });
-  const isMine = (l) => l.mine || l.my_roles.length > 0;
-  const mine = lists.filter(isMine), other = lists.filter(l => !isMine(l));
-  const section = (title, items, empty) => {
-    const ul = h('ul', { class: 'cards' }, items.map(l => h('li', { dataset: { title: l.title.toLowerCase(), state: listState(l), confirmed: l.confirmed ? '1' : '' } },
-      h('a', { href: `#/l/${l.id}` }, l.title),
-      h('p', { class: 'muted' }, [
-        listStatus(l), ' · ', l.progress ? t('items.progress', l.progress) : t('list.entries_n', { n: l.entry_count }),
-        l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })],
-        l.my_roles.length ? [' · ', t('role.yours', { roles: l.my_roles.map(roleName).join(', ') })] : '']),
-      l.confirmed ? confirmedBadge() : null)));
-    return h('section', {}, h('h2', {}, title, ' ', h('span', { class: 'muted' }, `(${items.length})`)),
-      items.length ? ul : h('p', { class: 'muted' }, empty));
-  };
-  const status = h('p', { role: 'status', class: 'sr-only' });
+  const row = (l) => [h('p', { class: 'muted' }, [
+    listStatus(l), ' · ', l.progress ? t('items.progress', l.progress) : t('list.entries_n', { n: l.entry_count }),
+    l.my_entries ? [' · ', t('list.mine_n', { n: l.my_entries })] : '', l.mine ? '' : [' · ', t('list.by', { owner: l.owner })],
+    l.my_roles.length ? [' · ', t('role.yours', { roles: l.my_roles.map(roleName).join(', ') })] : '']),
+  l.confirmed ? confirmedBadge() : null];
+  const none = (key) => (filtered) => h('p', { class: 'muted' }, t(filtered ? 'filter.none' : key));
+  const parts = [state.me.kind !== 'guest' ? pagedLists(t('home.mine'), { part: 'mine' }, row, none('home.mine_empty')) : null,
+    pagedLists(t('home.other'), { part: 'other' }, row, none('home.other_empty'))].filter(Boolean);
+
+  // the server searches: also in lists that are not on the page yet
+  const filter = h('input', { type: 'search', autocomplete: 'off', maxlength: '200' });
   const stateSel = h('select', {}, ['', 'open', 'closed', 'scheduled', 'confirmed'].map(v => h('option', { value: v }, t('filter.state_' + (v || 'all')))));
-  const apply = () => {
-    const q = filter.value.trim().toLowerCase(), want = stateSel.value;
-    let n = 0;
-    for (const li of main().querySelectorAll('section > .cards > li')) {
-      const show = li.dataset.title.includes(q) && (!want || (want === 'confirmed' ? li.dataset.confirmed === '1' : li.dataset.state === want));
-      li.hidden = !show; n += show;
-    }
-    status.textContent = t('filter.count', { n });
+  const status = h('p', { role: 'status', class: 'sr-only' });
+  const err = errBox();
+  let wait;
+  const apply = async () => {
+    const q = Object.fromEntries(Object.entries({ q: filter.value.trim(), state: stateSel.value }).filter(([, v]) => v));
+    try {
+      const found = await Promise.all(parts.map(p => p.load(q)));
+      if (found.includes(undefined)) return;
+      formError(err, null);
+      status.textContent = t('filter.count', { n: found.reduce((a, b) => a + b, 0) });
+    } catch (e) { formError(err, e); }
   };
-  filter.addEventListener('input', apply);
-  stateSel.addEventListener('change', apply);
-  page(t('home.title'), newListBox(), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), status,
-    state.me.kind !== 'guest' ? section(t('home.mine'), mine, t('home.mine_empty')) : null,
-    section(t('home.other'), other, t('home.other_empty')),
-    await templatesSection());
+  filter.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(apply, 250); });
+  stateSel.addEventListener('change', () => { clearTimeout(wait); apply(); });
+  const [templates] = await Promise.all([templatesSection(), ...parts.map(p => p.load())]);
+  page(t('home.title'), newListBox(), h('div', { class: 'inline-fields' }, field(t('filter.label'), filter), field(t('filter.state'), stateSel)), err, status,
+    ...parts.map(p => h('section', {}, p.el)), templates);
 }
 
 /** Own templates on the Lists page: start a new list from one, or delete it. */

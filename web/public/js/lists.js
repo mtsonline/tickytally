@@ -1,7 +1,7 @@
 // What several list views share: states and texts of a list, input fields and values of columns.
-import { state } from './state.js?v=0.10.0';
-import { h, field, uid } from './dom.js?v=0.10.0';
-import { t, tx, lang, fmtDate } from './i18n.js?v=0.10.0';
+import { state } from './state.js?v=0.11.0';
+import { h, field, uid } from './dom.js?v=0.11.0';
+import { t, tx, lang, fmtDate } from './i18n.js?v=0.11.0';
 
 export const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 
@@ -15,7 +15,6 @@ export function listStatus(l) {
 /** Name of a role: built-in roles are translated. */
 export const roleName = (r) => (r.builtin ? t('role.builtin.' + r.builtin) : r.name);
 
-export const listState = (l) => (!l.published && l.publish_at ? 'scheduled' : l.closed || l.expired ? 'closed' : 'open');
 export const confirmedBadge = () => h('span', { class: 'badge ok' }, t('review.all_confirmed'));
 
 /** All lists I can see, with search and filter. */

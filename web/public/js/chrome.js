@@ -1,10 +1,10 @@
 // Everything around the page: name and logo, menu, app view, installing, connection, updates.
-import { APP_VERSION, state, main } from './state.js?v=0.10.0';
-import { h, announce, dialog, uid } from './dom.js?v=0.10.0';
-import { get, post } from './api.js?v=0.10.0';
-import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.10.0';
-import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.10.0';
-import { creatableTypes, newLabel } from './lists.js?v=0.10.0';
+import { APP_VERSION, state, main } from './state.js?v=0.11.0';
+import { h, announce, dialog, uid } from './dom.js?v=0.11.0';
+import { get, post } from './api.js?v=0.11.0';
+import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.11.0';
+import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.11.0';
+import { creatableTypes, newLabel } from './lists.js?v=0.11.0';
 
 /** Shows the name, logo and browser colour set by admins. */
 export function applyBrand() {

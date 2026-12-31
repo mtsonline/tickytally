@@ -44,8 +44,13 @@ H='Authorization: Bearer tt_EXAMPLE'
 B=https://listen.example.com/api/v1
 curl -sf $B/site                              # Version, Listentypen mit ihren Einstellungen, Rechte
 curl -sf -H "$H" $B/me                        # wer bin ich
-curl -sf -H "$H" $B/lists                     # eigene und sichtbare Listen
+curl -sf -H "$H" $B/lists                     # eigene und sichtbare Listen, zuletzt geänderte zuerst
+curl -sf -H "$H" "$B/lists?q=fest&state=open&page=1&size=50"  # suchen, seitenweise
 ```
+
+`GET /lists` liefert höchstens 500 Listen auf einmal; wie viele es insgesamt sind, steht in der Kopfzeile
+`X-Total-Count`, weitere Seiten kommen mit `page`. Filter: `q` (Teil des Titels), `state` (`open`, `closed`,
+`scheduled`, `confirmed`), `part` (`mine`, `other`) und `todo=true` (nur Listen, in denen man noch etwas zu tun hat).
 
 `GET /site` nennt für jeden Listentyp (`list_types`) seine Einstellungen (`settings`) mit Art und
 Standardwert. Diese gehören beim Anlegen in `settings`; fehlende bekommen den Standardwert.

@@ -70,6 +70,13 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
 	},
 	{
+		ID: "overview.visible", About: "the overview shows and counts lists the caller may not see",
+		File: "internal/lists/overview.go",
+		Old:  "if !l.canView(p) {",
+		New:  "if false {",
+		Pkg:  srv, Tests: "^TestOverviewPages$",
+	},
+	{
 		ID: "login.reuse", About: "a login link works more than once",
 		File: "internal/auth/auth.go",
 		Old:  "WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()",

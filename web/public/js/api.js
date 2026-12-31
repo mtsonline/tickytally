@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 
-export async function api(method, path, body, headers = {}) {
+async function call(method, path, body, headers = {}) {
   const opts = { method, headers: { 'X-Requested-With': 'tickytally', ...headers }, credentials: 'same-origin' };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
@@ -22,7 +22,15 @@ export async function api(method, path, body, headers = {}) {
     const e = (data && data.error) || {};
     throw new ApiError(res.status, e.code || 'internal', e.message || 'err.internal');
   }
-  return data;
+  return { data, res };
+}
+
+export const api = async (...args) => (await call(...args)).data;
+
+/** One page of a list: the entries and how many there are on all pages together. */
+export async function getPage(path) {
+  const { data, res } = await call('GET', path);
+  return { items: data, total: Number(res.headers.get('x-total-count')) };
 }
 
 export const get = (p) => api('GET', p);

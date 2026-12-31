@@ -2,7 +2,6 @@
 # successfully yet. Checked by tools/uicoverage; this list may only shrink.
 DELETE /api/v1/calendar
 DELETE /api/v1/groups/{gid}
-DELETE /api/v1/lists/{id}
 DELETE /api/v1/lists/{id}/comments/{cid}
 DELETE /api/v1/lists/{id}/invite
 DELETE /api/v1/lists/{id}/items/{iid}

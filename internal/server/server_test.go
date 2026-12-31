@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -122,6 +123,7 @@ type client struct {
 	e      *env
 	hc     *http.Client
 	bearer string
+	header http.Header // of the last answer
 }
 
 func (e *env) client() *client {
@@ -148,6 +150,7 @@ func (c *client) do(method, path string, body any, out any) int {
 		c.e.t.Fatal(err)
 	}
 	defer res.Body.Close()
+	c.header = res.Header
 	data, _ := io.ReadAll(res.Body)
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
@@ -2279,6 +2282,71 @@ func TestTodos(t *testing.T) {
 	bea.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", check.ID, task.ID), map[string]bool{"checked": true}, nil, 200)
 	if got := todos(bea); len(got) != 0 {
 		t.Fatalf("bea todos after: %v", got)
+	}
+}
+
+// TestOverviewPages: the overview goes beyond 500 lists, in pages and with a
+// search over all of them; numbers never tell about lists the caller may not see.
+func TestOverviewPages(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	a.must("POST", "/users", map[string]any{"email": "bea@example.com", "name": "Bea"}, nil, 200)
+	bea := e.client()
+	bea.login("bea@example.com")
+	var first, hidden, old, task struct{ ID string }
+	a.must("POST", "/lists", signupList(map[string]any{"title": "ÄLTESTE Liste"}), &first, 201)
+	a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated",
+		"columns": []any{}, "settings": map[string]any{"checks_needed": 1}}, &task, 201)
+	a.must("POST", "/lists/"+task.ID+"/items", map[string]any{"title": "Saal", "assignees": []string{"bea@example.com"}}, nil, 201)
+	a.must("POST", "/lists", signupList(map[string]any{"title": "Zu", "closes_at": time.Now().Add(-time.Hour)}), &old, 201)
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO lists (public_id, type, owner_id, title, description, columns, settings, visibility, updated_at)
+		SELECT 'copy' || n, type, owner_id, 'Kopie ' || n, description, columns, settings, visibility, now() + n * interval '1 second'
+		FROM lists, generate_series(1, 700) n WHERE public_id=$1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.must("POST", "/lists", signupList(map[string]any{"title": "Geheime Kopie", "publish_at": time.Now().Add(time.Hour)}), &hidden, 201)
+	get := func(c *client, q string) ([]lists.Summary, int) {
+		t.Helper()
+		var ov []lists.Summary
+		c.must("GET", "/lists"+q, nil, &ov, 200)
+		n, err := strconv.Atoi(c.header.Get("X-Total-Count"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ov, n
+	}
+	seen := map[string]bool{}
+	for page, want := range []int{300, 300, 103, 0} {
+		ov, n := get(bea, fmt.Sprintf("?size=300&page=%d", page+1))
+		if len(ov) != want || n != 703 {
+			t.Fatalf("page %d: %d of %d", page+1, len(ov), n)
+		}
+		for _, l := range ov {
+			seen[l.ID] = true
+		}
+	}
+	if len(seen) != 703 || !seen[first.ID] || seen[hidden.ID] {
+		t.Fatalf("%d lists on the pages", len(seen))
+	}
+	if ov, n := get(bea, ""); len(ov) != 500 || n != 703 || ov[0].Title != "Kopie 700" {
+		t.Fatalf("without a page: %d of %d", len(ov), n)
+	}
+	for q, want := range map[string]int{"?q=%C3%A4lteste": 1, "?q=geheime": 0, "?q=kopie": 700, "?state=scheduled": 0, "?state=closed": 1, "?state=open": 702,
+		"?state=confirmed": 0, "?part=mine": 0, "?part=other": 703, "?todo=true": 1, "?todo=true&q=kopie": 0} {
+		if ov, n := get(bea, q); n != want || len(ov) != min(want, 500) {
+			t.Errorf("bea %s: %d of %d, want %d", q, len(ov), n, want)
+		}
+	}
+	for q, want := range map[string]int{"?q=geheime": 1, "?state=scheduled": 1, "?part=mine": 704, "?part=other": 0, "?todo=true": 0} {
+		if _, n := get(a, q); n != want {
+			t.Errorf("admin %s: %d, want %d", q, n, want)
+		}
+	}
+	if ov, _ := get(a, "?state=scheduled"); ov[0].PublishAt == nil {
+		t.Error("no time of publishing")
+	}
+	for _, q := range []string{"?page=0", "?page=x", "?size=501", "?part=all", "?state=x"} {
+		bea.must("GET", "/lists"+q, nil, nil, 400)
 	}
 }
 
