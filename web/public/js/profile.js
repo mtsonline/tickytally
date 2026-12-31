@@ -96,7 +96,7 @@ export async function profile() {
     h('form', { novalidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
       const until = dayStart(akUntil.value, true);
-      if (akUntil.validity.badInput || (akUntil.value && !until)) { formError(akErr, new ApiError(400, 'bad_request', 'err.api_key_past')); return; } // half a date or a wrong one must not become "no end"
+      if (akUntil.validity.badInput || (akUntil.value && !until)) { formError(akErr, new ApiError(400, 'bad_request', 'err.api_key_until')); return; } // half a date or a wrong one must not become "no end"
       try {
         const r = await post('/me/apikeys', { name: akName.value, expires_at: until || null, read_only: akRead.checked });
         formError(akErr, null);

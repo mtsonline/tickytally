@@ -133,7 +133,7 @@ export function brandPart() {
     } }, field(t('brand.logo'), file, { help: t('brand.logo_help') }), err,
       h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('brand.logo_upload')),
         state.site.brand?.logo ? h('button', { class: 'btn danger', type: 'button', onclick: () => confirmDialog(t('brand.logo_delete_title'), t('brand.logo_delete_text'), t('delete'),
-          async () => { await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); draw(true); mark(); }) }, t('brand.logo_delete')) : null)));
+          async () => { await uploading?.catch(() => {}); await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); draw(true); mark(); }) }, t('brand.logo_delete')) : null)));
     if (focus) file.focus();
   };
   draw();

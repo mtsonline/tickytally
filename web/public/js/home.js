@@ -34,24 +34,30 @@ function pagedLists(title, base, row, empty) {
     return rows;
   };
   const next = async () => {
-    const mine = turn;
+    const mine = turn, rows = [];
     try {
-      const r = await fetchPage(query, pageNo + 1);
-      if (mine !== turn) return;
-      pageNo++;
-      const rows = add(r);
-      if (moved && pageNo * PAGE >= r.total) { // the end: fetch what has moved to pages already read
-        for (let n = 1; n <= pageNo; n++) {
+      if (pageNo * PAGE < known) {
+        const r = await fetchPage(query, pageNo + 1);
+        if (mine !== turn) return;
+        pageNo++;
+        rows.push(...add(r));
+      }
+      if (moved && pageNo * PAGE >= known) { // the end: fetch what has moved to pages already read
+        const seen = new Set();
+        for (let n = 1; (n - 1) * PAGE < known; n++) {
           const again = await fetchPage(query, n);
           if (mine !== turn) return;
+          pageNo = Math.max(pageNo, n);
+          again.items.forEach(l => seen.add(l.id));
           rows.push(...add(again));
         }
-        moved = false;
+        moved = seen.size < known; // something moved again meanwhile: "more" stays
         button();
       }
       announce(t('home.more_loaded', { n: shown.size, total: known }));
-      (rows[0]?.querySelector('a') || more.querySelector('button'))?.focus(); // keep the place: on the first new list
     } catch (e) { announce(errText(e)); }
+    // the button was drawn anew: keep the place, on the first new list
+    if (mine === turn && document.activeElement === document.body) (rows[0]?.querySelector('a') || more.querySelector('button'))?.focus();
   };
   const load = async (q = {}) => {
     const mine = ++turn;

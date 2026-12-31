@@ -147,6 +147,7 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(page.locator('main')).toBeFocused();
   // a new version loaded by hand (F5): the device still knows the older one, so the dialog comes too
   await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Über Tickytally' })).toBeVisible(); // started: the version is noted
   await expect(upd).toHaveCount(0); // same version again: nothing
   await page.evaluate(() => localStorage.setItem('tt-version', '1'));
   await page.reload();
@@ -271,15 +272,15 @@ test('passkey: add, log out, log in with it', async ({ page, playwright }) => {
   await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
   await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
   await expect(page.getByRole('dialog', { name: 'Schlüssel erzeugt' })).toHaveCount(0);
-  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  await expect(page.getByText('Bitte ein gültiges Datum bis 30.12.9999 angeben')).toBeVisible();
   // the last day of the calendar: a message, not silence
   await until.fill('9999-12-30');
   await page.getByLabel('Name des Schlüssels').fill('');
   await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
-  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeHidden(); // now only the name is missing
+  await expect(page.getByText('Bitte ein gültiges Datum bis 30.12.9999 angeben')).toBeHidden(); // now only the name is missing
   await until.fill('9999-12-31');
   await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
-  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  await expect(page.getByText('Bitte ein gültiges Datum bis 30.12.9999 angeben')).toBeVisible();
   await page.getByLabel('Name des Schlüssels').fill('Anzeige');
   // the end of a day also where the clock change skips midnight
   expect(await page.evaluate(async () => {
@@ -501,21 +502,40 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await dlg.getByRole('button', { name: 'Weiter bearbeiten' }).click();
   await page.getByLabel('Name der Seite').fill('Musikverein');
   // leaving while the logo is still on its way waits for it, and stays when it fails
-  let failLogo;
-  await page.route('**/api/v1/branding/logo', async (r) => { if (!failLogo) await new Promise(res => { failLogo = res; }); await r.fulfill({ status: 500, json: {} }); });
+  let failLogo, uploads = 0;
+  await page.route('**/api/v1/branding/logo', async (r) => { uploads++; await new Promise(res => { failLogo = res; }); await r.fulfill({ status: 500, json: {} }); });
   await file.setInputFiles('web/public/icons/icon-192.png');
   await page.getByRole('button', { name: 'Logo hochladen' }).click();
   await expect.poll(() => !!failLogo).toBe(true);
+  await page.getByLabel('Name der Seite').fill('Blasmusik');
   await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.locator('header .brand-name')).toHaveText('Musikverein');
+  await expect(page.locator('header .brand-name')).toHaveText('Blasmusik');
   await page.evaluate(() => new Promise(res => { setTimeout(res, 300); })); // now only the logo is missing
+  expect(uploads).toBe(1);
   await expect(page.getByRole('heading', { level: 1, name: 'Aussehen' })).toBeVisible();
   failLogo();
   await expect(logoForm.getByRole('alert')).toBeVisible();
   await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
   await expect(page.getByRole('heading', { level: 1, name: 'Aussehen' })).toBeVisible();
+  expect(uploads).toBe(1);
   await page.unroute('**/api/v1/branding/logo');
+  // removing the logo while a new one is on its way: one after the other, none is left
+  let sendLogo;
+  await page.route('**/api/v1/branding/logo', async (r) => { if (r.request().method() === 'PUT') await new Promise(res => { sendLogo = res; }); await r.continue(); });
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect.poll(() => !!sendLogo).toBe(true);
+  await page.getByRole('button', { name: 'Logo entfernen' }).click();
+  await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+  sendLogo();
+  await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0);
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
+  await page.unroute('**/api/v1/branding/logo');
+  await file.setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('button', { name: 'Logo hochladen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png/);
   // removing the logo also drops a new one that was chosen
   await file.setInputFiles('web/public/icons/icon-192.png');
   await page.getByRole('button', { name: 'Logo entfernen' }).click();
