@@ -75,10 +75,10 @@ export function fromZoneInput(v) {
   return new Date(wallMs(t) === guess ? t : Math.max(first, t)).toISOString();
 }
 
-/** The day of an <input type=date> as the start of that day in the chosen zone (ISO), next = the day after. */
+/** The day of an <input type=date> as the start of that day in the chosen zone (ISO), next = the day after; '' if that is no day up to the year 9999. */
 export function dayStart(v, next) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return '';
   const d = new Date(`${v}T00:00:00Z`);
   if (next) d.setUTCDate(d.getUTCDate() + 1);
-  return fromZoneInput(d.toISOString().slice(0, 16));
+  return d.getUTCFullYear() > 9999 ? '' : fromZoneInput(d.toISOString().slice(0, 16));
 }

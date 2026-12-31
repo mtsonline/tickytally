@@ -18,16 +18,19 @@ const PAGE = 50;
  */
 function pagedLists(title, base, row, empty) {
   const count = h('span', { class: 'muted' }), ul = h('ul', { class: 'cards' }), box = h('div', {}), more = h('p', { class: 'no-print' });
-  let turn = 0, query = {}, pageNo = 1, shown = new Set();
+  let turn = 0, query = {}, pageNo = 1, shown = new Set(), known = 0, moved = false;
   const fetchPage = (q, n) => getPage(`/lists?${new URLSearchParams({ ...base, ...q, page: String(n), size: String(PAGE) })}`);
+  const button = () => more.replaceChildren(...(pageNo * PAGE < known || moved ? [h('button', { type: 'button', class: 'btn', onclick: next }, t('home.more', { n: shown.size, total: known }),
+    h('span', { class: 'sr-only' }, ` – ${title}`))] : []));
   const add = ({ items, total }) => {
-    const fresh = items.filter(l => !shown.has(l.id)); // a list changed meanwhile moves the others down
+    const fresh = items.filter(l => !shown.has(l.id)); // a list changed meanwhile moves the others
+    if (fresh.length < items.length || (known && known !== total)) moved = true;
+    known = total;
     fresh.forEach(l => shown.add(l.id));
     const rows = fresh.map(l => h('li', {}, h('a', { href: `#/l/${l.id}` }, l.title), row(l)));
     ul.append(...rows);
     count.textContent = `(${total})`;
-    more.replaceChildren(...(pageNo * PAGE < total ? [h('button', { type: 'button', class: 'btn', onclick: next }, t('home.more', { n: shown.size, total }),
-      h('span', { class: 'sr-only' }, ` – ${title}`))] : []));
+    button();
     return rows;
   };
   const next = async () => {
@@ -37,7 +40,16 @@ function pagedLists(title, base, row, empty) {
       if (mine !== turn) return;
       pageNo++;
       const rows = add(r);
-      announce(t('home.more_loaded', { n: shown.size, total: r.total }));
+      if (moved && pageNo * PAGE >= r.total) { // the end: fetch what has moved to pages already read
+        for (let n = 1; n <= pageNo; n++) {
+          const again = await fetchPage(query, n);
+          if (mine !== turn) return;
+          rows.push(...add(again));
+        }
+        moved = false;
+        button();
+      }
+      announce(t('home.more_loaded', { n: shown.size, total: known }));
       (rows[0]?.querySelector('a') || more.querySelector('button'))?.focus(); // keep the place: on the first new list
     } catch (e) { announce(errText(e)); }
   };
@@ -46,7 +58,7 @@ function pagedLists(title, base, row, empty) {
     const r = await fetchPage(q, 1);
     if (mine !== turn) return undefined;
     turn++; // a "more" of the old query that is still on its way is dropped
-    query = q; pageNo = 1; shown = new Set(); ul.replaceChildren();
+    query = q; pageNo = 1; shown = new Set(); known = 0; moved = false; ul.replaceChildren();
     add(r);
     box.replaceChildren(r.total ? ul : empty(Object.keys(q).length > 0));
     return r.total;
@@ -99,15 +111,16 @@ export async function home() {
   const stateSel = h('select', {}, ['', 'open', 'closed', 'scheduled', 'confirmed'].map(v => h('option', { value: v }, t('filter.state_' + (v || 'all')))));
   const status = h('p', { role: 'status', class: 'sr-only' });
   const err = errBox();
-  let wait;
+  let wait, turn = 0;
   const apply = async () => {
+    const mine = ++turn;
     const q = Object.fromEntries(Object.entries({ q: filter.value.trim(), state: stateSel.value }).filter(([, v]) => v));
     try {
       const found = await Promise.all(parts.map(p => p.load(q)));
-      if (found.includes(undefined)) return;
+      if (mine !== turn || found.includes(undefined)) return;
       formError(err, null);
       status.textContent = t('filter.count', { n: found.reduce((a, b) => a + b, 0) });
-    } catch (e) { formError(err, e); }
+    } catch (e) { if (mine === turn) formError(err, e); } // not the error of a search that a newer one has replaced
   };
   filter.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(apply, 250); });
   stateSel.addEventListener('change', () => { clearTimeout(wait); apply(); });

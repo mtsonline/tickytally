@@ -89,9 +89,10 @@ export function brandPart() {
   const colorIn = (v, example) => h('input', { type: 'text', value: v || '', placeholder: example, pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
   const accent = colorIn(brand.accent, '#2f2a8f'), dark = colorIn(brand.accent_dark, '#a9a3ff');
   // a logo that is chosen but not uploaded is an unsaved change, too: "Save" takes it along
-  let edits = 0, stored = 0, chosen = null;
+  let edits = 0, stored = 0, chosen = null, uploading = null;
   const mark = () => { if (form.isConnected) leave.dirty = edits !== stored || !!chosen; }; // what is still to be saved
-  const upload = async () => {
+  const upload = () => uploading ||= send().finally(() => { uploading = null; }); // a second "Save" waits for the same one
+  const send = async () => {
     const file = chosen;
     file.disabled = true; // no other choice until this one is saved and shown
     try {
@@ -109,7 +110,7 @@ export function brandPart() {
     await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value });
     stored = now;
     await reloadBrand();
-    if (chosen && !chosen.disabled) { await upload(); draw(); }
+    if (chosen) { await upload(); draw(); }
   });
   form.addEventListener('input', () => { edits++; });
   // the logo is saved on its own; only its part is drawn anew, so that nothing typed above gets lost

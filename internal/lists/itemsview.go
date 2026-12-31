@@ -379,6 +379,19 @@ func (b *viewBuilder) finishDates() {
 	b.v.MayPropose = !chosen && b.mayAdd()
 }
 
+// pointState is the rule of a checklist for one point: whether it is done for
+// the caller and whether it counts for the progress. needed: checks needed for
+// a point (0: each person for themselves), assignees and marks: how many.
+func pointState(needed, assignees, marks int, mine, forMe bool) (done, counts bool) {
+	if needed == 0 {
+		return mine, forMe
+	}
+	if assignees > 0 && assignees < needed {
+		needed = assignees
+	}
+	return marks >= needed, true
+}
+
 func (b *viewBuilder) finishChecklist() {
 	v := b.v
 	for i := range b.items {
@@ -386,15 +399,9 @@ func (b *viewBuilder) finishChecklist() {
 		it.Own = it.Own && othersPropose(b.l) && b.l.CanEnter
 		it.ForMe = len(it.Assignees) == 0 || slices.ContainsFunc(it.Assignees, func(a Person) bool { return a.id == b.me })
 		it.MayCheck = b.l.CanEnter && (it.ForMe || b.l.CanManage)
-		counts := true
-		if v.Needed == 0 { // each person for themselves
-			it.Done, counts = it.Mine, it.ForMe
-		} else {
-			need := v.Needed
-			if n := len(it.Assignees); n > 0 && n < need {
-				need = n
-			}
-			it.Done = it.Marks >= need
+		var counts bool
+		it.Done, counts = pointState(v.Needed, len(it.Assignees), it.Marks, it.Mine, it.ForMe)
+		if v.Needed > 0 {
 			it.MayCheck = it.MayCheck && (!it.Done || it.Mine) // once done, only those who checked may take their check back
 		}
 		if counts {

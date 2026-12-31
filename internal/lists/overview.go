@@ -232,17 +232,9 @@ func (s *Service) summaries(ctx context.Context, p *auth.Principal, ls []*List) 
 			Closed: l.Closed, Expired: l.Expired, Published: l.Published, Confirmed: l.Review.Done(), PublishAt: l.PublishAt, ClosesAt: l.ClosesAt,
 			Mine: l.OwnerID == p.UserID, MyRoles: myRoles(l), UpdatedAt: l.UpdatedAt}
 		at[l.ID] = &out[i]
-		if def, _, ok := plugin.Type(l.Type); ok && def.Model == "items" {
-			l.setRights(p)
-			v, err := s.itemsView(ctx, s.Pool, p, l)
-			if err != nil {
-				return nil, err
-			}
-			out[i].Progress = &Progress{Done: v.Done, Total: v.Total}
-			if n := openForMe(v.Items, p.UserID); n > 0 && l.open() {
-				out[i].Todo = &Todo{Kind: "items", N: n}
-			}
-		}
+	}
+	if err := s.points(ctx, p, ls, at); err != nil {
+		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT list_id, count(*) FILTER (WHERE NOT waiting), count(*) FILTER (WHERE waiting), count(*) FILTER (WHERE user_id=$2)
 		FROM entries WHERE list_id = ANY($1) GROUP BY list_id`, idsOf(ls), p.UserID)
@@ -263,22 +255,48 @@ func (s *Service) summaries(ctx context.Context, p *auth.Principal, ls []*List) 
 
 func (l *List) open() bool { return l.Published && !l.Closed && !l.Expired }
 
-// openForMe counts checklist points assigned to the caller that are not done
-// and not checked by the caller.
-func openForMe(items []Item, me int64) int {
-	n := 0
-	for _, it := range items {
-		if it.Done || it.Mine {
-			continue
-		}
-		for _, a := range it.Assignees {
-			if a.id == me {
-				n++
-				break
-			}
+// points reads the progress of the checklists and how many points assigned to
+// the caller are still open, for all of them at once.
+func (s *Service) points(ctx context.Context, p *auth.Principal, ls []*List, at map[int64]*Summary) error {
+	checklists := map[int64]*List{}
+	ids := []int64{}
+	for _, l := range ls {
+		if def, _, ok := plugin.Type(l.Type); ok && def.Model == "items" {
+			checklists[l.ID], ids = l, append(ids, l.ID)
+			at[l.ID].Progress = &Progress{}
 		}
 	}
-	return n
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT i.list_id,
+		  (SELECT count(*) FROM item_assignees a WHERE a.item_id=i.id), EXISTS (SELECT 1 FROM item_assignees a WHERE a.item_id=i.id AND a.user_id=$2),
+		  (SELECT count(*) FROM item_marks m WHERE m.item_id=i.id), EXISTS (SELECT 1 FROM item_marks m WHERE m.item_id=i.id AND m.user_id=$2)
+		FROM list_items i WHERE i.list_id = ANY($1)`, ids, p.UserID)
+	if err != nil {
+		return err
+	}
+	var id int64
+	var assignees, marks int
+	var assigned, mine bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &assignees, &assigned, &marks, &mine}, func() error {
+		l, x := checklists[id], at[id]
+		done, counts := pointState(needed(l), assignees, marks, mine, assignees == 0 || assigned)
+		if counts {
+			x.Progress.Total++
+			if done {
+				x.Progress.Done++
+			}
+		}
+		if assigned && !done && !mine && l.open() {
+			if x.Todo == nil {
+				x.Todo = &Todo{Kind: "items"}
+			}
+			x.Todo.N++
+		}
+		return nil
+	})
+	return err
 }
 
 // addressed returns which of the lists are addressed to the caller: groups of

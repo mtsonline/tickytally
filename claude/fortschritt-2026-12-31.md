@@ -77,6 +77,9 @@ Version 0.11.1, Punkt 6, Serverteil geordnet:
   jeder Frage ließ sich ablesen, welche Antworten zusammengehören. Ohne Namen sind sie jetzt nach Text sortiert.
 - Lesefehler mitten in Zuteilungen oder Häkchen führen jetzt zu einem Fehler statt zu einer unvollständigen Ansicht.
 - Test `TestItemsPrivacy`, Fallen `items.*`.
+- Nachtrag zur Übersicht (PR 96): Fortschritt und offene Punkte aller Checklisten kommen mit einer Abfrage (`points` in
+  `overview.go`), die Regel dazu steht nur in `pointState`. „Für dich offen“ mit 5000 Listen: 0,1 statt 2,7 s. „Mehr
+  anzeigen“ holt am Ende nach, was inzwischen auf schon gelesene Seiten gerutscht ist.
 
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.

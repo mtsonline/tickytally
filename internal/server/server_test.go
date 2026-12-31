@@ -2351,6 +2351,66 @@ func TestOverviewPages(t *testing.T) {
 	}
 }
 
+// TestOverviewPoints: progress and open points of the overview are those of the
+// checklist itself, for every number of checks needed.
+func TestOverviewPoints(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	who := map[string]*client{"admin@example.com": a}
+	for _, m := range []string{"anna", "bert", "carla"} {
+		a.must("POST", "/users", map[string]any{"email": m + "@example.com", "name": m}, nil, 200)
+		who[m+"@example.com"] = e.client()
+		who[m+"@example.com"].login(m + "@example.com")
+	}
+	for needed := range 3 {
+		var l struct{ ID string }
+		a.must("POST", "/lists", map[string]any{"type": "checklist", "title": "Aufgaben", "visibility": "authenticated",
+			"columns": []any{}, "settings": map[string]any{"checks_needed": needed}}, &l, 201)
+		for _, to := range [][]string{{}, {"anna@example.com"}, {"anna@example.com", "bert@example.com"}, {"anna@example.com", "bert@example.com", "carla@example.com"}} {
+			var it struct{ ID int64 }
+			a.must("POST", "/lists/"+l.ID+"/items", map[string]any{"title": "Punkt", "assignees": to}, &it, 201)
+		}
+		for step := range 5 {
+			for m, c := range who {
+				var v lists.ItemsView
+				c.must("GET", "/lists/"+l.ID+"/items", nil, &v, 200)
+				open := 0
+				for _, it := range v.Items {
+					if len(it.Assignees) > 0 && it.ForMe && !it.Done && !it.Mine {
+						open++
+					}
+				}
+				var ov []lists.Summary
+				c.must("GET", "/lists", nil, &ov, 200)
+				i := slices.IndexFunc(ov, func(x lists.Summary) bool { return x.ID == l.ID })
+				got := 0
+				if ov[i].Todo != nil {
+					got = ov[i].Todo.N
+				}
+				if *ov[i].Progress != (lists.Progress{Done: v.Done, Total: v.Total}) || got != open {
+					t.Errorf("needed %d, step %d, %s: overview %+v and %d open, checklist %d/%d and %d open", needed, step, m, *ov[i].Progress, got, v.Done, v.Total, open)
+				}
+				var todo []lists.Summary
+				c.must("GET", "/lists?todo=true", nil, &todo, 200)
+				if slices.ContainsFunc(todo, func(x lists.Summary) bool { return x.ID == l.ID }) != (open > 0) {
+					t.Errorf("needed %d, step %d, %s: wrong in what is to do", needed, step, m)
+				}
+			}
+			// one more person checks everything the checklist lets them check
+			if step < 4 {
+				c := who[[]string{"anna@example.com", "admin@example.com", "bert@example.com", "carla@example.com"}[step]]
+				var v lists.ItemsView
+				c.must("GET", "/lists/"+l.ID+"/items", nil, &v, 200)
+				for _, it := range v.Items {
+					if it.MayCheck && !it.Mine {
+						c.must("PUT", fmt.Sprintf("/lists/%s/items/%d/check", l.ID, it.ID), map[string]bool{"checked": true}, nil, 200)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestOthersProposeDates(t *testing.T) {
 	e := newEnv(t, true)
 	a := e.admin()
