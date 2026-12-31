@@ -1,9 +1,9 @@
 // Building blocks for forms and dialogs that several views use.
-import { state } from './state.js?v=0.9.0';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.9.0';
-import { get } from './api.js?v=0.9.0';
-import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.9.0';
-import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.10.0';
+import { get } from './api.js?v=0.10.0';
+import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.10.0';
+import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.10.0';
 
 /**
  * A dialog with one thing to do. When action has worked, the dialog closes, said (text or function of the
@@ -200,9 +200,12 @@ const guards = new WeakMap();
 export function settingsForm(content, action, more) {
   const err = errBox();
   const save = async (said = true) => {
+    const { edits } = leave;
     try { await action(); } catch (e) { formError(err, e); return false; }
     formError(err, null);
     if (said) announce(t('saved'));
+    if (leave.form !== form) return true; // meanwhile on another page
+    if (leave.edits !== edits) { leave.next = null; return true; } // typed while it was saved: still to be saved
     leave.dirty = false;
     if (leave.next) saved(); // the person was on the way to another page
     return true;

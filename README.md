@@ -69,7 +69,7 @@ Klein, sicher, erweiterbar über Plugins. Oberfläche auf Deutsch und Englisch, 
   Betreff), in der Verwaltung unter „Protokoll“ mit Filtern und CSV-Export. Einsehen dürfen Admins und Rollen mit dem
   Recht „Änderungsprotokoll und gesendete Mails einsehen“; jedes Einsehen wird selbst protokolliert.
 - **API** `/api/v1` mit API-Schlüsseln für andere Programme (Beschreibung: `/api/v1/openapi.json`, Anleitung mit
-  Beispielen für alle Listentypen: `docs/api.md`).
+  Beispielen für alle Listentypen: `docs/api.md`). Schlüssel können ablaufen und auf „nur lesen“ beschränkt sein.
 - **Nichts geht verloren:** Löschen einer Liste = Papierkorb; Werte entfernter Spalten bleiben gespeichert;
   jede Änderung steht mit Vorher/Nachher im Änderungsprotokoll.
 - **Selbst-Update** auf den Geräten (PWA mit Service Worker), Abhängigkeiten über Renovate.

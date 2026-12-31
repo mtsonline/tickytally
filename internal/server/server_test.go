@@ -544,6 +544,74 @@ func TestAPIKey(t *testing.T) {
 	}
 }
 
+// TestAPIKeyLimits: a key with an end stops working then and cannot create access
+// that lasts longer; a key for reading only changes nothing, whatever the route.
+func TestAPIKeyLimits(t *testing.T) {
+	e := newEnv(t, false)
+	a := e.admin()
+	type key struct {
+		ID    int64
+		Token string
+	}
+	var reads, ends key
+	soon := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	a.must("POST", "/me/apikeys", map[string]any{"name": "Alt", "expires_at": time.Now().Add(-time.Minute)}, nil, 400)
+	a.must("POST", "/me/apikeys", map[string]any{"name": strings.Repeat("ä", 101)}, nil, 400)
+	a.must("POST", "/me/apikeys", map[string]any{"name": strings.Repeat("ä", 100), "read_only": true}, &reads, 201)
+	a.must("POST", "/me/apikeys", map[string]any{"name": "Wiki", "expires_at": soon}, &ends, 201)
+
+	tool := e.client()
+	tool.bearer = reads.Token
+	var l struct{ ID string }
+	a.must("POST", "/lists", signupList(nil), &l, 201)
+	tool.must("GET", "/lists/"+l.ID, nil, nil, 200)
+	tool.must("GET", "/users", nil, nil, 200) // reads with all rights of the person
+	doc := map[string]any{}
+	if err := json.Unmarshal(web.OpenAPI, &doc); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for path, item := range doc["paths"].(map[string]any) {
+		for method := range item.(map[string]any) {
+			if method == "get" || method == "parameters" {
+				continue
+			}
+			var res struct{ Error struct{ Message string } }
+			tool.must(strings.ToUpper(method), regexp.MustCompile(`\{\w+\}`).ReplaceAllString(path, "1"), map[string]any{}, &res, 403)
+			if res.Error.Message != "err.api_key_read_only" {
+				t.Fatalf("%s %s: %+v", method, path, res)
+			}
+			n++
+		}
+	}
+	if n < 60 {
+		t.Fatalf("only %d writing routes checked", n)
+	}
+
+	tool.bearer = ends.Token
+	tool.must("DELETE", "/lists/"+l.ID, nil, nil, 200) // writes while it is valid
+	for _, path := range []string{"/me/apikeys", "/me/passkeys/begin", "/me/passkeys/finish", "/calendar", "/me/push"} {
+		tool.must("POST", path, map[string]any{"name": "ewig"}, nil, 403)
+	}
+	var infos []auth.KeyInfo
+	a.must("GET", "/me/apikeys", nil, &infos, 200)
+	if len(infos) != 2 || !infos[0].ReadOnly || infos[0].Expires != nil || infos[1].ReadOnly || infos[1].Expires == nil || !infos[1].Expires.Equal(soon) || infos[1].Expired || infos[1].LastUsed == nil {
+		t.Fatalf("keys: %+v", infos)
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE api_keys SET expires_at=now() WHERE id=$1`, ends.ID); err != nil {
+		t.Fatal(err)
+	}
+	var res struct{ Error struct{ Message string } }
+	tool.must("GET", "/lists", nil, &res, 401)
+	if res.Error.Message != "err.api_key_expired" {
+		t.Fatalf("expired: %+v", res)
+	}
+	a.must("GET", "/me/apikeys", nil, &infos, 200)
+	if !infos[1].Expired {
+		t.Fatalf("not shown as expired: %+v", infos[1])
+	}
+}
+
 // TestLastAdminGroup: an administrator only through a group: this group
 // cannot be deleted, but any other can.
 func TestLastAdminGroup(t *testing.T) {

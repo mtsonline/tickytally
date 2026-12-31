@@ -77,7 +77,7 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/me", s.updateMe)
 	h("GET /api/v1/people", s.user(s.people))
 	h("GET /api/v1/push/key", s.user(s.pushKey))
-	h("POST /api/v1/me/push", s.user(s.pushSubscribe))
+	h("POST /api/v1/me/push", s.lasting(s.pushSubscribe))
 	h("POST /api/v1/me/push/status", s.user(s.pushStatus))
 	h("POST /api/v1/me/push/remove", s.user(s.pushUnsubscribe))
 	h("POST /api/v1/me/push/urgency", s.user(s.pushSetUrgency))
@@ -105,11 +105,11 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/auth/passkey/finish", s.limitedTokens(s.passkeyLoginFinish))
 	h("GET /api/v1/me/export", s.user(s.exportMine))
 	h("GET /api/v1/me/passkeys", s.user(s.passkeys))
-	h("POST /api/v1/me/passkeys/begin", s.user(s.passkeyRegisterBegin))
-	h("POST /api/v1/me/passkeys/finish", s.user(s.passkeyRegisterFinish))
+	h("POST /api/v1/me/passkeys/begin", s.lasting(s.passkeyRegisterBegin))
+	h("POST /api/v1/me/passkeys/finish", s.lasting(s.passkeyRegisterFinish))
 	h("DELETE /api/v1/me/passkeys/{id}", s.user(s.deletePasskey))
 	h("GET /api/v1/me/apikeys", s.user(s.apiKeys))
-	h("POST /api/v1/me/apikeys", s.user(s.newAPIKey))
+	h("POST /api/v1/me/apikeys", s.lasting(s.newAPIKey))
 	h("DELETE /api/v1/me/apikeys/{id}", s.user(s.deleteAPIKey))
 	h("GET /api/v1/lists", s.user(s.listOverview))
 	h("POST /api/v1/lists", s.user(s.createList))
@@ -132,7 +132,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/lists/{id}/event.ics", s.eventICS)
 	h("GET /api/v1/lists/{id}/calendar.ics", s.listICS)
 	h("GET /api/v1/calendar", s.user(s.calendarState))
-	h("POST /api/v1/calendar", s.user(s.newCalendar))
+	h("POST /api/v1/calendar", s.lasting(s.newCalendar))
 	h("DELETE /api/v1/calendar", s.user(s.deleteCalendar))
 	h("GET /cal/{file}", s.limitedTokens(s.calendarFeed))
 	h("POST /api/v1/lists/{id}/items/{iid}/comments", s.user(s.addComment))
@@ -222,7 +222,11 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			var err error
 			if p, err = s.Auth.FromAPIKey(r.Context(), bearer); err != nil {
-				writeErr(w, r, apperr.Unauthorized("err.api_key"))
+				writeErr(w, r, err)
+				return
+			}
+			if !safe && p.ReadOnly() {
+				writeErr(w, r, apperr.Forbidden("err.api_key_read_only"))
 				return
 			}
 		} else {
@@ -282,6 +286,17 @@ func (s *Server) user(fn func(w http.ResponseWriter, r *http.Request, p *auth.Pr
 		}
 		return fn(w, r, p)
 	}
+}
+
+// lasting requires a login that may create access that stays: an API key with
+// an end must not make a key, passkey, calendar link or device without one.
+func (s *Server) lasting(fn func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error) func(http.ResponseWriter, *http.Request) error {
+	return s.user(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+		if p.Expiring() {
+			return apperr.Forbidden("err.api_key_lasting")
+		}
+		return fn(w, r, p)
+	})
 }
 
 func (s *Server) clientIP(r *http.Request) string {
@@ -918,11 +933,11 @@ func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request, p *auth.Princip
 }
 
 func (s *Server) newAPIKey(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in struct{ Name string }
+	var in auth.KeyInput
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	id, token, err := s.Auth.NewAPIKey(r.Context(), p, in.Name)
+	id, token, err := s.Auth.NewAPIKey(r.Context(), p, in)
 	if err != nil {
 		return err
 	}

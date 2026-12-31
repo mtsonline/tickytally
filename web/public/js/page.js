@@ -1,8 +1,8 @@
 // Pages: the router, the main area, errors, and the question before leaving a form with changes.
-import { state, main } from './state.js?v=0.9.0';
-import { h, clearAnnouncement, dialog } from './dom.js?v=0.9.0';
-import { ApiError } from './api.js?v=0.9.0';
-import { t, errText } from './i18n.js?v=0.9.0';
+import { state, main } from './state.js?v=0.10.0';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.10.0';
+import { ApiError } from './api.js?v=0.10.0';
+import { t, errText } from './i18n.js?v=0.10.0';
 
 /** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
 export const views = { routes: [], login: null };
@@ -25,6 +25,8 @@ export function markCurrent() {
   if (sub?.querySelector('[aria-current]')) { sub.hidden = false; document.querySelector('[aria-controls="nav-new"]')?.setAttribute('aria-expanded', 'true'); }
 }
 
+let visit = 0;
+
 export async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
   if (!state.site) return location.reload(); // started without connection: start again on the new page
@@ -35,7 +37,9 @@ export async function route() {
   for (const [re, fn] of views.routes) {
     const m = hash.match(re);
     if (m) {
-      try { await fn(...m.slice(1)); } catch (e) { showError(e); }
+      const now = ++visit;
+      // a page left before it was loaded must not replace the next one, which may hold something typed
+      try { await fn(...m.slice(1)); } catch (e) { if (now === visit) showError(e); }
       return;
     }
   }
@@ -46,14 +50,14 @@ export const notFound = () => page(t('notfound.title'), h('p', {}, t('notfound.t
 
 // Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
 // tab or the app gets the browser's own question. A page registers its form with guardForm().
-export const leave = { form: null, save: null, dirty: false, from: location.hash || '#/', next: null, asking: false };
+export const leave = { form: null, save: null, dirty: false, edits: 0, from: location.hash || '#/', next: null, asking: false };
 
 export function guardForm(form, save) {
   Object.assign(leave, { form, save, dirty: false });
 }
 
 /** Something in the guarded form (or in its dialogs, which change it) was changed. */
-export const markDirty = () => { if (leave.form?.isConnected) leave.dirty = true; };
+export const markDirty = () => { if (leave.form?.isConnected) { leave.dirty = true; leave.edits++; } };
 
 /** After a successful save: go on to where the person wanted to go, else to target. */
 export function saved(target) {

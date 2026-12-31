@@ -1,21 +1,13 @@
 // Change log and sent mails.
-import { state } from './state.js?v=0.9.0';
-import { h, field, announce, uid } from './dom.js?v=0.9.0';
-import { get, ApiError } from './api.js?v=0.9.0';
-import { t, lang, fmtDate, fromZoneInput } from './i18n.js?v=0.9.0';
-import { page, formError, errBox } from './page.js?v=0.9.0';
-import { loginView } from './login.js?v=0.9.0';
+import { state } from './state.js?v=0.10.0';
+import { h, field, announce, uid } from './dom.js?v=0.10.0';
+import { get, ApiError } from './api.js?v=0.10.0';
+import { t, lang, fmtDate, dayStart } from './i18n.js?v=0.10.0';
+import { page, formError, errBox } from './page.js?v=0.10.0';
+import { loginView } from './login.js?v=0.10.0';
 
 /** Areas of the filter: the first part of the action keys (texts audit.area.*). */
 const AUDIT_AREAS = ['apikey', 'audit', 'branding', 'comment', 'date', 'directory', 'entry', 'group', 'item', 'list', 'login_settings', 'mail_log', 'mailtpl', 'mygroup', 'passkey', 'push_urgency', 'retention', 'role', 'session_days', 'template', 'user'];
-
-/** The day of an <input type=date> as the start of that day in the chosen zone (ISO), next = the day after. */
-function dayStart(v, next) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return '';
-  const d = new Date(`${v}T00:00:00Z`);
-  if (next) d.setUTCDate(d.getUTCDate() + 1);
-  return fromZoneInput(d.toISOString().slice(0, 16));
-}
 
 /** Short text of a stored value (before/after of the log). */
 function auditValue(v) {

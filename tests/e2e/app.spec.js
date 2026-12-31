@@ -161,7 +161,7 @@ test('guide in the menu is accessible', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
 });
 
-test('passkey: add, log out, log in with it', async ({ page }) => {
+test('passkey: add, log out, log in with it', async ({ page, playwright }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
@@ -257,6 +257,32 @@ test('passkey: add, log out, log in with it', async ({ page }) => {
   await page.getByRole('button', { name: 'Meine Daten herunterladen' }).click();
   const data = JSON.parse(await (await (await dl).createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8')));
   expect(data.account.email).toBe('admin@example.com');
+  // API key: limited in time (a year unless changed) and to reading
+  await section('API-Schlüssel');
+  await expect(page.getByText('Du hast noch keine API-Schlüssel.')).toBeVisible();
+  const until = page.getByLabel('Gültig bis einschließlich');
+  await expect(until).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await page.getByLabel('Name des Schlüssels').fill('Anzeige');
+  await until.fill('2020-01-01');
+  await page.getByRole('button', { name: 'Schlüssel erzeugen' }).click();
+  await expect(page.getByText('Bitte ein Ablaufdatum in der Zukunft angeben')).toBeVisible();
+  await until.fill(new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10));
+  await page.getByLabel('Nur lesen').check();
+  await checkA11y(page, 'new API key');
+  await page.getByLabel('Name des Schlüssels').press('Enter');
+  const keyDlg = page.getByRole('dialog', { name: 'Schlüssel erzeugt' });
+  const token = await keyDlg.getByLabel('Schlüssel', { exact: true }).inputValue();
+  const asTool = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
+  expect((await asTool.get('/api/v1/lists')).status()).toBe(200);
+  expect((await asTool.post('/api/v1/my-groups', { data: { name: 'x' } })).status()).toBe(403);
+  await asTool.dispose();
+  await page.keyboard.press('Escape'); // the list is drawn anew, however the dialog closes
+  const keyRow = page.getByRole('listitem').filter({ hasText: 'Anzeige' });
+  await expect(keyRow).toContainText(/Nur lesen, gültig bis .*, zuletzt benutzt am/);
+  await checkA11y(page, 'API keys');
+  await keyRow.getByRole('button', { name: 'Löschen Anzeige' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByText('Du hast noch keine API-Schlüssel.')).toBeVisible();
   await section('Konto löschen');
   await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
   const delDlg = page.getByRole('dialog', { name: 'Konto löschen' });
@@ -357,6 +383,23 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   await adminArea(page, 'Aufbewahrung');
   await expect(mailDays).toHaveValue('91');
+  // typed while the save is under way: that change still counts as unsaved
+  let goOn;
+  await page.route('**/api/v1/retention', async (r) => { if (r.request().method() === 'PUT') await new Promise(res => { goOn = res; }); await r.continue(); });
+  await mailDays.fill('92');
+  await page.locator('form').filter({ has: mailDays }).getByRole('button', { name: 'Speichern' }).click();
+  await expect.poll(() => !!goOn).toBe(true);
+  await mailDays.fill('93');
+  const saved92 = page.waitForResponse(r => r.url().endsWith('/api/v1/retention') && r.request().method() === 'PUT');
+  goOn();
+  await saved92;
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await page.unroute('**/api/v1/retention');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await adminArea(page, 'Aufbewahrung');
+  await expect(mailDays).toHaveValue('93');
   // notifications: default urgency for all devices
   await adminArea(page, 'Mitteilungen');
   const urgency = page.getByLabel('Standard-Dringlichkeit für alle Geräte');
@@ -370,6 +413,19 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await urgencySaved;
   // appearance: name and colours (contrast checked), logo upload and removal
   await adminArea(page, 'Aussehen');
+  // an area that fails after the person has left it does not replace the page with what was typed
+  let failNow;
+  await page.route('**/api/v1/users', async (r) => { await new Promise(res => { failNow = res; }); await r.fulfill({ status: 500, json: {} }); });
+  await page.evaluate(() => { location.hash = '#/admin/users'; });
+  await expect.poll(() => !!failNow).toBe(true);
+  await page.evaluate(() => { location.hash = '#/admin/brand'; });
+  await page.getByLabel('Name der Seite').fill('Getippt');
+  const failed = page.waitForResponse(r => r.url().endsWith('/api/v1/users'));
+  failNow();
+  await (await failed).finished();
+  await page.evaluate(() => new Promise(res => { setTimeout(res, 100); }));
+  await expect(page.getByLabel('Name der Seite')).toHaveValue('Getippt');
+  await page.unroute('**/api/v1/users');
   await page.getByLabel('Akzentfarbe hell').fill('#ffff00');
   const brandForm = page.locator('form').filter({ has: page.getByLabel('Name der Seite') });
   await brandForm.getByRole('button', { name: 'Speichern' }).click();
@@ -390,6 +446,18 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
   await expect(page.getByRole('button', { name: 'Logo entfernen' })).toHaveCount(0);
   await expect(page.getByLabel('Akzentfarbe dunkel')).toHaveValue('#a9a3ff');
+  // a chosen logo is an unsaved change, too: "Speichern" uploads it and goes on
+  await page.locator('form').filter({ has: page.getByLabel('Name der Seite') }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await page.getByLabel('Logo', { exact: true }).setInputFiles('web/public/icons/icon-192.png');
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png/);
+  await page.locator('main').getByRole('link', { name: 'Aussehen', exact: true }).click(); // the menu carries the new name now
+  await page.getByRole('button', { name: 'Logo entfernen' }).click();
+  await dlg.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /icons\/icon\.svg/);
   await page.getByLabel('Akzentfarbe dunkel').fill('');
   await page.getByLabel('Name der Seite').fill('');
   await page.getByLabel('Akzentfarbe hell').fill('');

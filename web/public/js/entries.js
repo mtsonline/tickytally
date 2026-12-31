@@ -1,11 +1,11 @@
 // Entries of a list: form, table, cards, summary.
-import { main } from './state.js?v=0.9.0';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.9.0';
-import { post, put, del } from './api.js?v=0.9.0';
-import { t, lang, errText } from './i18n.js?v=0.9.0';
-import { showError, formError, errBox } from './page.js?v=0.9.0';
-import { confirmDialog } from './forms.js?v=0.9.0';
-import { fmtDuration, valueText, inputFor, readValues } from './lists.js?v=0.9.0';
+import { main } from './state.js?v=0.10.0';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.10.0';
+import { post, put, del } from './api.js?v=0.10.0';
+import { t, lang, errText } from './i18n.js?v=0.10.0';
+import { showError, formError, errBox } from './page.js?v=0.10.0';
+import { confirmDialog } from './forms.js?v=0.10.0';
+import { fmtDuration, valueText, inputFor, readValues } from './lists.js?v=0.10.0';
 
 export function entryForm(list, entry, onDone, opts = {}) {
   const inputs = list.columns.map(c => inputFor(c, entry ? entry.values[c.id] : undefined));
