@@ -30,7 +30,7 @@ if (process.argv[2] === '--check') {
   if (missing.length) console.error(`sw.js: ${missing.join(', ')} not in SHELL (run node tools/release.mjs ${current})`);
   const later = scripts.filter(f => !readFileSync(join(pub, 'index.html'), 'utf8').includes(`"js/${f}?v=${current}"`));
   if (later.length) console.error(`index.html: ${later.join(', ')} not preloaded (run node tools/release.mjs ${current})`);
-  const plain = scripts.filter(f => readFileSync(join(pub, 'js', f), 'utf8').match(/from\s+'\.[^']*'/g)?.some(x => !x.endsWith(`.js?v=${current}'`)));
+  const plain = scripts.filter(f => readFileSync(join(pub, 'js', f), 'utf8').match(/from\s+(['"])\.[^'"]*\1/g)?.some(x => !x.slice(0, -1).endsWith(`.js?v=${current}`)));
   if (plain.length) console.error(`${plain.join(', ')}: import without ?v=${current} (run node tools/release.mjs ${current})`);
   process.exit(wrong.length || missing.length || later.length || plain.length ? 1 : 0);
 }
