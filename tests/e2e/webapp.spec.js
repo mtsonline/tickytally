@@ -22,7 +22,9 @@ async function walk(page, name) {
       const form = document.querySelector('.formbar')?.getBoundingClientRect();
       const top = Math.max(document.querySelector('.topbar').getBoundingClientRect().bottom, form && form.top < innerHeight / 3 ? form.bottom : 0);
       const bottom = document.querySelector('.tabbar').getBoundingClientRect().top;
-      return b.top < top - 1 || b.bottom > bottom + 1 ? `covered (${Math.round(b.top)} to ${Math.round(b.bottom)}, free ${Math.round(top)} to ${Math.round(bottom)}): ${e.outerHTML.slice(0, 120)}` : null;
+      // a text box of several lines: the browser brings the line with the cursor into view, not always the whole box
+      const end = e.tagName === 'TEXTAREA' ? Math.min(b.bottom, b.top + 44) : b.bottom;
+      return b.top < top - 1 || end > bottom + 1 ? `covered (${Math.round(b.top)} to ${Math.round(b.bottom)}, free ${Math.round(top)} to ${Math.round(bottom)}): ${e.outerHTML.slice(0, 120)}` : null;
     });
     expect(bad, name).toBeNull();
   }
