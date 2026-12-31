@@ -422,10 +422,44 @@ func TestDirectoryReplacedEntry(t *testing.T) {
 	if !locked("carla") {
 		t.Fatal("carla is not locked")
 	}
-	if r := sync(carla2); r.Counts["linked"] != 1 || r.Counts["enabled"] != 1 || locked("carla") {
-		t.Fatalf("linked later: %+v", r)
+	// it may be somebody else with the address: the account stays locked and unlinked, by address and by user name
+	byName := carla2[0]
+	byName.Email, byName.Username = "other@example.com", "carla"
+	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET username='carla' WHERE email='carla@example.com'`); err != nil {
+		t.Fatal(err)
 	}
+	for _, x := range []directory.Entry{carla2[0], byName} {
+		who := []directory.Entry{x, old[0]}
+		if r := sync(who); r.Counts["held"] != 1 || r.Counts["linked"]+r.Counts["created"] != 0 || !slices.Contains(r.Notes, "locked:carla@example.com") {
+			t.Fatalf("a new entry at a locked account: %+v", r)
+		}
+		stable("carla", true, who)
+	}
+	if n := e.count(t, `SELECT count(*) FROM user_identities WHERE subject='c-new'`); n != 0 {
+		t.Fatal("the locked account was linked to the new entry")
+	}
+	// the entry it was locked for still gets it back
+	if r := sync(append(slices.Clone(carla2), carla[0])); r.Counts["enabled"] != 1 || locked("carla") {
+		t.Fatalf("the old entry back: %+v", r)
+	}
+	sync(old)
+	// an admin says that it is the same person: linked by the next run
+	var id int64
+	if err := e.pool.QueryRow(t.Context(), `SELECT id FROM users WHERE email='carla@example.com'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	a.must("PUT", fmt.Sprintf("/users/%d", id), map[string]any{"name": "carla", "disabled": false}, nil, 200)
+	sync(carla2)
 	stable("carla", false, carla2)
+
+	// disabled in the directory while a new entry comes in the same run: not handed over
+	if r := sync([]directory.Entry{old[0], {Subject: "b-3", Email: "bert@example.com", Name: "bert"}, carla2[0]}, "old"); r.Counts["held"] != 1 || !locked("bert") {
+		t.Fatalf("disabled and a new entry: %+v", r)
+	}
+	if r := sync(append([]directory.Entry{{Subject: "b-3", Email: "bert@example.com", Name: "bert"}}, carla2[0])); r.Counts["enabled"] != 0 || !locked("bert") {
+		t.Fatalf("the disabled entry gone: %+v", r)
+	}
+	sync(carla2)
 
 	// an entry disabled in the directory locks, also beside an enabled one
 	both := append(slices.Clone(carla2), carla[0])

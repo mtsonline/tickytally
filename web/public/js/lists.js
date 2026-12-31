@@ -1,7 +1,7 @@
 // What several list views share: states and texts of a list, input fields and values of columns.
-import { state } from './state.js?v=0.11.4';
-import { h, field, uid } from './dom.js?v=0.11.4';
-import { t, tx, lang, fmtDate } from './i18n.js?v=0.11.4';
+import { state } from './state.js?v=0.11.5';
+import { h, field, uid } from './dom.js?v=0.11.5';
+import { t, tx, lang, fmtDate } from './i18n.js?v=0.11.5';
 
 export const groupLabel = (g) => g.private ? `${g.name} (${t('groups.private')})` : g.name;
 

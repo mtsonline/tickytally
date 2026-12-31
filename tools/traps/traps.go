@@ -364,6 +364,13 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestDirectoryReplacedEntry$",
 	},
 	{
+		ID: "ldap.handover", About: "a new directory entry with the address of a locked person gets their account",
+		File: "internal/directory/sync.go",
+		Old:  "\tcase held[uid]:\n",
+		New:  "\tcase held[uid] && false:\n",
+		Pkg:  srv, Tests: "^TestDirectoryReplacedEntry$",
+	},
+	{
 		ID: "ldap.group-rename", About: "a group from the directory can be renamed by hand",
 		File: "internal/auth/admin.go",
 		Old:  "if e := tx.QueryRow(ctx, `SELECT `+syncedGroup+` FROM groups g WHERE g.id=$1 AND g.name <> $2`, id, name).Scan(&synced); e == nil && synced {",
