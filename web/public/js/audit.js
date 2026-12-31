@@ -1,10 +1,10 @@
 // Change log and sent mails.
-import { state } from './state.js?v=0.11.2';
-import { h, field, announce, uid } from './dom.js?v=0.11.2';
-import { get, ApiError } from './api.js?v=0.11.2';
-import { t, lang, fmtDate, dayStart } from './i18n.js?v=0.11.2';
-import { page, formError, errBox } from './page.js?v=0.11.2';
-import { loginView } from './login.js?v=0.11.2';
+import { state } from './state.js?v=0.11.3';
+import { h, field, announce, uid } from './dom.js?v=0.11.3';
+import { get, ApiError } from './api.js?v=0.11.3';
+import { t, lang, fmtDate, dayStart } from './i18n.js?v=0.11.3';
+import { page, formError, errBox } from './page.js?v=0.11.3';
+import { loginView } from './login.js?v=0.11.3';
 
 /** Areas of the filter: the first part of the action keys (texts audit.area.*). */
 const AUDIT_AREAS = ['apikey', 'audit', 'branding', 'comment', 'date', 'directory', 'entry', 'group', 'item', 'list', 'login_settings', 'mail_log', 'mailtpl', 'mygroup', 'passkey', 'push_urgency', 'retention', 'role', 'session_days', 'template', 'user'];
