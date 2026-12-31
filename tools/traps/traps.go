@@ -331,9 +331,23 @@ var traps = []trap{
 	{
 		ID: "ldap.reenable", About: "an account the admin disabled is enabled again by the sync",
 		File: "internal/directory/sync.go",
-		Old:  "if l.disabled && l.syncDisabled && !off {",
-		New:  "if l.disabled && !off {",
+		Old:  "AND provider=$2 AND sync_disabled`, l.uid",
+		New:  "AND provider=$2`, l.uid",
 		Pkg:  srv, Tests: "^TestDirectorySync$",
+	},
+	{
+		ID: "ldap.admin-lock", About: "the sync takes back the lock of an admin on an account it had locked before",
+		File: "internal/auth/admin.go",
+		Old:  "AND (u.disabled_at IS NOT NULL) <> $2`",
+		New:  "AND (u.disabled_at IS NOT NULL) <> $2 AND false`",
+		Pkg:  srv, Tests: "^TestDirectoryKeepsAdminLock$",
+	},
+	{
+		ID: "ldap.older-lock", About: "the sync takes over, and later back, a lock an admin set before",
+		File: "internal/directory/sync.go",
+		Old:  "disabled_at=now() WHERE id=$1 AND disabled_at IS NULL`, uid)",
+		New:  "disabled_at=coalesce(disabled_at, now()) WHERE id=$1`, uid)",
+		Pkg:  srv, Tests: "^TestDirectoryKeepsAdminLock$",
 	},
 	{
 		ID: "ldap.group-rename", About: "a group from the directory can be renamed by hand",

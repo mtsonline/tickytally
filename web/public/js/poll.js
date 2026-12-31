@@ -1,15 +1,15 @@
 // Polls: votes, ballot papers, result.
-import { state } from './state.js?v=0.11.1';
-import { h, field, setFieldError, announce } from './dom.js?v=0.11.1';
-import { put, del, ApiError } from './api.js?v=0.11.1';
-import { t, errText } from './i18n.js?v=0.11.1';
-import { page, formError, errBox } from './page.js?v=0.11.1';
-import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.1';
-import { loginForm } from './login.js?v=0.11.1';
-import { listStatus, personName, numberItems, shownTitle } from './lists.js?v=0.11.1';
-import { pollDialog } from './points.js?v=0.11.1';
-import { listActions } from './list-actions.js?v=0.11.1';
-import { bestBall, pollChart, pollResult } from './charts.js?v=0.11.1';
+import { state } from './state.js?v=0.11.2';
+import { h, field, setFieldError, announce } from './dom.js?v=0.11.2';
+import { put, del, ApiError } from './api.js?v=0.11.2';
+import { t, errText } from './i18n.js?v=0.11.2';
+import { page, formError, errBox } from './page.js?v=0.11.2';
+import { confirmDialog, savedView, viewSwitch } from './forms.js?v=0.11.2';
+import { loginForm } from './login.js?v=0.11.2';
+import { listStatus, personName, numberItems, shownTitle } from './lists.js?v=0.11.2';
+import { pollDialog } from './points.js?v=0.11.2';
+import { listActions } from './list-actions.js?v=0.11.2';
+import { bestBall, pollChart, pollResult } from './charts.js?v=0.11.2';
 
 /** Ranking or points: the own vote as one form, sent at once. */
 function ballotForm(v, reload) {

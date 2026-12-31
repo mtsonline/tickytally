@@ -172,9 +172,8 @@ func (s *Service) run(ctx context.Context, actor int64, preview, force bool) (*R
 }
 
 type linked struct {
-	uid          int64
-	disabled     bool // the account is disabled
-	syncDisabled bool // ... by the sync
+	uid      int64
+	disabled bool // the account is disabled
 }
 
 // keep are the administrators the sync leaves alone, and their groups.
@@ -242,7 +241,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 		off[d] = true
 	}
 	// the accounts linked to the directory
-	rows, err := tx.Query(ctx, `SELECT i.subject, u.id, u.disabled_at IS NOT NULL, i.sync_disabled FROM user_identities i JOIN users u ON u.id=i.user_id
+	rows, err := tx.Query(ctx, `SELECT i.subject, u.id, u.disabled_at IS NOT NULL FROM user_identities i JOIN users u ON u.id=i.user_id
 		WHERE i.provider=$1 AND u.kind <> 'deleted'`, Provider)
 	if err != nil {
 		return err
@@ -251,7 +250,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 	for rows.Next() {
 		var sub string
 		var l linked
-		if err := rows.Scan(&sub, &l.uid, &l.disabled, &l.syncDisabled); err != nil {
+		if err := rows.Scan(&sub, &l.uid, &l.disabled); err != nil {
 			rows.Close()
 			return err
 		}
@@ -298,10 +297,9 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 		}
 	}
 	for _, uid := range toDisable {
-		if err := disable(ctx, tx, uid); err != nil {
+		if err := disable(ctx, tx, uid, c); err != nil {
 			return err
 		}
-		c["disabled"]++
 	}
 	if st.GroupMode != "none" {
 		if err := syncGroups(ctx, tx, members, names, k, rep); err != nil {
@@ -311,10 +309,14 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, st Settings, entries []E
 	return nil
 }
 
-func disable(ctx context.Context, tx pgx.Tx, uid int64) error {
-	if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at = coalesce(disabled_at, now()) WHERE id=$1;`, uid); err != nil {
+// disable locks an account and remembers that the sync did it. An account that
+// is locked already stays the decision of the admin.
+func disable(ctx context.Context, tx pgx.Tx, uid int64, counts map[string]int) error {
+	tag, err := tx.Exec(ctx, `UPDATE users SET disabled_at=now() WHERE id=$1 AND disabled_at IS NULL`, uid)
+	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	counts["disabled"]++
 	if _, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=true WHERE user_id=$1 AND provider=$2`, uid, Provider); err != nil {
 		return err
 	}
@@ -389,11 +391,15 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 			c["updated"]++
 		}
 		// back in the directory: an account the sync disabled is enabled again
-		if l.disabled && l.syncDisabled && !off {
-			if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at=NULL WHERE id=$1;`, l.uid); err != nil {
+		if l.disabled && !off {
+			tag, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=false WHERE user_id=$1 AND provider=$2 AND sync_disabled`, l.uid, Provider)
+			if err != nil {
 				return 0, err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE user_identities SET sync_disabled=false WHERE user_id=$1 AND provider=$2`, l.uid, Provider); err != nil {
+			if tag.RowsAffected() == 0 { // locked by an admin
+				return l.uid, nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at=NULL WHERE id=$1`, l.uid); err != nil {
 				return 0, err
 			}
 			if err := audit.Log(ctx, tx, 0, "user.enable", "user", l.uid, nil, map[string]any{"via": "directory"}); err != nil {
@@ -440,10 +446,9 @@ func (s *Service) findAccount(ctx context.Context, tx pgx.Tx, st Settings, e Ent
 		return 0, err
 	}
 	if off && !slices.Contains(k.users, uid) {
-		if err := disable(ctx, tx, uid); err != nil {
+		if err := disable(ctx, tx, uid, c); err != nil {
 			return 0, err
 		}
-		c["disabled"]++
 	}
 	return uid, nil
 }

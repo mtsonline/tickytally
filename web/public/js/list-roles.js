@@ -1,12 +1,12 @@
 // Roles of a list and its QR code.
-import { state, permLabel } from './state.js?v=0.11.1';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.1';
-import { get, post, put, del } from './api.js?v=0.11.1';
-import { t } from './i18n.js?v=0.11.1';
-import { page, formError, errBox } from './page.js?v=0.11.1';
-import { formDialog, confirmDialog, suggest } from './forms.js?v=0.11.1';
-import { loginView } from './login.js?v=0.11.1';
-import { groupLabel, roleName, joinURL } from './lists.js?v=0.11.1';
+import { state, permLabel } from './state.js?v=0.11.2';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.2';
+import { get, post, put, del } from './api.js?v=0.11.2';
+import { t } from './i18n.js?v=0.11.2';
+import { page, formError, errBox } from './page.js?v=0.11.2';
+import { formDialog, confirmDialog, suggest } from './forms.js?v=0.11.2';
+import { loginView } from './login.js?v=0.11.2';
+import { groupLabel, roleName, joinURL } from './lists.js?v=0.11.2';
 
 // QR code of a list with sharing, mail, print and download (for those who manage it)
 export async function listQR(id) {
