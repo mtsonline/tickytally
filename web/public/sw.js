@@ -1,12 +1,13 @@
 // Service Worker: App-Dateien offline bereithalten und Updates selbst übernehmen.
 // Strategie wie im Notenscanner: zuerst aus dem Netz (immer aktuell), offline aus dem Speicher.
 // Die API (/api/) und Kalender-Abos (/cal/) werden nie zwischengespeichert. VERSION und SCRIPTS setzt tools/release.mjs.
-const VERSION = 'tickytally-v0.8.1';
-const SCRIPTS = ['js/admin-login.js', 'js/admin.js', 'js/api.js', 'js/app.js', 'js/audit.js', 'js/charts.js',
-  'js/checklist.js', 'js/chrome.js', 'js/dates.js', 'js/dom.js', 'js/entries.js', 'js/fill.js', 'js/forms.js',
-  'js/groups.js', 'js/help.js', 'js/home.js', 'js/i18n.js', 'js/list-actions.js', 'js/list-form.js', 'js/list-roles.js',
-  'js/list.js', 'js/lists.js', 'js/login.js', 'js/notify.js', 'js/page.js', 'js/passkey.js', 'js/points.js',
-  'js/poll.js', 'js/profile.js', 'js/questions.js', 'js/review.js', 'js/state.js'];
+const VERSION = 'tickytally-v0.9.0';
+const SCRIPTS = ['js/admin-login.js', 'js/admin-people.js', 'js/admin-settings.js', 'js/admin.js', 'js/api.js',
+  'js/app.js', 'js/audit.js', 'js/charts.js', 'js/checklist.js', 'js/chrome.js', 'js/dates.js', 'js/dom.js',
+  'js/entries.js', 'js/fill.js', 'js/forms.js', 'js/groups.js', 'js/help.js', 'js/home.js', 'js/i18n.js',
+  'js/list-actions.js', 'js/list-form.js', 'js/list-roles.js', 'js/list.js', 'js/lists.js', 'js/login.js',
+  'js/notify.js', 'js/page.js', 'js/passkey.js', 'js/points.js', 'js/poll.js', 'js/profile.js', 'js/questions.js',
+  'js/review.js', 'js/state.js'];
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', ...SCRIPTS,
   'i18n/de.json', 'i18n/en.json', 'icons/icon.svg', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

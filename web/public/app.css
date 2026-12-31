@@ -55,7 +55,7 @@ dialog.drawer:not([open]) { display: none; }
 #nav a, #nav .linklike { display: flex; align-items: center; width: 100%; min-height: 48px; padding: .4rem .7rem; border-radius: 12px;
   color: var(--text); font: inherit; font-weight: 600; text-decoration: none; text-align: left; }
 #nav a:hover, #nav .linklike:hover { background: var(--surface-2); }
-#nav a[aria-current="page"] { font-weight: 800; text-decoration: underline; text-decoration-thickness: 3px; }
+#nav a[aria-current] { font-weight: 800; text-decoration: underline; text-decoration-thickness: 3px; }
 /* "New list": opens the list types; the arrow shows open or closed (not part of the name) */
 #nav .disclosure { justify-content: space-between; }
 #nav .disclosure::after { content: "▸" / ""; font-size: .9em; }

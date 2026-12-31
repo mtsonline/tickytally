@@ -1,10 +1,10 @@
 // Everything around the page: name and logo, menu, app view, installing, connection, updates.
-import { APP_VERSION, state, main } from './state.js?v=0.8.1';
-import { h, announce, dialog, uid } from './dom.js?v=0.8.1';
-import { get, post } from './api.js?v=0.8.1';
-import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.8.1';
-import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.8.1';
-import { creatableTypes, newLabel } from './lists.js?v=0.8.1';
+import { APP_VERSION, state, main } from './state.js?v=0.9.0';
+import { h, announce, dialog, uid } from './dom.js?v=0.9.0';
+import { get, post } from './api.js?v=0.9.0';
+import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.9.0';
+import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.9.0';
+import { creatableTypes, newLabel } from './lists.js?v=0.9.0';
 
 /** Shows the name, logo and browser colour set by admins. */
 export function applyBrand() {
@@ -88,7 +88,7 @@ export function setupMenu() {
   const open = () => {
     if (dlg.open) return;
     dlg.showModal(); btn.setAttribute('aria-expanded', 'true');
-    (dlg.querySelector('#nav [aria-current="page"]') || dlg.querySelector('#nav a, #nav button'))?.focus();
+    (dlg.querySelector('#nav [aria-current]') || dlg.querySelector('#nav a, #nav button'))?.focus();
   };
   const close = () => { if (dlg.open) dlg.close(); };
   dlg.addEventListener('close', () => { btn.setAttribute('aria-expanded', 'false'); if (!dlg.dataset.nav) btn.focus(); delete dlg.dataset.nav; });

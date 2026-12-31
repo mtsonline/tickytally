@@ -36,7 +36,7 @@ test('app view on 320 px: the bars never cover what has the focus', async ({ pag
   await loginAgain(page, admin);
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(page.getByRole('navigation', { name: 'Bereiche' })).toBeVisible();
-  for (const at of ['', 'lists', 'groups', 'profile', 'admin', 'audit', 'help', 'about', 'new/signup', 'new/checklist', 'new/dates', 'new/survey']) {
+  for (const at of ['', 'lists', 'groups', 'profile', 'admin', 'admin/users', 'admin/login', 'admin/directory', 'admin/audit', 'audit', 'help', 'about', 'new/signup', 'new/checklist', 'new/dates', 'new/survey']) {
     await page.goto(`/#/${at}`);
     // not toBeFocused(): Tab may have left the page for the browser
     await expect.poll(() => page.evaluate(() => document.activeElement.tagName), at).toBe('H1');

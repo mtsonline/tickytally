@@ -1,10 +1,10 @@
 // Change log and sent mails.
-import { state } from './state.js?v=0.8.1';
-import { h, field, announce, uid } from './dom.js?v=0.8.1';
-import { get, ApiError } from './api.js?v=0.8.1';
-import { t, lang, fmtDate, fromZoneInput } from './i18n.js?v=0.8.1';
-import { page, formError, errBox } from './page.js?v=0.8.1';
-import { loginView } from './login.js?v=0.8.1';
+import { state } from './state.js?v=0.9.0';
+import { h, field, announce, uid } from './dom.js?v=0.9.0';
+import { get, ApiError } from './api.js?v=0.9.0';
+import { t, lang, fmtDate, fromZoneInput } from './i18n.js?v=0.9.0';
+import { page, formError, errBox } from './page.js?v=0.9.0';
+import { loginView } from './login.js?v=0.9.0';
 
 /** Areas of the filter: the first part of the action keys (texts audit.area.*). */
 const AUDIT_AREAS = ['apikey', 'audit', 'branding', 'comment', 'date', 'directory', 'entry', 'group', 'item', 'list', 'login_settings', 'mail_log', 'mailtpl', 'mygroup', 'passkey', 'push_urgency', 'retention', 'role', 'session_days', 'template', 'user'];
@@ -52,10 +52,9 @@ async function auditCSV(q, err) {
 
 /**
  * The change log and the sent mails (permission core.audit.read). Nothing is loaded before
- * "Show", because every look into the log is recorded. hl: level of the two sub-headings.
+ * "Show", because every look into the log is recorded.
  */
-export function auditPanel(hl) {
-  const tag = `h${hl}`;
+export function auditPanel() {
   // changes
   const from = h('input', { type: 'date' }), to = h('input', { type: 'date' });
   const email = h('input', { type: 'email', autocomplete: 'off', maxlength: '320' });
@@ -122,7 +121,7 @@ export function auditPanel(hl) {
       if (more && first.length) first[0].querySelector('button')?.focus(); // keep the place: on the first new row
     } catch (e) { formError(err, e); }
   };
-  const changes = h('section', {}, h(tag, {}, t('audit.changes')), h('p', { class: 'help' }, t('audit.help')),
+  const changes = h('section', {}, h('h2', {}, t('audit.changes')), h('p', { class: 'help' }, t('audit.help')),
     h('form', { class: 'audit-filter', novalidate: true, onsubmit: (ev) => { ev.preventDefault(); load(false); } },
       field(t('audit.from'), from), field(t('audit.to'), to), field(t('audit.person'), email), field(t('audit.list'), listQ), field(t('audit.area'), area), err,
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('audit.show')),
@@ -164,7 +163,7 @@ export function auditPanel(hl) {
       if (more && added.length) { added[0].tabIndex = -1; added[0].focus(); }
     } catch (e) { formError(mErr, e); }
   };
-  const mails = h('section', {}, h(tag, {}, t('audit.mails')), h('p', { class: 'help' }, t('audit.mails_help')),
+  const mails = h('section', {}, h('h2', {}, t('audit.mails')), h('p', { class: 'help' }, t('audit.mails_help')),
     h('form', { class: 'audit-filter', novalidate: true, onsubmit: (ev) => { ev.preventDefault(); mLoad(false); } },
       field(t('audit.from'), mFrom), field(t('audit.to'), mTo), field(t('audit.search'), mq), mErr,
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('audit.show')))),
@@ -176,5 +175,5 @@ export function auditPanel(hl) {
 export function auditView() {
   if (!state.me) return loginView();
   if (!state.perms.includes('core.audit.read')) return page(t('error.title'), h('p', { role: 'alert' }, t('err.forbidden')));
-  page(t('audit.title'), ...auditPanel(2));
+  page(t('audit.title'), ...auditPanel());
 }

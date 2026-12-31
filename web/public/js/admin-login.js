@@ -1,12 +1,13 @@
 // Administration: logging in and the directory.
-import { state } from './state.js?v=0.8.1';
-import { h, field, announce } from './dom.js?v=0.8.1';
-import { get, post, put } from './api.js?v=0.8.1';
-import { t, fmtDate } from './i18n.js?v=0.8.1';
-import { formError, errBox } from './page.js?v=0.8.1';
+import { state } from './state.js?v=0.9.0';
+import { h, field } from './dom.js?v=0.9.0';
+import { get, post, put } from './api.js?v=0.9.0';
+import { t, fmtDate } from './i18n.js?v=0.9.0';
+import { formError } from './page.js?v=0.9.0';
+import { settingsForm } from './forms.js?v=0.9.0';
 
 /** Admin: sync of people and groups from a directory (LDAP), with preview, run and the newest runs. */
-export function directoryPart(ds, runs) {
+export function directoryPart(again, ds, runs) {
   const text = (v, o = {}) => h('input', { type: 'text', value: v ?? '', autocomplete: 'off', spellcheck: false, ...o });
   const check = (v) => h('input', { type: 'checkbox', checked: !!v });
   const num = (v, min, max) => h('input', { type: 'number', inputmode: 'numeric', min: String(min), max: String(max), value: String(v) });
@@ -29,7 +30,7 @@ export function directoryPart(ds, runs) {
     for (const [k, el] of Object.entries(f)) b[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
     return b;
   };
-  const err = errBox();
+  let err;
   const result = h('div', { role: 'status' });
   const counts = (c) => Object.entries(c || {}).filter(([, n]) => n).map(([k, n]) => `${t('directory.count_' + k)}: ${n}`).join(', ');
   const show = (r) => {
@@ -44,7 +45,6 @@ export function directoryPart(ds, runs) {
       if (!preview) renderRuns(await get('/directory/runs'));
     } catch (e) { formError(err, e); }
   };
-  const save = async () => { await put('/directory', body()); f.bind_password.value = ''; };
   const pwHelp = ds.password_env ? t('directory.password_env') : ds.password_set ? t('loginset.secret_set') : t('directory.password_help');
   const when = (x) => x ? fmtDate(x) : '';
   const runRows = (rs) => rs.map(r => h('li', {}, `${when(r.started_at)}: ${t('directory.status_' + r.status)}`, r.message ? ` ${t(r.message)}` : '',
@@ -52,10 +52,7 @@ export function directoryPart(ds, runs) {
   const runBox = h('div', {});
   const renderRuns = (rs) => runBox.replaceChildren(rs.length ? h('ul', {}, runRows(rs)) : h('p', { class: 'muted' }, t('directory.no_runs')));
   renderRuns(runs);
-  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
-    ev.preventDefault();
-    try { await save(); formError(err, null); announce(t('saved')); } catch (e) { formError(err, e); }
-  } }, h('p', { class: 'help' }, t('directory.help')),
+  const form = settingsForm([h('p', { class: 'help' }, t('directory.help')),
     field(t('directory.enabled'), f.enabled, { help: t('directory.enabled_help') }),
     h('fieldset', {}, h('legend', {}, t('directory.connection')),
       ds.url_missing ? h('p', { class: 'notice' }, t('err.ldap_env_url')) : null,
@@ -76,16 +73,18 @@ export function directoryPart(ds, runs) {
       field(t('directory.group_base_dn'), f.group_base_dn, { help: t('directory.group_base_help') }),
       field(t('directory.group_filter'), f.group_filter), field(t('directory.group_member_attr'), f.group_member_attr),
       field(t('directory.group_name_attr'), f.group_name_attr)),
-    field(t('directory.interval'), f.interval_minutes, { help: t('directory.interval_help') }),
-    err, h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')),
-      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await save(); await run(true); } catch (e) { formError(err, e); } } }, t('directory.preview')),
-      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await save(); await run(false); } catch (e) { formError(err, e); } } }, t('directory.run'))),
-    result);
-  return [form, h('h3', {}, t('directory.runs')), runBox];
+    field(t('directory.interval'), f.interval_minutes, { help: t('directory.interval_help') })],
+  async () => { await put('/directory', body()); f.bind_password.value = ''; }, (save, box) => {
+    err = box;
+    const first = (preview) => async () => { if (await save(false)) await run(preview); };
+    return [h('button', { class: 'btn', type: 'button', onclick: first(true) }, t('directory.preview')),
+      h('button', { class: 'btn', type: 'button', onclick: first(false) }, t('directory.run'))];
+  });
+  return [form, result, h('h2', {}, t('directory.runs')), runBox];
 }
 
 /** Admin: labels of the login buttons, OpenID Connect and login through a reverse proxy. */
-export function loginSettingsForm(ls) {
+export function loginPart(again, ls) {
   const text = (v, o = {}) => h('input', { type: 'text', value: v || '', autocomplete: 'off', spellcheck: false, ...o });
   const check = (v) => h('input', { type: 'checkbox', checked: !!v });
   const newSel = (v) => h('select', {}, ['none', 'guest', 'user'].map(k => h('option', { value: k, selected: v === k }, t('loginset.new_' + k))));
@@ -120,18 +119,7 @@ export function loginSettingsForm(ls) {
     proxy_new_accounts: newSel(ls.proxy_new_accounts),
   };
   const secretHelp = ls.oidc_secret_env ? t('loginset.secret_env') : ls.oidc_secret_set ? t('loginset.secret_set') : t('loginset.secret_help');
-  const err = errBox();
-  return h('form', { novalidate: true, onsubmit: async (ev) => {
-    ev.preventDefault();
-    const body = {};
-    for (const [k, el] of Object.entries(f)) body[k] = el.type === 'checkbox' ? el.checked : el.value;
-    try {
-      await put('/login-settings', body);
-      f.oidc_client_secret.value = '';
-      state.site = await get('/site');
-      formError(err, null); announce(t('saved'));
-    } catch (e) { formError(err, e); }
-  } }, h('p', { class: 'help' }, t('loginset.help')),
+  return [settingsForm([h('p', { class: 'help' }, t('loginset.help')),
     h('fieldset', {}, h('legend', {}, t('loginset.buttons')),
       field(t('loginset.passkey_de'), f.passkey_label_de, { help: t('loginset.label_help') }), field(t('loginset.passkey_en'), f.passkey_label_en)),
     h('fieldset', {}, h('legend', {}, t('loginset.oidc')),
@@ -158,6 +146,12 @@ export function loginSettingsForm(ls) {
       field(t('loginset.proxy_header'), f.proxy_header), field(t('loginset.proxy_match'), f.proxy_match, { help: t('loginset.proxy_match_help') }),
       field(t('loginset.proxy_name_header'), f.proxy_name_header), field(t('loginset.proxy_email_header'), f.proxy_email_header, { help: t('loginset.proxy_email_header_help') }),
       field(t('loginset.proxy_email_domain'), f.proxy_email_domain, { help: t('loginset.proxy_email_domain_help') }),
-      field(t('loginset.proxy_new'), f.proxy_new_accounts)),
-    err, h('button', { class: 'btn primary', type: 'submit' }, t('save')));
+      field(t('loginset.proxy_new'), f.proxy_new_accounts))],
+  async () => {
+    const body = {};
+    for (const [k, el] of Object.entries(f)) body[k] = el.type === 'checkbox' ? el.checked : el.value;
+    await put('/login-settings', body);
+    f.oidc_client_secret.value = '';
+    state.site = await get('/site');
+  })];
 }

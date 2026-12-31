@@ -39,7 +39,15 @@ Version 0.8.1, Punkt 2, `app.js` aufgeteilt (am Verhalten ändert sich nichts):
 - Ladezeit gemessen (80 ms je Anfrage): mit HTTP/2 gleich schnell wie vorher (rund 0,4 s), mit HTTP/1.1 0,7 statt
   0,5 s. Caddy spricht HTTP/2 von selbst; ein eigener Reverse Proxy soll es eingeschaltet haben (README).
 
-Danach, in dieser Reihenfolge: 3 Verwaltung in eigene
-Seiten, 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen, 6 Serverteil ordnen.
-Automatische Sicherungen entfallen, die Server werden extern gesichert.
+Version 0.9.0, Punkt 3, Verwaltung in eigenen Seiten (keine Funktion entfällt):
+
+- `#/admin` ist eine Übersicht in vier Gruppen, jeder Bereich hat eine Seite `#/admin/<bereich>` und lädt nur, was er
+  braucht. Neuer Bereich: Eintrag in `AREAS` und `PARTS` (`admin.js`), Texte `admin.area.*`, Inhalt als `…Part()`.
+- `settingsForm` in `forms.js`: Formular, das an Ort und Stelle speichert. Wer mit ungespeicherten Änderungen weggeht,
+  wird gefragt (wie bei Listen); vorher gingen sie still verloren.
+- Logo hochladen oder entfernen verwirft getippte Namen und Farben nicht mehr.
+- `dataTable` in `forms.js` für Tabellen der Verwaltung. Tests: Helfer `adminArea()`.
+
+Danach, in dieser Reihenfolge: 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen,
+6 Serverteil ordnen. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0031.

@@ -1,8 +1,8 @@
 // Pages: the router, the main area, errors, and the question before leaving a form with changes.
-import { state, main } from './state.js?v=0.8.1';
-import { h, clearAnnouncement, dialog } from './dom.js?v=0.8.1';
-import { ApiError } from './api.js?v=0.8.1';
-import { t, errText } from './i18n.js?v=0.8.1';
+import { state, main } from './state.js?v=0.9.0';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.9.0';
+import { ApiError } from './api.js?v=0.9.0';
+import { t, errText } from './i18n.js?v=0.9.0';
 
 /** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
 export const views = { routes: [], login: null };
@@ -15,7 +15,10 @@ export const setTitle = () => {
 export function markCurrent() {
   const cur = location.hash || '#/';
   for (const a of document.querySelectorAll('#nav a, #tabbar a')) {
-    if (a.getAttribute('href') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    const href = a.getAttribute('href');
+    if (href === cur) a.setAttribute('aria-current', 'page');
+    else if (href === '#/admin' && cur.startsWith('#/admin/')) a.setAttribute('aria-current', 'true'); // one of its areas
+    else a.removeAttribute('aria-current');
   }
   // the current page is a new list: its type stays visible in the open "New list"
   const sub = document.getElementById('nav-new');
@@ -36,8 +39,10 @@ export async function route() {
       return;
     }
   }
-  page(t('notfound.title'), h('p', {}, t('notfound.text')));
+  notFound();
 }
+
+export const notFound = () => page(t('notfound.title'), h('p', {}, t('notfound.text')));
 
 // Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
 // tab or the app gets the browser's own question. A page registers its form with guardForm().
