@@ -1,10 +1,10 @@
 // Administration: people, groups and roles.
-import { state, permLabel } from './state.js?v=0.11.5';
-import { h, field, announce, uid } from './dom.js?v=0.11.5';
-import { post, put, del } from './api.js?v=0.11.5';
-import { t, tx, errText } from './i18n.js?v=0.11.5';
-import { formDialog, confirmDialog, dataTable } from './forms.js?v=0.11.5';
-import { roleName } from './lists.js?v=0.11.5';
+import { state, permLabel } from './state.js?v=0.11.6';
+import { h, field, announce, uid } from './dom.js?v=0.11.6';
+import { post, put, del } from './api.js?v=0.11.6';
+import { t, tx, errText } from './i18n.js?v=0.11.6';
+import { formDialog, confirmDialog, dataTable } from './forms.js?v=0.11.6';
+import { roleName } from './lists.js?v=0.11.6';
 
 /** The roles a person or a group can get, as checkboxes. */
 function roleChoice(roles, have) {

@@ -1,12 +1,12 @@
 // Questionnaire: answering page by page.
-import { state } from './state.js?v=0.11.5';
-import { h, field, setFieldError, announce } from './dom.js?v=0.11.5';
-import { get, put } from './api.js?v=0.11.5';
-import { t, errText } from './i18n.js?v=0.11.5';
-import { page } from './page.js?v=0.11.5';
-import { numberItems, shownTitle } from './lists.js?v=0.11.5';
-import { isChoiceKind, isValueKind, ansLabel, answersOf, myAnswers } from './points.js?v=0.11.5';
-import { requiredMark, sliderControl } from './questions.js?v=0.11.5';
+import { state } from './state.js?v=0.11.6';
+import { h, field, setFieldError, announce } from './dom.js?v=0.11.6';
+import { get, put } from './api.js?v=0.11.6';
+import { t, errText } from './i18n.js?v=0.11.6';
+import { page } from './page.js?v=0.11.6';
+import { numberItems, shownTitle } from './lists.js?v=0.11.6';
+import { isChoiceKind, isValueKind, ansLabel, answersOf, myAnswers } from './points.js?v=0.11.6';
+import { requiredMark, sliderControl } from './questions.js?v=0.11.6';
 
 /** The pages of a questionnaire: "New page" starts a page; with one_per_page every question is a page
  *  (a section goes with the question after it). */
