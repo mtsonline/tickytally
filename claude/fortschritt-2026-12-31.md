@@ -28,7 +28,18 @@ Version 0.8.0, Punkt 1, Geheimnisse verschlüsseln (Migration 0030, aus dem Serv
   beim Start.
 - Schlüssel wechseln oder verloren: README. Tests `TestSecrets…`, Fallen `secret.*`.
 
-Danach, in dieser Reihenfolge: 2 `app.js` je Ansicht aufteilen, 3 Verwaltung in eigene
+Version 0.8.1, Punkt 2, `app.js` aufgeteilt (am Verhalten ändert sich nichts):
+
+- 26 neue Dateien in `web/public/js/`, je Ansicht eine; die erste Zeile jeder Datei sagt, was darin steht. Gemeinsames:
+  `state.js` (Zustand, Version), `page.js` (Router, Seite, Fehler, Verlassen-Frage), `forms.js` (Dialoge, Bausteine),
+  `chrome.js` (Menü, App-Ansicht, Updates), `lists.js` und `points.js` (Texte und Dialoge der Listen).
+- Die Dateien importieren einander nie im Kreis. `page.js` kennt keine Ansicht: `app.js` trägt Adressen und
+  Anmeldeseite in `views` ein.
+- `tools/release.mjs` trägt neue Dateien selbst in `sw.js` (offline) und `index.html` (Vorabladen) ein, `--check` prüft das.
+- Ladezeit gemessen (80 ms je Anfrage): mit HTTP/2 gleich schnell wie vorher (rund 0,4 s), mit HTTP/1.1 0,7 statt
+  0,5 s. Caddy spricht HTTP/2 von selbst; ein eigener Reverse Proxy soll es eingeschaltet haben (README).
+
+Danach, in dieser Reihenfolge: 3 Verwaltung in eigene
 Seiten, 4 API-Schlüssel mit Ablaufdatum und „nur lesen“, 5 Übersicht über 500 Listen, 6 Serverteil ordnen.
 Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0031.

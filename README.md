@@ -114,7 +114,7 @@ wird beim ersten Start Administrator (nur solange es keinen gibt).
 - **Ohne eigenen Reverse Proxy:** Caddy holt das HTTPS-Zertifikat automatisch (Ports 80 und 443).
 - **Mit eigenem Reverse Proxy** (nginx, Apache, Traefik …): ihn für die Domain auf `http://127.0.0.1:8087`
   weiterleiten lassen (Port im Skript wählbar, `TT_PORT`), mit den Headern `Host` und `X-Forwarded-For`.
-  Passkeys brauchen HTTPS und einen Domainnamen.
+  Passkeys brauchen HTTPS und einen Domainnamen. HTTP/2 einschalten (nginx: `http2 on;`), damit die App schnell lädt.
 
 **Mailserver auf demselben Server** (z. B. Postfix): Im Container ist `localhost` der Container selbst.
 Das Skript fragt deshalb, ob der Mailserver hier läuft, und lässt dann seinen Namen (der zum Zertifikat
