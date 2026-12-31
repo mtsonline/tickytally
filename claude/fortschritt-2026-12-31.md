@@ -87,6 +87,9 @@ Version 0.11.2, LDAP-Abgleich und Sperren (Martin 13:27, Fehler aus dem Serverin
   gesperrt, Admins gaben es frei und sperrten es später selbst. Oder das Konto war schon gesperrt, als er es verknüpfte.
 - Bekannte Grenze: Hat der Abgleich ein Konto gesperrt, und Admins speichern es unverändert gesperrt, bleibt es seine Sperre.
 - Test `TestDirectoryKeepsAdminLock`, Fallen `ldap.admin-lock` und `ldap.older-lock`.
+
+Version 0.11.3, LDAP-Abgleich bei ersetzten Einträgen (Hinweis aus der Durchsicht von PR 99):
+
 - Eine Person kann mehrere Einträge im Verzeichnis haben (alter ersetzt durch neuen). Der Abgleich entscheidet einmal je
   Konto (`standing` in `sync.go`), nach dem Verknüpfen: Ein im Verzeichnis gesperrter Eintrag sperrt immer, ein fehlender
   nur, wenn kein anderer da ist. Vorher wurde so ein Konto abwechselnd gesperrt und freigegeben. Test

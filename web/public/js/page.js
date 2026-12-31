@@ -1,8 +1,8 @@
 // Pages: the router, the main area, errors, and the question before leaving a form with changes.
-import { state, main } from './state.js?v=0.11.2';
-import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.2';
-import { ApiError } from './api.js?v=0.11.2';
-import { t, errText } from './i18n.js?v=0.11.2';
+import { state, main } from './state.js?v=0.11.3';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.3';
+import { ApiError } from './api.js?v=0.11.3';
+import { t, errText } from './i18n.js?v=0.11.3';
 
 /** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
 export const views = { routes: [], login: null };

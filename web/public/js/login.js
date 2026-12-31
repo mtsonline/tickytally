@@ -1,13 +1,13 @@
 // Logging in: mail link, passkey, OpenID Connect, and the offers after it.
-import { APP_VERSION, state, main } from './state.js?v=0.11.2';
-import { h, field, setFieldError, announce } from './dom.js?v=0.11.2';
-import { get, post, ApiError } from './api.js?v=0.11.2';
-import { t, lang } from './i18n.js?v=0.11.2';
-import * as passkey from './passkey.js?v=0.11.2';
-import * as notify from './notify.js?v=0.11.2';
-import { route, page, formError, errBox } from './page.js?v=0.11.2';
-import { formDialog } from './forms.js?v=0.11.2';
-import { refreshMe } from './chrome.js?v=0.11.2';
+import { APP_VERSION, state, main } from './state.js?v=0.11.3';
+import { h, field, setFieldError, announce } from './dom.js?v=0.11.3';
+import { get, post, ApiError } from './api.js?v=0.11.3';
+import { t, lang } from './i18n.js?v=0.11.3';
+import * as passkey from './passkey.js?v=0.11.3';
+import * as notify from './notify.js?v=0.11.3';
+import { route, page, formError, errBox } from './page.js?v=0.11.3';
+import { formDialog } from './forms.js?v=0.11.3';
+import { refreshMe } from './chrome.js?v=0.11.3';
 
 export function loginForm({ list, invite, next } = {}) {
   const email = h('input', { type: 'email', autocomplete: 'email', name: 'email' });
