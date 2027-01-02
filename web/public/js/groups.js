@@ -1,11 +1,11 @@
 // Own groups.
-import { state } from './state.js?v=0.11.6';
-import { h, field, announce, uid } from './dom.js?v=0.11.6';
-import { get, post, put, del } from './api.js?v=0.11.6';
-import { t } from './i18n.js?v=0.11.6';
-import { page } from './page.js?v=0.11.6';
-import { formDialog, confirmDialog, suggest } from './forms.js?v=0.11.6';
-import { loginView } from './login.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, field, announce, uid } from './dom.js?v=0.11.7';
+import { get, post, put, del } from './api.js?v=0.11.7';
+import { t } from './i18n.js?v=0.11.7';
+import { page } from './page.js?v=0.11.7';
+import { formDialog, confirmDialog, suggest } from './forms.js?v=0.11.7';
+import { loginView } from './login.js?v=0.11.7';
 
 export async function groupsView() {
   if (!state.me) return loginView();

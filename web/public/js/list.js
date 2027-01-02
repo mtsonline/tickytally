@@ -1,17 +1,17 @@
 // One list: sign-up lists here, the other kinds in files of their own. Also the invitation link.
-import { state, main } from './state.js?v=0.11.6';
-import { h, announce, uid } from './dom.js?v=0.11.6';
-import { get, post } from './api.js?v=0.11.6';
-import { t, fmtDate } from './i18n.js?v=0.11.6';
-import { page } from './page.js?v=0.11.6';
-import { confirmDialog } from './forms.js?v=0.11.6';
-import { loginForm } from './login.js?v=0.11.6';
-import { listStatus, confirmedBadge, valueText, isItems } from './lists.js?v=0.11.6';
-import { listActions } from './list-actions.js?v=0.11.6';
-import { entryForm, entriesTable, summarySection, deleteEntry } from './entries.js?v=0.11.6';
-import { showDates } from './dates.js?v=0.11.6';
-import { showPoll } from './poll.js?v=0.11.6';
-import { showChecklist } from './checklist.js?v=0.11.6';
+import { state, main } from './state.js?v=0.11.7';
+import { h, announce, uid } from './dom.js?v=0.11.7';
+import { get, post } from './api.js?v=0.11.7';
+import { t, fmtDate } from './i18n.js?v=0.11.7';
+import { page } from './page.js?v=0.11.7';
+import { confirmDialog } from './forms.js?v=0.11.7';
+import { loginForm } from './login.js?v=0.11.7';
+import { listStatus, confirmedBadge, valueText, isItems } from './lists.js?v=0.11.7';
+import { listActions } from './list-actions.js?v=0.11.7';
+import { entryForm, entriesTable, summarySection, deleteEntry } from './entries.js?v=0.11.7';
+import { showDates } from './dates.js?v=0.11.7';
+import { showPoll } from './poll.js?v=0.11.7';
+import { showChecklist } from './checklist.js?v=0.11.7';
 
 export async function showList(id, editEntry) {
   const { list, entries, missing } = await get(`/lists/${id}/entries`);

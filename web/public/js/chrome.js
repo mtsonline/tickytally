@@ -1,10 +1,10 @@
 // Everything around the page: name and logo, menu, app view, installing, connection, updates.
-import { APP_VERSION, state, main } from './state.js?v=0.11.6';
-import { h, announce, dialog, uid } from './dom.js?v=0.11.6';
-import { get, post } from './api.js?v=0.11.6';
-import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.11.6';
-import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.11.6';
-import { creatableTypes, newLabel } from './lists.js?v=0.11.6';
+import { APP_VERSION, state, main } from './state.js?v=0.11.7';
+import { h, announce, dialog, uid } from './dom.js?v=0.11.7';
+import { get, post } from './api.js?v=0.11.7';
+import { t, tx, loadLang, lang, setZone } from './i18n.js?v=0.11.7';
+import { setTitle, markCurrent, route, update, hasUnsavedInput, applyUpdate } from './page.js?v=0.11.7';
+import { creatableTypes, newLabel } from './lists.js?v=0.11.7';
 
 /** Shows the name, logo and browser colour set by admins. */
 export function applyBrand() {
@@ -15,9 +15,9 @@ export function applyBrand() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', state.site.theme_color);
 }
 
-/** Loads the look again after an admin changed it. */
-export async function reloadBrand() {
-  state.site = await get('/site');
+/** Loads name, look and login buttons again after an admin changed them. They are saved: when this fails, they show with the next start. */
+export async function reloadSite() {
+  try { state.site = await get('/site'); } catch { return; }
   applyBrand();
   const css = document.getElementById('theme-css');
   css.href = `theme.css?t=${Date.now()}`;

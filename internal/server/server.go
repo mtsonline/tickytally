@@ -83,11 +83,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/push-urgency", s.user(s.savePushUrgency))
 	h("POST /api/v1/auth/logout", s.logout)
 	h("GET /api/v1/directory", s.user(s.getDirectory))
-	h("PUT /api/v1/directory", s.user(s.saveDirectory))
+	h("PUT /api/v1/directory", s.lasting(s.saveDirectory))
 	h("GET /api/v1/directory/runs", s.user(s.directoryRuns))
 	h("POST /api/v1/directory/run", s.user(s.directoryRun))
 	h("GET /api/v1/login-settings", s.user(s.getLoginSettings))
-	h("PUT /api/v1/login-settings", s.user(s.saveLoginSettings))
+	h("PUT /api/v1/login-settings", s.lasting(s.saveLoginSettings))
 	h("GET /api/v1/auth/oidc/start", s.limited(s.oidcStart))
 	h("GET /api/v1/auth/oidc/callback", s.limitedTokens(s.oidcCallback))
 	h("POST /api/v1/auth/proxy", s.limited(s.proxyLogin))
@@ -106,7 +106,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/v1/lists", s.user(s.createList))
 	h("GET /api/v1/lists/{id}", s.getList)
 	h("GET /api/v1/lists/{id}/qr.svg", s.listQR)
-	h("POST /api/v1/lists/{id}/invite", s.user(s.setInvite))
+	h("POST /api/v1/lists/{id}/invite", s.lasting(s.setInvite))
 	h("DELETE /api/v1/lists/{id}/invite", s.user(s.setInvite))
 	h("POST /api/v1/lists/{id}/join", s.user(s.joinList))
 	h("POST /api/v1/lists/{id}/remind", s.user(s.remindNow))
@@ -161,7 +161,7 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/v1/reviews/{token}/entries/{eid}", s.limitedTokens(s.reviewUpdate))
 	h("POST /api/v1/reviews/{token}/confirm", s.limitedTokens(s.reviewConfirm))
 	h("GET /api/v1/users", s.user(s.users))
-	h("POST /api/v1/users", s.user(s.saveUser))
+	h("POST /api/v1/users", s.lasting(s.saveUser))
 	h("PUT /api/v1/users/{uid}", s.user(s.saveUser))
 	h("POST /api/v1/users/{uid}/welcome", s.user(s.sendWelcome))
 	h("GET /api/v1/roles", s.user(s.roles))
@@ -280,7 +280,9 @@ func (s *Server) user(fn func(w http.ResponseWriter, r *http.Request, p *auth.Pr
 }
 
 // lasting requires a login that may create access that stays: an API key with
-// an end must not make a key, passkey, calendar link or device without one.
+// an end must not make a key, passkey, calendar link or device without one,
+// nor an invitation link or an account, or settle who gets accounts by
+// logging in or from the directory. (Members of own groups: SaveMyGroup.)
 func (s *Server) lasting(fn func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error) func(http.ResponseWriter, *http.Request) error {
 	return s.user(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 		if p.Expiring() {

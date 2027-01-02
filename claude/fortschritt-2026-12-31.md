@@ -111,5 +111,20 @@ Version 0.11.5, LDAP-Abgleich und neu vergebene Adressen (CodeRabbit zu PR 33 im
 - Offen: Für jemand anderen mit derselben Adresse legt der Abgleich kein Konto an, solange das alte sie hat; ein Admin
   kann die Adresse eines Kontos bisher nicht ändern.
 
+Version 0.11.7, übrige Funde von CodeRabbit (Martin 2.1.2027: „ja gerne“, alle beheben):
+
+- `sw.js`: Eine neue Version wird ganz installiert oder gar nicht (fehlende Datei, Seite einer anderen Version). Bisher wurde
+  eine unvollständige übernommen und die alte gelöscht, die App startete dann ohne Verbindung nicht. Die installierten Dateien
+  werden auch nicht mehr einzeln überschrieben.
+- `settingsForm`: Speichern läuft nacheinander. Vorher konnte „Speichern“ beim Verlassen von einem älteren, langsameren
+  überholt werden. Im Listenformular entstand so eine neue Liste doppelt; jetzt läuft immer nur ein Speichern (`list-form.js`).
+- Verwaltung: Eine verspätete Antwort eines früheren Besuchs ersetzt die Seite nicht (`visiting`). Wer noch tippt, während
+  die nächste Seite lädt, wird gefragt (`typedMeanwhile`). „Aussehen“ lädt seine Werte frisch.
+- Gespeichert bleibt gespeichert, auch wenn danach nur das Neuladen von Name und Aussehen scheitert (`reloadSite`).
+- API-Schlüssel mit Ablauf: auch keine Einladungs-Links, Konten, neuen Mitglieder eigener Gruppen (unbekannte Adressen bekommen ein
+  Konto; die Antwort ist für alle Adressen gleich) und keine Einstellungen zu Anmeldung und Verzeichnis. Weiter erlaubt:
+  Rollen und Sperren vorhandener Konten ändern und den eingerichteten LDAP-Abgleich starten. Falle `apikey.group-member`.
+- Offen: Andere Seiten (Listen, Profil) haben die Prüfung auf verspätete Antworten noch nicht.
+
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.

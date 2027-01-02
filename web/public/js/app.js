@@ -1,22 +1,22 @@
 // Tickytally: start and the pages of the app.
-import { state, main } from './state.js?v=0.11.6';
-import { get } from './api.js?v=0.11.6';
-import { loadLang } from './i18n.js?v=0.11.6';
-import * as notify from './notify.js?v=0.11.6';
-import { views, route, leave, markDirty, onHashChange, showError } from './page.js?v=0.11.6';
-import { applyBrand, refreshMe, renderChrome, setupMenu, setupOnline, registerSW } from './chrome.js?v=0.11.6';
-import { loginView, loginLink, offerPush } from './login.js?v=0.11.6';
-import { overview, home } from './home.js?v=0.11.6';
-import { showList, joinView } from './list.js?v=0.11.6';
-import { reviewView } from './review.js?v=0.11.6';
-import { fillView, doneView } from './fill.js?v=0.11.6';
-import { listQR, listRoles } from './list-roles.js?v=0.11.6';
-import { editList } from './list-form.js?v=0.11.6';
-import { helpView, aboutView } from './help.js?v=0.11.6';
-import { groupsView } from './groups.js?v=0.11.6';
-import { profile } from './profile.js?v=0.11.6';
-import { auditView } from './audit.js?v=0.11.6';
-import { adminView, adminArea } from './admin.js?v=0.11.6';
+import { state, main } from './state.js?v=0.11.7';
+import { get } from './api.js?v=0.11.7';
+import { loadLang } from './i18n.js?v=0.11.7';
+import * as notify from './notify.js?v=0.11.7';
+import { views, route, leave, markDirty, onHashChange, showError } from './page.js?v=0.11.7';
+import { applyBrand, refreshMe, renderChrome, setupMenu, setupOnline, registerSW } from './chrome.js?v=0.11.7';
+import { loginView, loginLink, offerPush } from './login.js?v=0.11.7';
+import { overview, home } from './home.js?v=0.11.7';
+import { showList, joinView } from './list.js?v=0.11.7';
+import { reviewView } from './review.js?v=0.11.7';
+import { fillView, doneView } from './fill.js?v=0.11.7';
+import { listQR, listRoles } from './list-roles.js?v=0.11.7';
+import { editList } from './list-form.js?v=0.11.7';
+import { helpView, aboutView } from './help.js?v=0.11.7';
+import { groupsView } from './groups.js?v=0.11.7';
+import { profile } from './profile.js?v=0.11.7';
+import { auditView } from './audit.js?v=0.11.7';
+import { adminView, adminArea } from './admin.js?v=0.11.7';
 
 async function start() {
   Object.assign(views, { routes, login: loginView });

@@ -1,10 +1,10 @@
 // What can be done with a whole list: template, print, export, delete.
-import { state } from './state.js?v=0.11.6';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.6';
-import { get, post, del, ApiError } from './api.js?v=0.11.6';
-import { t, lang, fmtDate } from './i18n.js?v=0.11.6';
-import { formDialog, confirmDialog } from './forms.js?v=0.11.6';
-import { isItems, canCreate } from './lists.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.7';
+import { get, post, del, ApiError } from './api.js?v=0.11.7';
+import { t, lang, fmtDate } from './i18n.js?v=0.11.7';
+import { formDialog, confirmDialog } from './forms.js?v=0.11.7';
+import { isItems, canCreate } from './lists.js?v=0.11.7';
 
 export async function listSnapshot(id, withTimes) {
   const l = await get(`/lists/${id}`);

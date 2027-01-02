@@ -1,15 +1,15 @@
 // The form for a new list or to change one.
-import { state } from './state.js?v=0.11.6';
-import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.6';
-import { get, post, put, del, ApiError } from './api.js?v=0.11.6';
-import { t, tx, errText, fmtDate } from './i18n.js?v=0.11.6';
-import { guardForm, markDirty, saved, page, formError, errBox } from './page.js?v=0.11.6';
-import { confirmDialog, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.6';
-import { formBar } from './chrome.js?v=0.11.6';
-import { loginView } from './login.js?v=0.11.6';
-import { groupLabel, isItems, newLabel, joinURL } from './lists.js?v=0.11.6';
-import { itemDialog, dateText, answersEditor, pointDialog, dateDialog, pollDialog } from './points.js?v=0.11.6';
-import { listSnapshot } from './list-actions.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, field, setFieldError, announce, uid } from './dom.js?v=0.11.7';
+import { get, post, put, del, ApiError } from './api.js?v=0.11.7';
+import { t, tx, errText, fmtDate } from './i18n.js?v=0.11.7';
+import { guardForm, leave, markDirty, saved, page, formError, errBox } from './page.js?v=0.11.7';
+import { confirmDialog, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.7';
+import { formBar } from './chrome.js?v=0.11.7';
+import { loginView } from './login.js?v=0.11.7';
+import { groupLabel, isItems, newLabel, joinURL } from './lists.js?v=0.11.7';
+import { itemDialog, dateText, answersEditor, pointDialog, dateDialog, pollDialog } from './points.js?v=0.11.7';
+import { listSnapshot } from './list-actions.js?v=0.11.7';
 
 export async function editList(id, type, from) {
   if (!state.me) return loginView();
@@ -255,7 +255,20 @@ export async function editList(id, type, from) {
     datesBox = h('section', {}, h('h2', {}, t(pre + '.list')), h('p', { class: 'help' }, t(id ? 'edit.items_help' : pre + '.new_help')), none, ul, addBtn);
   }
   // saving: also from the question when leaving the page with changes (then it goes on to where the person wanted)
-  const save = async () => {
+  // One save at a time: whoever asks again meanwhile gets the same one, and it goes on until nothing typed is left.
+  let running = null, savedId = id; // of a new list: known as soon as it is created
+  const save = () => running ||= (async () => {
+    for (;;) {
+      const { edits } = leave;
+      const ok = await store();
+      if (!ok) return false;
+      if (leave.form === form && leave.edits !== edits) continue;
+      announce(ok.said);
+      if (leave.form === form) saved(`#/l/${savedId}`);
+      return true;
+    }
+  })().finally(() => { running = null; });
+  const store = async () => {
     setFieldError(title, title.value.trim() ? '' : t('err.title'));
     if (!title.value.trim()) { title.focus(); return false; }
     const settings = {};
@@ -274,14 +287,11 @@ export async function editList(id, type, from) {
         if (failed.length) { // the list is saved; what is still open stays in the form
           err.textContent = t('edit.items_not_saved', { items: failed.join('; ') }); err.hidden = false; err.scrollIntoView({ block: 'center' }); return false;
         }
-        announce(t('list.saved')); saved(`#/l/${id}`);
-      } else {
-        const r = await post('/lists', body);
-        const failed = itemsEd ? await itemsEd.apply(r.id) : [];
-        announce(failed.length ? t('dates.not_saved', { dates: failed.join('; ') }) : t('list.created'));
-        saved(`#/l/${r.id}`);
+        return { said: t('list.saved') };
       }
-      return true;
+      if (savedId) await put(`/lists/${savedId}`, body); else savedId = (await post('/lists', body)).id;
+      const failed = itemsEd ? await itemsEd.apply(savedId) : [];
+      return { said: failed.length ? t('dates.not_saved', { dates: failed.join('; ') }) : t('list.created') };
     } catch (e) { more.open = true; formError(err, e); err.scrollIntoView({ block: 'center' }); return false; }
   };
   const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); return save(); } },

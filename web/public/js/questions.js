@@ -1,8 +1,8 @@
 // Questions with a free answer: scale, slider, number, date, text.
-import { h, field, setFieldError, announce } from './dom.js?v=0.11.6';
-import { put } from './api.js?v=0.11.6';
-import { t, lang, errText } from './i18n.js?v=0.11.6';
-import { personName, shownTitle } from './lists.js?v=0.11.6';
+import { h, field, setFieldError, announce } from './dom.js?v=0.11.7';
+import { put } from './api.js?v=0.11.7';
+import { t, lang, errText } from './i18n.js?v=0.11.7';
+import { personName, shownTitle } from './lists.js?v=0.11.7';
 
 /** Marks a required question: a star for the eye, the word for screen readers. */
 export const requiredMark = () => h('span', { class: 'req' }, h('span', { 'aria-hidden': 'true' }, ' *'), h('span', { class: 'sr-only' }, ` (${t('q.required_sr')})`));

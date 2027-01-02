@@ -1,8 +1,8 @@
 // Pages: the router, the main area, errors, and the question before leaving a form with changes.
-import { state, main } from './state.js?v=0.11.6';
-import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.6';
-import { ApiError } from './api.js?v=0.11.6';
-import { t, errText } from './i18n.js?v=0.11.6';
+import { state, main } from './state.js?v=0.11.7';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.7';
+import { ApiError } from './api.js?v=0.11.7';
+import { t, errText } from './i18n.js?v=0.11.7';
 
 /** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
 export const views = { routes: [], login: null };
@@ -27,17 +27,19 @@ export function markCurrent() {
 
 let visit = 0;
 
+/** Says later whether the person is still on the page that is open now (also after leaving and coming back: no). */
+export const visiting = () => { const now = visit; return () => now === visit; };
+
 export async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
   if (!state.site) return location.reload(); // started without connection: start again on the new page
   if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
-  const hash = location.hash || '#/';
+  const hash = location.hash || '#/', now = ++visit;
   for (const [re, fn] of views.routes) {
     const m = hash.match(re);
     if (m) {
-      const now = ++visit;
       // a page left before it was loaded must not replace the next one, which may hold something typed
       try { await fn(...m.slice(1)); } catch (e) { if (now === visit) showError(e); }
       return;
@@ -74,8 +76,17 @@ export function onHashChange() {
     if (!leave.asking) askLeave(to);
     return;
   }
-  leave.from = location.hash || '#/';
   route();
+}
+
+/** The next page has arrived, but meanwhile something was typed in the one still shown: that stays, and the person is asked. */
+export function typedMeanwhile() {
+  if (!leave.dirty || !leave.form?.isConnected) return false;
+  const to = location.hash || '#/';
+  history.replaceState(null, '', leave.from);
+  markCurrent();
+  if (to !== leave.from && !leave.asking) askLeave(to);
+  return true;
 }
 
 function askLeave(to) {

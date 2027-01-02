@@ -170,6 +170,10 @@ func (s *Service) SaveMyGroup(ctx context.Context, p *Principal, id int64, name 
 			}
 		}
 		if len(added) > 0 {
+			// unknown addresses get an account, which stays; the answer is the same for known ones
+			if p.Expiring() {
+				return apperr.Forbidden("err.api_key_lasting")
+			}
 			var today int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id=$1 AND action=$2 AND at > now() - interval '1 day'`,
 				p.UserID, auditMemberAdded).Scan(&today); err != nil {

@@ -22,7 +22,9 @@ CSRF-Header nötig; Anfragen aus dem Browser mit Sitzung brauchen `X-Requested-W
 Schlüssel löschen: `DELETE /me/apikeys/{id}` (die IDs liefert `GET /me/apikeys`).
 
 Für Auswertungen und Anzeigen reicht ein Schlüssel „Nur lesen“. Ein Schlüssel mit Ablauf darf keine Zugänge anlegen, die
-ihn überdauern: neue Schlüssel, Passkeys, Kalender-Adresse, Geräte für Mitteilungen (403, `err.api_key_lasting`).
+ihn überdauern: neue Schlüssel, Passkeys, Kalender-Adresse, Geräte für Mitteilungen, Einladungs-Links, Konten und neue
+Mitglieder eigener Gruppen; auch die Einstellungen zu Anmeldung und Verzeichnis bleiben ihm verschlossen (403,
+`err.api_key_lasting`).
 
 ## Antworten und Fehler
 
