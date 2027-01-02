@@ -228,6 +228,40 @@ test('administration: saves run one after the other, and nothing typed is replac
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
 });
 
+test('a page that arrives late replaces neither the newer one nor what was typed there', async ({ page }) => {
+  await loginAgain(page, admin);
+  await page.goto('/#/admin');
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  const late = async () => { // the list form waits for its groups
+    let goOn = null;
+    await page.route('**/api/v1/groups', async (r) => { await new Promise(res => { goOn = res; }); await r.continue(); }, { times: 1 });
+    await page.evaluate(() => { location.hash = '#/new/checklist'; });
+    await expect.poll(() => !!goOn).toBe(true);
+    return async () => {
+      const done = page.waitForResponse(r => r.url().endsWith('/api/v1/groups'));
+      goOn();
+      await (await done).finished();
+      await page.evaluate(() => new Promise(res => { setTimeout(res, 300); }));
+    };
+  };
+  const mailDays = page.getByLabel('Empfänger und Betreff gesendeter Mails (Tage)');
+  let arrive = await late();
+  await page.evaluate(() => { location.hash = '#/admin/retention'; });
+  await mailDays.fill('66');
+  await arrive();
+  await expect(mailDays).toHaveValue('66');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/admin\/retention$/);
+  await menu(page, 'Anleitung');
+  await page.getByRole('dialog', { name: 'Änderungen speichern?' }).getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
+  arrive = await late();
+  await page.evaluate(() => { location.hash = '#/help'; });
+  await arrive();
+  await expect(page.getByRole('heading', { level: 1, name: 'Anleitung' })).toBeVisible();
+  await expect(page.getByLabel('Titel')).toHaveCount(0);
+});
+
 test('a new list is created once, with all that was typed while it was saved', async ({ page }) => {
   await loginAgain(page, admin);
   await page.goto('/#/new/checklist');

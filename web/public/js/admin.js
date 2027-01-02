@@ -3,7 +3,7 @@ import { state } from './state.js?v=0.11.7';
 import { h, uid } from './dom.js?v=0.11.7';
 import { get } from './api.js?v=0.11.7';
 import { t } from './i18n.js?v=0.11.7';
-import { page, notFound, visiting, typedMeanwhile } from './page.js?v=0.11.7';
+import { page, notFound, visiting, Left } from './page.js?v=0.11.7';
 import { guardSettings } from './forms.js?v=0.11.7';
 import { usersPart, groupsPart, rolesPart } from './admin-people.js?v=0.11.7';
 import { loginPart, directoryPart } from './admin-login.js?v=0.11.7';
@@ -55,10 +55,10 @@ export async function adminArea(key) {
     const mine = ++turn;
     const data = await Promise.all(load.map(get));
     if (!here() || mine !== turn) return; // meanwhile on another page (or back again), or asked for once more
-    if (typedMeanwhile()) return;
     const content = part(draw, ...data);
     page(t(title), h('p', { class: 'no-print' }, h('a', { href: '#/admin' }, t('admin.back'))), ...content);
     guardSettings(content);
   };
   await draw();
+  if (!here()) throw new Left();
 }

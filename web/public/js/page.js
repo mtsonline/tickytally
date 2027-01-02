@@ -25,10 +25,14 @@ export function markCurrent() {
   if (sub?.querySelector('[aria-current]')) { sub.hidden = false; document.querySelector('[aria-controls="nav-new"]')?.setAttribute('aria-expanded', 'true'); }
 }
 
-let visit = 0;
+let started = 0, shown = 0; // pages asked for, and the newest one that is complete
+let mixed = false; // an older page was drawn while the newest one was still loading
+
+/** Thrown instead of drawing a page that nobody waits for any more; route() and showError() ignore it. */
+export class Left extends Error {}
 
 /** Says later whether the person is still on the page that is open now (also after leaving and coming back: no). */
-export const visiting = () => { const now = visit; return () => now === visit; };
+export const visiting = () => { const now = started; return () => now === started; };
 
 export async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
@@ -36,16 +40,18 @@ export async function route() {
   if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
-  const hash = location.hash || '#/', now = ++visit;
-  for (const [re, fn] of views.routes) {
-    const m = hash.match(re);
-    if (m) {
-      // a page left before it was loaded must not replace the next one, which may hold something typed
-      try { await fn(...m.slice(1)); } catch (e) { if (now === visit) showError(e); }
-      return;
-    }
+  const hash = location.hash || '#/', mine = ++started;
+  const [re, fn] = views.routes.find(([x]) => x.test(hash)) || [/^/, notFound];
+  try { await fn(...hash.match(re).slice(1)); } catch (e) {
+    if (e instanceof Left || mine < started || typedMeanwhile()) return; // what is shown stays
+    showError(e);
   }
-  notFound();
+  if (mine < shown) return route(); // a slow page came after the one opened since: draw the current one again
+  if (mine < started) { mixed = true; return; } // it may have replaced the start of the newest one
+  shown = mine;
+  if (!mixed) return;
+  mixed = false;
+  return route();
 }
 
 export const notFound = () => page(t('notfound.title'), h('p', {}, t('notfound.text')));
@@ -79,8 +85,8 @@ export function onHashChange() {
   route();
 }
 
-/** The next page has arrived, but meanwhile something was typed in the one still shown: that stays, and the person is asked. */
-export function typedMeanwhile() {
+/** A page has arrived, but meanwhile something was typed in the one shown: that stays, and the person is asked (not for an older page). */
+function typedMeanwhile() {
   if (!leave.dirty || !leave.form?.isConnected) return false;
   const to = location.hash || '#/';
   history.replaceState(null, '', leave.from);
@@ -107,6 +113,7 @@ function askLeave(to) {
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
 export function page(title, ...content) {
+  if (typedMeanwhile()) throw new Left();
   state.title = title;
   setTitle();
   // the modern look (glass, gradient) for signed-in people; the login page stays as it is
@@ -122,6 +129,8 @@ export function page(title, ...content) {
 
 /** An error instead of the page; again: what "Try again" does when the server was not reached or failed. */
 export function showError(e, again = route) {
+  if (e instanceof Left) return;
+  leave.dirty = false;
   if (e instanceof ApiError && e.status === 401) return views.login();
   const msg = e instanceof ApiError ? errText(e) : t('err.internal');
   if (!(e instanceof ApiError)) console.error(e);

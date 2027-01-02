@@ -118,13 +118,14 @@ Version 0.11.7, übrige Funde von CodeRabbit (Martin 2.1.2027: „ja gerne“, a
   werden auch nicht mehr einzeln überschrieben.
 - `settingsForm`: Speichern läuft nacheinander. Vorher konnte „Speichern“ beim Verlassen von einem älteren, langsameren
   überholt werden. Im Listenformular entstand so eine neue Liste doppelt; jetzt läuft immer nur ein Speichern (`list-form.js`).
-- Verwaltung: Eine verspätete Antwort eines früheren Besuchs ersetzt die Seite nicht (`visiting`). Wer noch tippt, während
-  die nächste Seite lädt, wird gefragt (`typedMeanwhile`). „Aussehen“ lädt seine Werte frisch.
+- Verspätete Seiten: `page()` ersetzt nie ein Formular mit ungespeicherten Änderungen. Wer noch tippt, während die nächste Seite
+  lädt, wird gefragt (`typedMeanwhile`, `Left`). Kommt eine ältere Seite nach der neueren, zeichnet `route()` die aktuelle neu
+  (wie im Serverinventar). Bereiche der Verwaltung prüfen das schon vor dem Zeichnen (`visiting`). „Aussehen“ lädt frisch.
 - Gespeichert bleibt gespeichert, auch wenn danach nur das Neuladen von Name und Aussehen scheitert (`reloadSite`).
 - API-Schlüssel mit Ablauf: auch keine Einladungs-Links, Konten, neuen Mitglieder eigener Gruppen (unbekannte Adressen bekommen ein
   Konto; die Antwort ist für alle Adressen gleich) und keine Einstellungen zu Anmeldung und Verzeichnis. Weiter erlaubt:
   Rollen und Sperren vorhandener Konten ändern und den eingerichteten LDAP-Abgleich starten. Falle `apikey.group-member`.
-- Offen: Andere Seiten (Listen, Profil) haben die Prüfung auf verspätete Antworten noch nicht.
+- Offen: Formulare ohne Verlassen-Frage (Eintrag in eine Liste, Profil) schützt das nicht.
 
 Damit sind die Vorschläge 1 bis 6 gebaut. Automatische Sicherungen entfallen, die Server werden extern gesichert.
 Nächste Migration 0032.
