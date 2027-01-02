@@ -443,7 +443,9 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.route('**/api/v1/users', async (r) => { await new Promise(res => { failNow = res; }); await r.fulfill({ status: 500, json: {} }); });
   await page.evaluate(() => { location.hash = '#/admin/users'; });
   await expect.poll(() => !!failNow).toBe(true);
+  await page.locator('h1').evaluate(el => { el.dataset.old = '1'; });
   await page.evaluate(() => { location.hash = '#/admin/brand'; });
+  await expect(page.locator('h1[data-old]')).toHaveCount(0); // the same page again: only then type
   await page.getByLabel('Name der Seite').fill('Getippt');
   const failed = page.waitForResponse(r => r.url().endsWith('/api/v1/users'));
   failNow();
