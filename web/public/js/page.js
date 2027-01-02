@@ -58,7 +58,7 @@ export const notFound = () => page(t('notfound.title'), h('p', {}, t('notfound.t
 
 // Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
 // tab or the app gets the browser's own question. A page registers its form with guardForm().
-export const leave = { form: null, save: null, dirty: false, edits: 0, from: location.hash || '#/', next: null, asking: false };
+export const leave = { form: null, save: null, dirty: false, edits: 0, from: location.hash || '#/', next: null, asking: null };
 
 export function guardForm(form, save) {
   Object.assign(leave, { form, save, dirty: false });
@@ -79,7 +79,7 @@ export function onHashChange() {
   if (leave.dirty && leave.form?.isConnected) {
     const to = location.hash || '#/';
     history.replaceState(null, '', leave.from); // stay until the person decides
-    if (!leave.asking) askLeave(to);
+    if (!leave.asking?.open) askLeave(to);
     return;
   }
   route();
@@ -91,12 +91,11 @@ function typedMeanwhile() {
   const to = location.hash || '#/';
   history.replaceState(null, '', leave.from);
   markCurrent();
-  if (to !== leave.from && !leave.asking) askLeave(to);
+  if (to !== leave.from && !leave.asking?.open) askLeave(to);
   return true;
 }
 
 function askLeave(to) {
-  leave.asking = true;
   const err = errBox();
   const go = () => { leave.dirty = false; location.hash = to; };
   const dlg = dialog(t('leave.title'), [h('p', {}, t('leave.text')), err], [
@@ -108,7 +107,7 @@ function askLeave(to) {
     } }, t('leave.save')),
     h('button', { class: 'btn danger', onclick: () => { dlg.close(); go(); } }, t('leave.discard')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('leave.stay'))]);
-  dlg.addEventListener('close', () => { leave.asking = false; });
+  leave.asking = dlg; // not the event "close": it can come so late that the next question is due already
 }
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
