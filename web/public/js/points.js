@@ -1,11 +1,11 @@
 // Points of a list (tasks, dates, questions, options): answer options, texts and the dialogs to add and change them.
-import { state } from './state.js?v=0.11.6';
-import { h, field, setFieldError, announce } from './dom.js?v=0.11.6';
-import { post, put, del, ApiError } from './api.js?v=0.11.6';
-import { t, fmtDate, fmtDay, toDayInput, fromDayInput } from './i18n.js?v=0.11.6';
-import { formError, errBox } from './page.js?v=0.11.6';
-import { formDialog, confirmDialog, suggest, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.6';
-import { personName } from './lists.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, field, setFieldError, announce } from './dom.js?v=0.11.7';
+import { post, put, del, ApiError } from './api.js?v=0.11.7';
+import { t, fmtDate, fmtDay, toDayInput, fromDayInput } from './i18n.js?v=0.11.7';
+import { formError, errBox } from './page.js?v=0.11.7';
+import { formDialog, confirmDialog, suggest, optionList, toLocalInput, fromLocalInput } from './forms.js?v=0.11.7';
+import { personName } from './lists.js?v=0.11.7';
 
 /** The main button of a point dialog: in the list form nothing is saved yet, so it says "Add" or "Apply". */
 const stagedLabel = (onSave, it) => (onSave ? t(it ? 'dialog.apply' : 'dialog.add') : t('save'));

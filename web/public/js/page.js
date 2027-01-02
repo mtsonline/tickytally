@@ -1,8 +1,8 @@
 // Pages: the router, the main area, errors, and the question before leaving a form with changes.
-import { state, main } from './state.js?v=0.11.6';
-import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.6';
-import { ApiError } from './api.js?v=0.11.6';
-import { t, errText } from './i18n.js?v=0.11.6';
+import { state, main } from './state.js?v=0.11.7';
+import { h, clearAnnouncement, dialog } from './dom.js?v=0.11.7';
+import { ApiError } from './api.js?v=0.11.7';
+import { t, errText } from './i18n.js?v=0.11.7';
 
 /** Filled in by app.js: the addresses with their views, and the view that asks to log in. */
 export const views = { routes: [], login: null };
@@ -25,7 +25,14 @@ export function markCurrent() {
   if (sub?.querySelector('[aria-current]')) { sub.hidden = false; document.querySelector('[aria-controls="nav-new"]')?.setAttribute('aria-expanded', 'true'); }
 }
 
-let visit = 0;
+let started = 0, shown = 0; // pages asked for, and the newest one that is complete
+let mixed = false; // an older page was drawn while the newest one was still loading
+
+/** Thrown instead of drawing a page that nobody waits for any more; route() and showError() ignore it. */
+export class Left extends Error {}
+
+/** Says later whether the person is still on the page that is open now (also after leaving and coming back: no). */
+export const visiting = () => { const now = started; return () => now === started; };
 
 export async function route() {
   if (location.hash === '#main') { history.replaceState(null, '', '#/'); } // old skip-link address
@@ -33,24 +40,25 @@ export async function route() {
   if (update.pending && !document.querySelector('dialog[open]:not(#menu)')) return applyUpdate(); // a new version waits: load it with the new page
   clearAnnouncement(1500); // old messages go with the page; one from the action that led here stays
   markCurrent();
-  const hash = location.hash || '#/';
-  for (const [re, fn] of views.routes) {
-    const m = hash.match(re);
-    if (m) {
-      const now = ++visit;
-      // a page left before it was loaded must not replace the next one, which may hold something typed
-      try { await fn(...m.slice(1)); } catch (e) { if (now === visit) showError(e); }
-      return;
-    }
+  const hash = location.hash || '#/', mine = ++started;
+  const [re, fn] = views.routes.find(([x]) => x.test(hash)) || [/^/, notFound];
+  try { await fn(...hash.match(re).slice(1)); } catch (e) {
+    if (e instanceof Left || mine < started || typedMeanwhile()) return; // what is shown stays
+    showError(e);
   }
-  notFound();
+  if (mine < shown) return route(); // a slow page came after the one opened since: draw the current one again
+  if (mine < started) { mixed = true; return; } // it may have replaced the start of the newest one
+  shown = mine;
+  if (!mixed) return;
+  mixed = false;
+  return route();
 }
 
 export const notFound = () => page(t('notfound.title'), h('p', {}, t('notfound.text')));
 
 // Leaving a form with changes not saved yet: first a question (save, discard or stay). Closing the
 // tab or the app gets the browser's own question. A page registers its form with guardForm().
-export const leave = { form: null, save: null, dirty: false, edits: 0, from: location.hash || '#/', next: null, asking: false };
+export const leave = { form: null, save: null, dirty: false, edits: 0, from: location.hash || '#/', next: null, asking: null };
 
 export function guardForm(form, save) {
   Object.assign(leave, { form, save, dirty: false });
@@ -71,15 +79,23 @@ export function onHashChange() {
   if (leave.dirty && leave.form?.isConnected) {
     const to = location.hash || '#/';
     history.replaceState(null, '', leave.from); // stay until the person decides
-    if (!leave.asking) askLeave(to);
+    if (!leave.asking?.open) askLeave(to);
     return;
   }
-  leave.from = location.hash || '#/';
   route();
 }
 
+/** A page has arrived, but meanwhile something was typed in the one shown: that stays, and the person is asked (not for an older page). */
+function typedMeanwhile() {
+  if (!leave.dirty || !leave.form?.isConnected) return false;
+  const to = location.hash || '#/';
+  history.replaceState(null, '', leave.from);
+  markCurrent();
+  if (to !== leave.from && !leave.asking?.open) askLeave(to);
+  return true;
+}
+
 function askLeave(to) {
-  leave.asking = true;
   const err = errBox();
   const go = () => { leave.dirty = false; location.hash = to; };
   const dlg = dialog(t('leave.title'), [h('p', {}, t('leave.text')), err], [
@@ -91,11 +107,12 @@ function askLeave(to) {
     } }, t('leave.save')),
     h('button', { class: 'btn danger', onclick: () => { dlg.close(); go(); } }, t('leave.discard')),
     h('button', { class: 'btn', onclick: () => dlg.close() }, t('leave.stay'))]);
-  dlg.addEventListener('close', () => { leave.asking = false; });
+  leave.asking = dlg; // not the event "close": it can come so late that the next question is due already
 }
 
 /** Replaces the main area, sets the title and moves the focus to the heading. */
 export function page(title, ...content) {
+  if (typedMeanwhile()) throw new Left();
   state.title = title;
   setTitle();
   // the modern look (glass, gradient) for signed-in people; the login page stays as it is
@@ -111,6 +128,8 @@ export function page(title, ...content) {
 
 /** An error instead of the page; again: what "Try again" does when the server was not reached or failed. */
 export function showError(e, again = route) {
+  if (e instanceof Left) return;
+  leave.dirty = false;
   if (e instanceof ApiError && e.status === 401) return views.login();
   const msg = e instanceof ApiError ? errText(e) : t('err.internal');
   if (!(e instanceof ApiError)) console.error(e);

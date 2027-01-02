@@ -597,6 +597,35 @@ func TestAPIKeyLimits(t *testing.T) {
 	for _, path := range []string{"/me/apikeys", "/me/passkeys/begin", "/me/passkeys/finish", "/calendar", "/me/push"} {
 		tool.must("POST", path, map[string]any{"name": "ewig"}, nil, 403)
 	}
+	// nor invitations, accounts, or settings that decide who gets an account
+	var open struct{ ID string }
+	var gid struct{ ID int64 }
+	a.must("POST", "/lists", signupList(nil), &open, 201)
+	a.must("POST", "/my-groups", map[string]any{"name": "Chor", "members": []map[string]any{{"email": "bea@example.com"}}}, &gid, 201)
+	refused := func(method, path string, body map[string]any) {
+		t.Helper()
+		var res struct{ Error struct{ Message string } }
+		tool.must(method, path, body, &res, 403)
+		if res.Error.Message != "err.api_key_lasting" {
+			t.Fatalf("%s %s: %+v", method, path, res)
+		}
+	}
+	refused("POST", "/lists/"+open.ID+"/invite", nil)
+	refused("POST", "/users", map[string]any{"email": "neu@example.com", "name": "Neu"})
+	refused("PUT", "/login-settings", map[string]any{})
+	refused("PUT", "/directory", map[string]any{})
+	refused("POST", "/my-groups", map[string]any{"name": "Neu", "members": []map[string]any{{"email": "neu@example.com"}}})
+	both := map[string]any{"name": "Chor", "members": []map[string]any{{"email": "bea@example.com"}, {"email": "admin@example.com"}}}
+	refused("PUT", fmt.Sprintf("/my-groups/%d", gid.ID), both) // the same for an address with an account
+	var n2 int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM users WHERE email='neu@example.com'`).Scan(&n2); err != nil || n2 != 0 {
+		t.Fatalf("account created: %d %v", n2, err)
+	}
+	// what gives no access still works: switch off an invitation, rename a group
+	a.must("POST", "/lists/"+open.ID+"/invite", nil, nil, 200)
+	tool.must("DELETE", "/lists/"+open.ID+"/invite", nil, nil, 200)
+	tool.must("PUT", fmt.Sprintf("/my-groups/%d", gid.ID), map[string]any{"name": "Chor 2", "members": []map[string]any{{"email": "bea@example.com"}}}, nil, 200)
+	tool.must("POST", "/my-groups", map[string]any{"name": "Leer", "members": []map[string]any{}}, nil, 201)
 	var infos []auth.KeyInfo
 	a.must("GET", "/me/apikeys", nil, &infos, 200)
 	if len(infos) != 2 || !infos[0].ReadOnly || infos[0].Expires != nil || infos[1].ReadOnly || infos[1].Expires == nil || !infos[1].Expires.Equal(soon) || infos[1].Expired || infos[1].LastUsed == nil {

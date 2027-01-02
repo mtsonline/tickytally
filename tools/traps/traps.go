@@ -70,6 +70,13 @@ var traps = []trap{
 		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
 	},
 	{
+		ID: "apikey.group-member", About: "an API key with an end creates accounts through an own group",
+		File: "internal/auth/mygroups.go",
+		Old:  "\t\t\tif p.Expiring() {",
+		New:  "\t\t\tif false {",
+		Pkg:  srv, Tests: "^TestAPIKeyLimits$",
+	},
+	{
 		ID: "overview.visible", About: "the overview shows and counts lists the caller may not see",
 		File: "internal/lists/overview.go",
 		Old:  "if !l.canView(p) {",

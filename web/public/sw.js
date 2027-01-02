@@ -1,21 +1,38 @@
 // Service Worker: App-Dateien offline bereithalten und Updates selbst übernehmen.
 // Strategie wie im Notenscanner: zuerst aus dem Netz (immer aktuell), offline aus dem Speicher.
 // Die API (/api/) und Kalender-Abos (/cal/) werden nie zwischengespeichert. VERSION und SCRIPTS setzt tools/release.mjs.
-const VERSION = 'tickytally-v0.11.6';
+const VERSION = 'tickytally-v0.11.7';
 const SCRIPTS = ['js/admin-login.js', 'js/admin-people.js', 'js/admin-settings.js', 'js/admin.js', 'js/api.js',
   'js/app.js', 'js/audit.js', 'js/charts.js', 'js/checklist.js', 'js/chrome.js', 'js/dates.js', 'js/dom.js',
   'js/entries.js', 'js/fill.js', 'js/forms.js', 'js/groups.js', 'js/help.js', 'js/home.js', 'js/i18n.js',
   'js/list-actions.js', 'js/list-form.js', 'js/list-roles.js', 'js/list.js', 'js/lists.js', 'js/login.js',
   'js/notify.js', 'js/page.js', 'js/passkey.js', 'js/points.js', 'js/poll.js', 'js/profile.js', 'js/questions.js',
   'js/review.js', 'js/state.js'];
-const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', ...SCRIPTS,
+const SHELL = ['app.css', 'manifest.webmanifest', ...SCRIPTS,
   'i18n/de.json', 'i18n/en.json', 'icons/icon.svg', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION)
-    .then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => r.ok && c.put(u, r)).catch(() => {}))))
-    .then(() => self.skipWaiting()));
-});
+const PAGE = './';
+const KEPT = new Set([PAGE, ...SHELL].map(u => new URL(u, self.registration.scope).pathname));
+
+// Alles oder nichts: Fehlt eine Datei oder gehört sie schon zu einer anderen Version, schlägt die Installation fehl. Dann
+// bleibt die bisherige Version samt ihrem Speicher, und der Browser versucht es bei der nächsten Suche nach Updates wieder.
+async function load(u) {
+  const r = await fetch(new Request(u, { cache: 'reload' }));
+  if (!r.ok) throw new Error(`${u}: ${r.status}`);
+  return r;
+}
+
+async function install() {
+  const files = await Promise.all(SHELL.map(async u => [u, await load(u)]));
+  // die Seite zuletzt: Trägt sie noch diese Nummer, kam dazwischen keine neue Version auf den Server
+  const page = await load(PAGE);
+  if (!(await page.clone().text()).includes(`name="app-version" content="${VERSION.slice('tickytally-v'.length)}"`)) throw new Error('another version');
+  const cache = await caches.open(VERSION);
+  await Promise.all([[PAGE, page], ...files].map(([u, r]) => cache.put(u, r)));
+  await self.skipWaiting();
+}
+
+self.addEventListener('install', e => e.waitUntil(install()));
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -28,10 +45,11 @@ self.addEventListener('fetch', e => {
     const cache = await caches.open(VERSION);
     try {
       const res = await fetch(new Request(e.request, { cache: 'no-cache' }));
-      if (res.ok) cache.put(e.request, res.clone());
+      // die Dateien der App bleiben, wie sie installiert sind: offline passt so immer alles zusammen
+      if (res.ok && !KEPT.has(url.pathname)) cache.put(e.request, res.clone());
       return res;
     } catch {
-      return (await cache.match(e.request, { ignoreSearch: true })) || (e.request.mode === 'navigate' ? cache.match('index.html') : Response.error());
+      return (await cache.match(e.request, { ignoreSearch: true })) || (e.request.mode === 'navigate' ? cache.match(PAGE) : Response.error());
     }
   })());
 });

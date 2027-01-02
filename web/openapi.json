@@ -4454,7 +4454,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "End of the key, in the future; without it the key has no end"
+      "description": "End of the key, in the future; without it the key has no end. A key with an end may not create access that lasts longer (403 err.api_key_lasting): keys, passkeys, calendar link, push devices, invitation links, accounts, new members of own groups, login and directory settings"
      },
      "read_only": {
       "type": "boolean",

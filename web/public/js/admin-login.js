@@ -1,10 +1,10 @@
 // Administration: logging in and the directory.
-import { state } from './state.js?v=0.11.6';
-import { h, field } from './dom.js?v=0.11.6';
-import { get, post, put } from './api.js?v=0.11.6';
-import { t, fmtDate } from './i18n.js?v=0.11.6';
-import { formError } from './page.js?v=0.11.6';
-import { settingsForm } from './forms.js?v=0.11.6';
+import { h, field } from './dom.js?v=0.11.7';
+import { get, post, put } from './api.js?v=0.11.7';
+import { t, fmtDate } from './i18n.js?v=0.11.7';
+import { formError } from './page.js?v=0.11.7';
+import { settingsForm } from './forms.js?v=0.11.7';
+import { reloadSite } from './chrome.js?v=0.11.7';
 
 /** Admin: sync of people and groups from a directory (LDAP), with preview, run and the newest runs. */
 export function directoryPart(again, ds, runs) {
@@ -152,6 +152,6 @@ export function loginPart(again, ls) {
     for (const [k, el] of Object.entries(f)) body[k] = el.type === 'checkbox' ? el.checked : el.value;
     await put('/login-settings', body);
     if (f.oidc_client_secret.value === body.oidc_client_secret) f.oidc_client_secret.value = ''; // else typed meanwhile
-    state.site = await get('/site');
+    await reloadSite();
   })];
 }

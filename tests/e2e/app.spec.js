@@ -443,7 +443,9 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await page.route('**/api/v1/users', async (r) => { await new Promise(res => { failNow = res; }); await r.fulfill({ status: 500, json: {} }); });
   await page.evaluate(() => { location.hash = '#/admin/users'; });
   await expect.poll(() => !!failNow).toBe(true);
+  await page.locator('h1').evaluate(el => { el.dataset.old = '1'; });
   await page.evaluate(() => { location.hash = '#/admin/brand'; });
+  await expect(page.locator('h1[data-old]')).toHaveCount(0); // the same page again: only then type
   await page.getByLabel('Name der Seite').fill('Getippt');
   const failed = page.waitForResponse(r => r.url().endsWith('/api/v1/users'));
   failNow();
@@ -480,16 +482,17 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
   await expect(page.locator('header .brand-logo')).toHaveAttribute('src', /^logo\.png/);
   await page.locator('main').getByRole('link', { name: 'Aussehen', exact: true }).click(); // the menu carries the new name now
-  // stored, but the page could not be read again: the same logo can be sent again
+  // stored, but the page could not be read again: it counts as saved and is not sent again
   const file = page.getByLabel('Logo', { exact: true });
   await file.setInputFiles('web/public/icons/icon-192.png');
   await page.route('**/api/v1/site', r => r.fulfill({ status: 500, json: {} }), { times: 1 });
   await page.getByRole('button', { name: 'Logo hochladen' }).click();
   const logoForm = page.locator('form').filter({ has: file });
-  await expect(logoForm.getByRole('alert')).toBeVisible();
-  await page.getByRole('button', { name: 'Logo hochladen' }).click();
-  await expect(logoForm.getByRole('alert')).toBeHidden();
   await expect(file).toHaveValue('');
+  await expect(logoForm.getByRole('alert')).toBeHidden();
+  await page.getByRole('link', { name: 'Zurück zur Verwaltung' }).click(); // nothing left to save: no question
+  await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+  await page.locator('main').getByRole('link', { name: 'Aussehen', exact: true }).click();
   // a failed save of the name stays unsaved, also when the logo was uploaded meanwhile
   let failBrand;
   await page.route('**/api/v1/branding', async (r) => { await new Promise(res => { failBrand = res; }); await r.fulfill({ status: 500, json: {} }); }, { times: 1 });
@@ -614,8 +617,12 @@ test('admin creates a group and a user', async ({ page, browser }) => {
   await ls.getByLabel('Anmeldung über den Proxy einschalten').check();
   await ls.getByLabel('IP-Adressen oder Netze des Proxys').fill('127.0.0.1, ::1');
   await ls.getByLabel('Neue Personen über den Proxy').selectOption('guest');
+  // the page cannot be read again afterwards: it is saved all the same
+  await page.route('**/api/v1/site', r => r.fulfill({ status: 500, json: {} }), { times: 1 });
   await ls.getByRole('button', { name: 'Speichern' }).click();
   await expect(ls.getByLabel('Client-Secret')).toHaveValue(''); // emptied after saving
+  await expect(page.locator('#live')).toContainText('Gespeichert');
+  await expect(ls.getByRole('alert')).toBeHidden();
   await page.reload();
   await expect(ls.getByText('Ist gespeichert. Leer lassen, um es zu behalten.')).toBeVisible();
   await checkA11y(page, 'admin login settings');

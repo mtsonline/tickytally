@@ -1,11 +1,10 @@
 // Administration: look, mails, notifications, logins, trash and retention.
-import { state } from './state.js?v=0.11.6';
-import { h, field, announce } from './dom.js?v=0.11.6';
-import { post, put, del, ApiError } from './api.js?v=0.11.6';
-import { t, fmtDate } from './i18n.js?v=0.11.6';
-import { leave, markDirty, showError, formError, errBox } from './page.js?v=0.11.6';
-import { formDialog, confirmDialog, settingsForm, dataTable } from './forms.js?v=0.11.6';
-import { reloadBrand } from './chrome.js?v=0.11.6';
+import { h, field, announce } from './dom.js?v=0.11.7';
+import { post, put, del, ApiError } from './api.js?v=0.11.7';
+import { t, fmtDate } from './i18n.js?v=0.11.7';
+import { leave, markDirty, showError, formError, errBox } from './page.js?v=0.11.7';
+import { formDialog, confirmDialog, settingsForm, dataTable } from './forms.js?v=0.11.7';
+import { reloadSite } from './chrome.js?v=0.11.7';
 
 /** Admin: deleted lists, to restore until they are deleted for good. */
 export function trashPart(again, trash) {
@@ -83,13 +82,13 @@ export function pushPart(again, cur) {
 }
 
 /** Admin: name, colours and logo of the site. */
-export function brandPart() {
-  const brand = state.site.brand || {};
+export function brandPart(again, site) {
+  const brand = site.brand || {};
   const name = h('input', { type: 'text', maxlength: '60', value: brand.name || '', placeholder: 'Tickytally', autocomplete: 'off' });
   const colorIn = (v, example) => h('input', { type: 'text', value: v || '', placeholder: example, pattern: '#[0-9a-fA-F]{6}', maxlength: '7', autocomplete: 'off', spellcheck: false });
   const accent = colorIn(brand.accent, '#2f2a8f'), dark = colorIn(brand.accent_dark, '#a9a3ff');
   // a logo that is chosen but not uploaded is an unsaved change, too: "Save" takes it along
-  let edits = 0, stored = 0, chosen = null, uploading = null;
+  let edits = 0, stored = 0, chosen = null, uploading = null, hasLogo = !!brand.logo;
   const mark = () => { if (form.isConnected) leave.dirty = edits !== stored || !!chosen; }; // what is still to be saved
   const upload = () => uploading ||= send().finally(() => { uploading = null; }); // a second "Save" waits for the same one
   const send = async () => {
@@ -98,7 +97,8 @@ export function brandPart() {
     try {
       const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file.files[0]); });
       await put('/branding/logo', { data });
-      await reloadBrand();
+      hasLogo = true;
+      await reloadSite();
     } finally { file.disabled = false; }
   };
   const form = settingsForm([h('p', { class: 'help' }, t('brand.help')),
@@ -109,7 +109,7 @@ export function brandPart() {
     const now = edits;
     await put('/branding', { name: name.value, accent: accent.value, accent_dark: dark.value });
     stored = now;
-    await reloadBrand();
+    await reloadSite();
     if (chosen) { await upload(); draw(); }
   });
   form.addEventListener('input', () => { edits++; });
@@ -132,8 +132,8 @@ export function brandPart() {
       mark();
     } }, field(t('brand.logo'), file, { help: t('brand.logo_help') }), err,
       h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('brand.logo_upload')),
-        state.site.brand?.logo ? h('button', { class: 'btn danger', type: 'button', onclick: () => confirmDialog(t('brand.logo_delete_title'), t('brand.logo_delete_text'), t('delete'),
-          async () => { await uploading?.catch(() => {}); await del('/branding/logo'); await reloadBrand(); announce(t('brand.logo_deleted')); draw(true); mark(); }) }, t('brand.logo_delete')) : null)));
+        hasLogo ? h('button', { class: 'btn danger', type: 'button', onclick: () => confirmDialog(t('brand.logo_delete_title'), t('brand.logo_delete_text'), t('delete'),
+          async () => { await uploading?.catch(() => {}); await del('/branding/logo'); hasLogo = false; await reloadSite(); announce(t('brand.logo_deleted')); draw(true); mark(); }) }, t('brand.logo_delete')) : null)));
     if (focus) file.focus();
   };
   draw();

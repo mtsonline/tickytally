@@ -1,14 +1,14 @@
 // Administration: the overview and one page per area.
-import { state } from './state.js?v=0.11.6';
-import { h, uid } from './dom.js?v=0.11.6';
-import { get } from './api.js?v=0.11.6';
-import { t } from './i18n.js?v=0.11.6';
-import { page, notFound } from './page.js?v=0.11.6';
-import { guardSettings } from './forms.js?v=0.11.6';
-import { usersPart, groupsPart, rolesPart } from './admin-people.js?v=0.11.6';
-import { loginPart, directoryPart } from './admin-login.js?v=0.11.6';
-import { brandPart, mailPart, pushPart, sessionPart, trashPart, retentionPart } from './admin-settings.js?v=0.11.6';
-import { auditPanel } from './audit.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, uid } from './dom.js?v=0.11.7';
+import { get } from './api.js?v=0.11.7';
+import { t } from './i18n.js?v=0.11.7';
+import { page, notFound, visiting, Left } from './page.js?v=0.11.7';
+import { guardSettings } from './forms.js?v=0.11.7';
+import { usersPart, groupsPart, rolesPart } from './admin-people.js?v=0.11.7';
+import { loginPart, directoryPart } from './admin-login.js?v=0.11.7';
+import { brandPart, mailPart, pushPart, sessionPart, trashPart, retentionPart } from './admin-settings.js?v=0.11.7';
+import { auditPanel } from './audit.js?v=0.11.7';
 
 /** The areas: title, what the page loads, and its content (again draws it anew, then the loaded data). */
 const AREAS = {
@@ -18,7 +18,7 @@ const AREAS = {
   login: { title: 'loginset.title', load: ['/login-settings'], part: loginPart },
   session: { title: 'session.title', load: ['/session-days'], part: sessionPart },
   directory: { title: 'directory.title', load: ['/directory', '/directory/runs'], part: directoryPart },
-  brand: { title: 'brand.title', load: [], part: brandPart },
+  brand: { title: 'brand.title', load: ['/site'], part: brandPart },
   mail: { title: 'mailtpl.title', load: ['/mail-templates'], part: mailPart },
   push: { title: 'push.admin_title', load: ['/push-urgency'], part: pushPart },
   trash: { title: 'trash.title', load: ['/trash'], part: trashPart },
@@ -49,13 +49,16 @@ export async function adminArea(key) {
   if (!Object.hasOwn(AREAS, key)) return notFound();
   if (!state.admin) return forbidden();
   const { title, load, part } = AREAS[key];
-  const here = location.hash;
+  const here = visiting();
+  let turn = 0;
   const draw = async () => {
+    const mine = ++turn;
     const data = await Promise.all(load.map(get));
-    if (location.hash !== here) return; // meanwhile on another page
+    if (!here() || mine !== turn) return; // meanwhile on another page (or back again), or asked for once more
     const content = part(draw, ...data);
     page(t(title), h('p', { class: 'no-print' }, h('a', { href: '#/admin' }, t('admin.back'))), ...content);
     guardSettings(content);
   };
   await draw();
+  if (!here()) throw new Left();
 }

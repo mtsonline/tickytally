@@ -1,9 +1,9 @@
 // Building blocks for forms and dialogs that several views use.
-import { state } from './state.js?v=0.11.6';
-import { h, field, announce, dialog, uid } from './dom.js?v=0.11.6';
-import { get } from './api.js?v=0.11.6';
-import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.11.6';
-import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.11.6';
+import { state } from './state.js?v=0.11.7';
+import { h, field, announce, dialog, uid } from './dom.js?v=0.11.7';
+import { get } from './api.js?v=0.11.7';
+import { t, toZoneInput, fromZoneInput } from './i18n.js?v=0.11.7';
+import { guardForm, leave, markDirty, saved, showError, formError, errBox } from './page.js?v=0.11.7';
 
 /**
  * A dialog with one thing to do. When action has worked, the dialog closes, said (text or function of the
@@ -199,16 +199,34 @@ const guards = new WeakMap();
  */
 export function settingsForm(content, action, more) {
   const err = errBox();
-  const save = async (said = true) => {
+  const store = async (said) => {
     const { edits } = leave;
     try { await action(); } catch (e) { formError(err, e); return false; }
     formError(err, null);
     if (said) announce(t('saved'));
     if (leave.form !== form) return true; // meanwhile on another page
-    if (leave.edits !== edits) { leave.next = null; return true; } // typed while it was saved: still to be saved
+    if (leave.edits !== edits) { // typed while it was saved: still to be saved (maybe by the save that waits)
+      if (!waiting) leave.next = null;
+      return true;
+    }
     leave.dirty = false;
     if (leave.next) saved(); // the person was on the way to another page
     return true;
+  };
+  // one after the other: an older save that is still on its way must not overwrite a newer one
+  let last = null, waiting = 0;
+  const save = (said = true) => {
+    const before = last;
+    const mine = (async () => {
+      if (before) {
+        waiting++;
+        const done = await before.finally(() => { waiting--; });
+        if (done && (leave.form !== form || !leave.dirty)) return true; // that one has saved everything
+      }
+      return store(said);
+    })();
+    last = mine;
+    return mine.finally(() => { if (last === mine) last = null; });
   };
   const form = h('form', { novalidate: true, onsubmit: (ev) => { ev.preventDefault(); return save(); } }, content, err,
     h('div', { class: 'row-actions' }, h('button', { class: 'btn primary', type: 'submit' }, t('save')), more?.(save, err)));
